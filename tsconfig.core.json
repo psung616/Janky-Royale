@@ -1,0 +1,9 @@
+{
+  "//": "PRINCIPLES 1 강제: src/core 는 DOM·Node 타입 없이 컴파일되어야 한다. 서버와 브라우저가 같은 코드를 공유한다.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": []
+  },
+  "include": ["src/core", "data"]
+}

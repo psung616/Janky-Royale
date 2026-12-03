@@ -1,0 +1,141 @@
+/**
+ * data/*.json 을 읽어 타입을 붙인다. 밸런스 수치는 전부 여기서 나온다 (PRINCIPLES 2).
+ * 브라우저(Vite)와 서버(Node) 모두 import attributes 로 같은 파일을 읽는다.
+ */
+import matchJson from '../../data/match.json' with { type: 'json' };
+import itemsJson from '../../data/items.json' with { type: 'json' };
+import botsJson from '../../data/bots.json' with { type: 'json' };
+
+export type AmmoType = 'light' | 'heavy' | 'shell';
+
+export interface WeaponDef {
+  name: string;
+  ammo: AmmoType;
+  damage: number;
+  pellets: number;
+  interval: number;
+  mag: number;
+  reload: number;
+  spread: number;
+  range: number;
+  auto: boolean;
+  color: string;
+}
+
+export interface MeleeDef {
+  name: string;
+  damage: number;
+  interval: number;
+  /** 사거리(m, 몸 중심 기준) */
+  range: number;
+  /** 정면 판정 각도 폭(rad) */
+  arc: number;
+  color: string;
+}
+
+/** 맨손 공격의 근접 무기 id */
+export const FISTS = 'fists';
+
+export interface ZonePhaseDef {
+  waitSec: number;
+  shrinkSec: number;
+  radius: number;
+  dps: number;
+}
+
+export interface MatchConfig {
+  tickRate: number;
+  snapshotRate: number;
+  maxPlayers: number;
+  fillWithBots: boolean;
+  lobbyCountdownSec: number;
+  postMatchSec: number;
+  map: {
+    size: number;
+    towns: number;
+    buildingsPerTown: [number, number];
+    townRadius: number;
+    scatterBuildings: number;
+    trees: number;
+    rocks: number;
+    crates: number;
+    lootPerBuilding: [number, number];
+    lootScatter: number;
+    cellSize: number;
+  };
+  plane: { altitude: number; speed: number; edgeMargin: number };
+  player: {
+    maxHp: number;
+    radius: number;
+    walkSpeed: number;
+    sprintSpeed: number;
+    healingSpeed: number;
+    freeFallSpeed: number;
+    parachuteSpeed: number;
+    parachuteAltitude: number;
+    airSpeed: number;
+    pickupRange: number;
+    dropScatter: number;
+    muzzleOffset: number;
+  };
+  zone: { startRadius: number; phases: ZonePhaseDef[] };
+}
+
+export interface ItemsConfig {
+  weapons: Record<string, WeaponDef>;
+  melee: Record<string, MeleeDef>;
+  ammo: Record<AmmoType, { name: string; pickup: number; color: string }>;
+  armor: Record<string, { name: string; level: number; reduction: number; color: string }>;
+  heals: Record<string, { name: string; heal: number; maxHp: number; time: number; color: string }>;
+  spawnWeights: Record<string, number>;
+  ammoWithWeapon: number;
+}
+
+export interface BotsConfig {
+  thinkInterval: number;
+  viewRange: number;
+  reactionSec: number;
+  aimErrorRad: number;
+  lootSearchRange: number;
+  healBelowHp: number;
+  jumpWindow: [number, number];
+  stuckSec: number;
+  names: string[];
+}
+
+export interface GameData {
+  match: MatchConfig;
+  items: ItemsConfig;
+  bots: BotsConfig;
+}
+
+export const DATA: GameData = {
+  match: matchJson as MatchConfig,
+  items: itemsJson as ItemsConfig,
+  bots: botsJson as BotsConfig,
+};
+
+/** 데이터 오류를 문자열 목록으로 돌려준다 (테스트에서 사용). */
+export function validateData(d: GameData): string[] {
+  const errors: string[] = [];
+  const kinds = { weapon: d.items.weapons, ammo: d.items.ammo, armor: d.items.armor, heal: d.items.heals, melee: d.items.melee } as Record<string, Record<string, unknown>>;
+  if (!d.items.melee[FISTS]) errors.push('melee.fists(주먹) 정의 없음');
+  if (d.items.spawnWeights[`melee:${FISTS}`]) errors.push('주먹은 바닥에 스폰되면 안 됨');
+  for (const [id, w] of Object.entries(d.items.melee)) if (w.range <= 0 || w.interval <= 0 || w.arc <= 0) errors.push(`melee ${id}: 수치 오류`);
+  for (const id of Object.keys(d.items.melee)) if (id in d.items.weapons) errors.push(`melee ${id}: 총기 id 와 겹침`);
+  for (const key of Object.keys(d.items.spawnWeights)) {
+    const [kind, ref] = key.split(':');
+    if (!kind || !ref || !kinds[kind]?.[ref]) errors.push(`spawnWeights: 알 수 없는 아이템 ${key}`);
+  }
+  for (const [id, w] of Object.entries(d.items.weapons)) {
+    if (!(w.ammo in d.items.ammo)) errors.push(`weapon ${id}: 탄약 ${w.ammo} 없음`);
+    if (w.mag <= 0 || w.interval <= 0 || w.pellets <= 0) errors.push(`weapon ${id}: 수치 오류`);
+  }
+  let r = d.match.zone.startRadius;
+  for (const [i, p] of d.match.zone.phases.entries()) {
+    if (p.radius >= r) errors.push(`zone phase ${i}: 반경이 줄지 않음`);
+    r = p.radius;
+  }
+  if (d.bots.names.length < d.match.maxPlayers) errors.push('bots.names 가 maxPlayers 보다 적음');
+  return errors;
+}

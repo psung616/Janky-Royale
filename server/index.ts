@@ -1,0 +1,109 @@
+/**
+ * 게임 서버: WebSocket(/ws) + 빌드된 클라이언트(dist/) 정적 파일 제공.
+ *   npm start           → http://localhost:8787 (먼저 npm run build)
+ *   PORT=9000 npm start → 포트 변경 (Render 같은 호스팅은 PORT 를 넣어 준다)
+ */
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { networkInterfaces } from 'node:os';
+import { extname, join, normalize, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
+import { WebSocketServer, type WebSocket } from 'ws';
+import { Room } from './room.ts';
+
+const PORT = Number(process.env.PORT ?? 8787);
+const DIST = resolve(fileURLToPath(new URL('../dist', import.meta.url)));
+/** 프록시가 조용한 연결을 끊지 않게, 그리고 죽은 연결을 치우려고 주기적으로 핑을 보낸다 */
+const HEARTBEAT_MS = 25_000;
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+};
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg']);
+
+/** 정적 파일 캐시: 빌드 결과는 서버가 떠 있는 동안 바뀌지 않으므로 압축본을 메모리에 둔다 */
+const cache = new Map<string, { raw: Buffer; gz: Buffer | null }>();
+
+async function loadFile(file: string): Promise<{ raw: Buffer; gz: Buffer | null }> {
+  const hit = cache.get(file);
+  if (hit) return hit;
+  const raw = await readFile(file);
+  const entry = { raw, gz: COMPRESSIBLE.has(extname(file)) && raw.length > 1024 ? gzipSync(raw) : null };
+  cache.set(file, entry);
+  return entry;
+}
+
+async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const urlPath = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+  if (urlPath === '/healthz') {
+    res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
+    return;
+  }
+  let file = normalize(join(DIST, urlPath));
+  if (file !== DIST && !file.startsWith(DIST + sep)) {
+    res.writeHead(403).end();
+    return;
+  }
+  if ((await stat(file).catch(() => null))?.isDirectory()) file = join(file, 'index.html');
+  const { raw, gz } = await loadFile(file);
+  const headers: Record<string, string> = {
+    'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
+    // 해시가 붙은 assets/ 는 영구 캐시, index.html 은 항상 새로 받는다
+    'cache-control': urlPath.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+    vary: 'accept-encoding',
+  };
+  if (gz && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) {
+    headers['content-encoding'] = 'gzip';
+    res.writeHead(200, headers).end(gz);
+  } else {
+    res.writeHead(200, headers).end(raw);
+  }
+}
+
+const server = createServer((req, res) => {
+  serveStatic(req, res).catch(() => {
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('없는 파일입니다. 클라이언트를 먼저 빌드하세요: npm run build');
+  });
+});
+
+const room = new Room();
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
+const alive = new WeakMap<WebSocket, boolean>();
+wss.on('connection', (ws) => {
+  alive.set(ws, true);
+  ws.on('pong', () => alive.set(ws, true));
+  room.connect(ws);
+});
+const heartbeat = setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!alive.get(ws)) {
+      ws.terminate();
+      continue;
+    }
+    alive.set(ws, false);
+    ws.ping();
+  }
+}, HEARTBEAT_MS);
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`[server] 게임 서버 실행 중: http://localhost:${PORT}`);
+  for (const list of Object.values(networkInterfaces())) {
+    for (const a of list ?? []) if (a.family === 'IPv4' && !a.internal) console.log(`[server] 같은 네트워크의 친구는: http://${a.address}:${PORT}`);
+  }
+});
+
+// 호스팅이 재배포할 때 보내는 종료 신호: 연결을 정리하고 끝낸다
+for (const sig of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(sig, () => {
+    clearInterval(heartbeat);
+    for (const ws of wss.clients) ws.close(1001, '서버 재시작');
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000).unref();
+  });
+}

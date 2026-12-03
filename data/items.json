@@ -1,0 +1,168 @@
+{
+  "weapons": {
+    "pistol": {
+      "name": "권총",
+      "ammo": "light",
+      "damage": 18,
+      "pellets": 1,
+      "interval": 0.25,
+      "mag": 12,
+      "reload": 1.4,
+      "spread": 0.03,
+      "range": 50,
+      "auto": false,
+      "color": "#9aa3ad"
+    },
+    "smg": {
+      "name": "기관단총",
+      "ammo": "light",
+      "damage": 12,
+      "pellets": 1,
+      "interval": 0.08,
+      "mag": 30,
+      "reload": 2.0,
+      "spread": 0.07,
+      "range": 45,
+      "auto": true,
+      "color": "#5fa8d3"
+    },
+    "rifle": {
+      "name": "돌격소총",
+      "ammo": "heavy",
+      "damage": 21,
+      "pellets": 1,
+      "interval": 0.11,
+      "mag": 30,
+      "reload": 2.4,
+      "spread": 0.035,
+      "range": 90,
+      "auto": true,
+      "color": "#e0a458"
+    },
+    "shotgun": {
+      "name": "산탄총",
+      "ammo": "shell",
+      "damage": 11,
+      "pellets": 8,
+      "interval": 0.9,
+      "mag": 5,
+      "reload": 3.0,
+      "spread": 0.16,
+      "range": 22,
+      "auto": false,
+      "color": "#c0504d"
+    },
+    "sniper": {
+      "name": "저격소총",
+      "ammo": "heavy",
+      "damage": 80,
+      "pellets": 1,
+      "interval": 1.4,
+      "mag": 5,
+      "reload": 3.2,
+      "spread": 0.004,
+      "range": 200,
+      "auto": false,
+      "color": "#8e6cc9"
+    }
+  },
+  "ammo": {
+    "light": {
+      "name": "경탄",
+      "pickup": 30,
+      "color": "#f2d16b"
+    },
+    "heavy": {
+      "name": "중탄",
+      "pickup": 30,
+      "color": "#e07b39"
+    },
+    "shell": {
+      "name": "산탄",
+      "pickup": 10,
+      "color": "#d9534f"
+    }
+  },
+  "armor": {
+    "vest1": {
+      "name": "경량 조끼",
+      "level": 1,
+      "reduction": 0.3,
+      "color": "#7a9e7e"
+    },
+    "vest2": {
+      "name": "방탄 조끼",
+      "level": 2,
+      "reduction": 0.45,
+      "color": "#3e6b48"
+    }
+  },
+  "heals": {
+    "bandage": {
+      "name": "붕대",
+      "heal": 15,
+      "maxHp": 75,
+      "time": 3,
+      "color": "#f5f5f5"
+    },
+    "medkit": {
+      "name": "구급상자",
+      "heal": 100,
+      "maxHp": 100,
+      "time": 6,
+      "color": "#e8505b"
+    }
+  },
+  "spawnWeights": {
+    "weapon:pistol": 10,
+    "weapon:smg": 7,
+    "weapon:rifle": 6,
+    "weapon:shotgun": 6,
+    "weapon:sniper": 2,
+    "ammo:light": 10,
+    "ammo:heavy": 9,
+    "ammo:shell": 6,
+    "armor:vest1": 6,
+    "armor:vest2": 3,
+    "heal:bandage": 10,
+    "heal:medkit": 4,
+    "melee:pipe": 5,
+    "melee:bat": 4,
+    "melee:machete": 3
+  },
+  "ammoWithWeapon": 1,
+  "melee": {
+    "fists": {
+      "name": "주먹",
+      "damage": 10,
+      "interval": 0.45,
+      "range": 1.5,
+      "arc": 1.0,
+      "color": "#e0ac83"
+    },
+    "pipe": {
+      "name": "쇠파이프",
+      "damage": 26,
+      "interval": 0.7,
+      "range": 2.0,
+      "arc": 1.1,
+      "color": "#9aa3ad"
+    },
+    "bat": {
+      "name": "야구방망이",
+      "damage": 32,
+      "interval": 0.85,
+      "range": 2.2,
+      "arc": 1.2,
+      "color": "#b5835a"
+    },
+    "machete": {
+      "name": "정글도",
+      "damage": 38,
+      "interval": 0.6,
+      "range": 1.9,
+      "arc": 0.9,
+      "color": "#c9d1d9"
+    }
+  }
+}

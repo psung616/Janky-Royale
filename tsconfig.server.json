@@ -1,0 +1,9 @@
+{
+  "//": "서버는 Node 의 타입 제거(type stripping)로 .ts 를 직접 실행한다. 그래서 erasableSyntaxOnly + .ts 확장자 import.",
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "types": ["node"]
+  },
+  "include": ["server", "src/core", "data"]
+}

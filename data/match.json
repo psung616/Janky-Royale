@@ -1,0 +1,87 @@
+{
+  "tickRate": 30,
+  "snapshotRate": 15,
+  "maxPlayers": 32,
+  "fillWithBots": true,
+  "lobbyCountdownSec": 20,
+  "postMatchSec": 12,
+  "map": {
+    "size": 800,
+    "towns": 10,
+    "buildingsPerTown": [
+      5,
+      9
+    ],
+    "townRadius": 32,
+    "scatterBuildings": 36,
+    "trees": 800,
+    "rocks": 260,
+    "crates": 140,
+    "lootPerBuilding": [
+      1,
+      3
+    ],
+    "lootScatter": 160,
+    "cellSize": 16
+  },
+  "plane": {
+    "altitude": 140,
+    "speed": 30,
+    "edgeMargin": 20
+  },
+  "player": {
+    "maxHp": 100,
+    "radius": 0.5,
+    "walkSpeed": 4.5,
+    "sprintSpeed": 8.5,
+    "healingSpeed": 2.5,
+    "freeFallSpeed": 22,
+    "parachuteSpeed": 7,
+    "parachuteAltitude": 55,
+    "airSpeed": 12,
+    "pickupRange": 2.4,
+    "dropScatter": 1.2,
+    "muzzleOffset": 0.7
+  },
+  "zone": {
+    "startRadius": 570,
+    "phases": [
+      {
+        "waitSec": 120,
+        "shrinkSec": 60,
+        "radius": 300,
+        "dps": 1
+      },
+      {
+        "waitSec": 70,
+        "shrinkSec": 45,
+        "radius": 180,
+        "dps": 2
+      },
+      {
+        "waitSec": 50,
+        "shrinkSec": 35,
+        "radius": 100,
+        "dps": 4
+      },
+      {
+        "waitSec": 40,
+        "shrinkSec": 30,
+        "radius": 55,
+        "dps": 6
+      },
+      {
+        "waitSec": 30,
+        "shrinkSec": 25,
+        "radius": 25,
+        "dps": 10
+      },
+      {
+        "waitSec": 20,
+        "shrinkSec": 20,
+        "radius": 0,
+        "dps": 15
+      }
+    ]
+  }
+}

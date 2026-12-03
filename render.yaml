@@ -1,0 +1,14 @@
+# Render 블루프린트: 게임 서버 + 클라이언트를 웹 서비스 하나로 올린다.
+# Render 대시보드 → New → Blueprint → 이 저장소 선택. 자세한 절차는 docs/process/DEPLOY.md
+services:
+  - type: web
+    name: last-drop
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"

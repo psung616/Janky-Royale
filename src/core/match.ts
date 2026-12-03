@@ -1,0 +1,558 @@
+/**
+ * 한 판(매치)의 권위 시뮬레이션. 서버에서 고정 dt 로 돌린다 (PRINCIPLES 3·4).
+ * 흐름: 수송기 탑승 → 강하 → 파밍·전투 → 자기장 축소 → 최후의 1인.
+ * 사람 플레이어의 입력은 서버가 player.input / player.actions 에 넣고, 봇은 bots.ts 가 채운다.
+ */
+import { FISTS, type AmmoType, type GameData } from './data.ts';
+import { generateMap, raycastObstacles, rayCircle, isBlocked, hasLineOfSight, type MapData } from './map.ts';
+import { stepBody, type LifeState } from './movement.ts';
+import { createRng, weightedPick, type Rng } from './rng.ts';
+import { createZone, isOutsideZone, stepZone, type ZoneState } from './zone.ts';
+import { createBrain, thinkBot, type BotBrain } from './bots.ts';
+
+export type { LifeState } from './movement.ts';
+
+export type ItemKind = 'weapon' | 'ammo' | 'armor' | 'heal' | 'melee';
+export type Action = 'jump' | 'pickup' | 'reload' | 'heal' | 'slot1' | 'slot2' | 'slot3';
+export const ACTIONS: readonly Action[] = ['jump', 'pickup', 'reload', 'heal', 'slot1', 'slot2', 'slot3'];
+
+export interface PlayerInput {
+  seq: number;
+  mx: number;
+  mz: number;
+  /** 바라보는 방향. 앞 = (sin yaw, cos yaw) */
+  yaw: number;
+  fire: boolean;
+  sprint: boolean;
+}
+
+export interface WeaponSlot {
+  id: string;
+  mag: number;
+}
+
+export interface Item {
+  id: number;
+  kind: ItemKind;
+  ref: string;
+  amount: number;
+  x: number;
+  z: number;
+}
+
+export interface Player {
+  id: number;
+  name: string;
+  bot: boolean;
+  color: number;
+  life: LifeState;
+  x: number;
+  z: number;
+  alt: number;
+  yaw: number;
+  hp: number;
+  armor: string | null;
+  weapons: [WeaponSlot | null, WeaponSlot | null];
+  /** 근접 무기 칸 (null = 맨손) */
+  melee: string | null;
+  /** 0·1 = 총 칸, 2 = 근접 칸 */
+  slot: 0 | 1 | 2;
+  ammo: Record<AmmoType, number>;
+  heals: Record<string, number>;
+  cooldown: number;
+  reloadLeft: number;
+  healLeft: number;
+  healRef: string | null;
+  prevFire: boolean;
+  kills: number;
+  damageDealt: number;
+  placement: number;
+  input: PlayerInput;
+  actions: Action[];
+  brain: BotBrain | null;
+}
+
+export type GameEvent =
+  | { e: 'shot'; id: number; w: string; x0: number; z0: number; x1: number; z1: number; hit: boolean }
+  | { e: 'melee'; id: number; w: string; hit: boolean }
+  | { e: 'hit'; id: number; by: number; dmg: number }
+  | { e: 'kill'; victim: number; killer: number | null; weapon: string | null }
+  | { e: 'itemAdd'; item: Item }
+  | { e: 'itemDel'; id: number }
+  | { e: 'jump'; id: number }
+  | { e: 'land'; id: number }
+  | { e: 'pickup'; id: number; kind: ItemKind; ref: string }
+  | { e: 'reload'; id: number }
+  | { e: 'heal'; id: number; ref: string }
+  | { e: 'zone'; phase: number; stage: ZoneState['stage'] }
+  | { e: 'end'; winner: number | null };
+
+export interface PlaneState {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  duration: number;
+  t: number;
+  x: number;
+  z: number;
+}
+
+export interface Match {
+  data: GameData;
+  seed: number;
+  rng: Rng;
+  map: MapData;
+  phase: 'plane' | 'playing' | 'ended';
+  time: number;
+  plane: PlaneState;
+  zone: ZoneState;
+  players: Player[];
+  items: Item[];
+  nextItemId: number;
+  events: GameEvent[];
+  winner: number | null;
+}
+
+export interface RosterEntry {
+  name: string;
+  bot: boolean;
+}
+
+export const forward = (yaw: number): [number, number] => [Math.sin(yaw), Math.cos(yaw)];
+
+function playerColor(i: number): number {
+  // 황금각으로 색상을 고르게 분산
+  const h = (i * 137.508) % 360;
+  const s = 0.65;
+  const l = 0.55;
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12;
+    return l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+  };
+  return (Math.round(f(0) * 255) << 16) | (Math.round(f(8) * 255) << 8) | Math.round(f(4) * 255);
+}
+
+function addItem(m: Match, kind: ItemKind, ref: string, amount: number, x: number, z: number, emit: boolean): Item {
+  const item: Item = { id: m.nextItemId++, kind, ref, amount, x, z };
+  m.items.push(item);
+  if (emit) m.events.push({ e: 'itemAdd', item });
+  return item;
+}
+
+function removeItem(m: Match, id: number): void {
+  const i = m.items.findIndex((it) => it.id === id);
+  if (i >= 0) {
+    m.items.splice(i, 1);
+    m.events.push({ e: 'itemDel', id });
+  }
+}
+
+/** 아이템 종류별 기본 수량 */
+function defaultAmount(m: Match, kind: ItemKind, ref: string): number {
+  const it = m.data.items;
+  if (kind === 'weapon') return it.weapons[ref]?.mag ?? 0;
+  if (kind === 'ammo') return it.ammo[ref as AmmoType]?.pickup ?? 0;
+  if (kind === 'melee') return 1;
+  return 1;
+}
+
+function spawnLoot(m: Match): void {
+  const it = m.data.items;
+  for (const p of m.map.lootPoints) {
+    const [kind, ref] = weightedPick(m.rng, it.spawnWeights).split(':') as [ItemKind, string];
+    addItem(m, kind, ref, defaultAmount(m, kind, ref), p.x, p.z, false);
+    if (kind === 'weapon') {
+      const ammo = it.weapons[ref]!.ammo;
+      for (let i = 0; i < it.ammoWithWeapon; i++) {
+        addItem(m, 'ammo', ammo, it.ammo[ammo].pickup, p.x + m.rng.range(-0.8, 0.8), p.z + m.rng.range(-0.8, 0.8), false);
+      }
+    }
+  }
+}
+
+export function createMatch(seed: number, roster: RosterEntry[], data: GameData): Match {
+  const rng = createRng(seed);
+  const map = generateMap(seed, data.match.map);
+  const half = map.half;
+  // 수송기 경로: 섬 중앙 근처를 지나는 직선
+  const ang = rng.range(0, Math.PI * 2);
+  const offAng = rng.range(0, Math.PI * 2);
+  const off = rng.range(0, half * 0.3);
+  const cx = Math.cos(offAng) * off;
+  const cz = Math.sin(offAng) * off;
+  const len = half + data.match.plane.edgeMargin;
+  const dx = Math.cos(ang);
+  const dz = Math.sin(ang);
+  const plane: PlaneState = {
+    x0: cx - dx * len,
+    z0: cz - dz * len,
+    x1: cx + dx * len,
+    z1: cz + dz * len,
+    duration: (len * 2) / data.match.plane.speed,
+    t: 0,
+    x: cx - dx * len,
+    z: cz - dz * len,
+  };
+  const m: Match = {
+    data,
+    seed,
+    rng,
+    map,
+    phase: 'plane',
+    time: 0,
+    plane,
+    zone: createZone(data.match.zone, rng, half),
+    players: [],
+    items: [],
+    nextItemId: 1,
+    events: [],
+    winner: null,
+  };
+  spawnLoot(m);
+  roster.forEach((r, i) => {
+    const heals: Record<string, number> = {};
+    for (const k of Object.keys(data.items.heals)) heals[k] = 0;
+    const p: Player = {
+      id: i + 1,
+      name: r.name,
+      bot: r.bot,
+      color: playerColor(i),
+      life: 'plane',
+      x: plane.x,
+      z: plane.z,
+      alt: data.match.plane.altitude,
+      yaw: ang,
+      hp: data.match.player.maxHp,
+      armor: null,
+      weapons: [null, null],
+      melee: null,
+      slot: 0,
+      ammo: { light: 0, heavy: 0, shell: 0 },
+      heals,
+      cooldown: 0,
+      reloadLeft: 0,
+      healLeft: 0,
+      healRef: null,
+      prevFire: false,
+      kills: 0,
+      damageDealt: 0,
+      placement: 0,
+      input: { seq: 0, mx: 0, mz: 0, yaw: ang, fire: false, sprint: false },
+      actions: [],
+      brain: null,
+    };
+    if (r.bot) p.brain = createBrain(m, p);
+    m.players.push(p);
+  });
+  return m;
+}
+
+export const aliveCount = (m: Match): number => m.players.reduce((n, p) => n + (p.life !== 'dead' ? 1 : 0), 0);
+/** 손에 든 총 (근접 칸이거나 빈 칸이면 null) */
+export const currentWeapon = (p: Player): WeaponSlot | null => (p.slot === 2 ? null : p.weapons[p.slot]);
+
+/** 손에 든 근접 무기 id. 총을 들었으면 null, 빈 총 칸이면 주먹 */
+export function heldMelee(p: Player): string | null {
+  if (p.slot === 2) return p.melee ?? FISTS;
+  return p.weapons[p.slot] ? null : FISTS;
+}
+
+/** 손에 든 것의 id (총 또는 근접 무기) */
+export const heldId = (p: Player): string => currentWeapon(p)?.id ?? heldMelee(p) ?? FISTS;
+
+export function nearestItem(m: Match, p: Player, range: number, filter?: (it: Item) => boolean): Item | null {
+  let best: Item | null = null;
+  let bestD = range * range;
+  for (const it of m.items) {
+    const d = (it.x - p.x) ** 2 + (it.z - p.z) ** 2;
+    if (d <= bestD && (!filter || filter(it))) {
+      best = it;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+function dropNear(m: Match, p: Player, kind: ItemKind, ref: string, amount: number): void {
+  const s = m.data.match.player.dropScatter;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    const x = p.x + m.rng.range(-s, s);
+    const z = p.z + m.rng.range(-s, s);
+    if (!isBlocked(m.map, x, z, 0.3) || attempt === 5) {
+      addItem(m, kind, ref, amount, x, z, true);
+      return;
+    }
+  }
+}
+
+function doPickup(m: Match, p: Player): void {
+  const it = nearestItem(m, p, m.data.match.player.pickupRange);
+  if (!it) return;
+  const items = m.data.items;
+  switch (it.kind) {
+    case 'weapon': {
+      const cur = p.slot === 2 ? null : p.slot;
+      const slotIdx: 0 | 1 = cur !== null && !p.weapons[cur] ? cur : !p.weapons[0] ? 0 : !p.weapons[1] ? 1 : (cur ?? 0);
+      const old = p.weapons[slotIdx];
+      if (old) dropNear(m, p, 'weapon', old.id, old.mag);
+      p.weapons[slotIdx] = { id: it.ref, mag: it.amount };
+      p.slot = slotIdx;
+      p.reloadLeft = 0;
+      break;
+    }
+    case 'ammo':
+      p.ammo[it.ref as AmmoType] += it.amount;
+      break;
+    case 'armor': {
+      const cur = p.armor ? items.armor[p.armor]!.level : 0;
+      if ((items.armor[it.ref]?.level ?? 0) <= cur) return;
+      if (p.armor) dropNear(m, p, 'armor', p.armor, 1);
+      p.armor = it.ref;
+      break;
+    }
+    case 'heal':
+      p.heals[it.ref] = (p.heals[it.ref] ?? 0) + it.amount;
+      break;
+    case 'melee':
+      if (p.melee) dropNear(m, p, 'melee', p.melee, 1);
+      p.melee = it.ref;
+      p.slot = 2;
+      p.reloadLeft = 0;
+      break;
+  }
+  removeItem(m, it.id);
+  m.events.push({ e: 'pickup', id: p.id, kind: it.kind, ref: it.ref });
+}
+
+function startReload(m: Match, p: Player): void {
+  const w = currentWeapon(p);
+  if (!w || p.reloadLeft > 0 || p.healLeft > 0) return;
+  const def = m.data.items.weapons[w.id]!;
+  if (w.mag >= def.mag || p.ammo[def.ammo] <= 0) return;
+  p.reloadLeft = def.reload;
+  m.events.push({ e: 'reload', id: p.id });
+}
+
+/** 지금 쓸 수 있는 회복 아이템 (효과가 큰 것 우선) */
+export function usableHeal(m: Match, p: Player): string | null {
+  let best: string | null = null;
+  let bestHeal = 0;
+  for (const [ref, def] of Object.entries(m.data.items.heals)) {
+    if ((p.heals[ref] ?? 0) <= 0 || p.hp >= def.maxHp) continue;
+    const gain = Math.min(def.maxHp, p.hp + def.heal) - p.hp;
+    if (gain > bestHeal) {
+      best = ref;
+      bestHeal = gain;
+    }
+  }
+  return best;
+}
+
+function startHeal(m: Match, p: Player): void {
+  if (p.healLeft > 0) return;
+  const ref = usableHeal(m, p);
+  if (!ref) return;
+  p.healRef = ref;
+  p.healLeft = m.data.items.heals[ref]!.time;
+  p.reloadLeft = 0;
+  m.events.push({ e: 'heal', id: p.id, ref });
+}
+
+function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: string | null): void {
+  victim.life = 'dead';
+  victim.hp = 0;
+  victim.placement = aliveCount(m) + 1;
+  victim.healLeft = 0;
+  victim.reloadLeft = 0;
+  if (killer && killer !== victim) killer.kills++;
+  m.events.push({ e: 'kill', victim: victim.id, killer: killer?.id ?? null, weapon });
+  // 소지품을 그 자리에 떨어뜨린다
+  for (const w of victim.weapons) if (w) dropNear(m, victim, 'weapon', w.id, w.mag);
+  for (const [ammo, n] of Object.entries(victim.ammo)) if (n > 0) dropNear(m, victim, 'ammo', ammo, n);
+  for (const [ref, n] of Object.entries(victim.heals)) if (n > 0) dropNear(m, victim, 'heal', ref, n);
+  if (victim.armor) dropNear(m, victim, 'armor', victim.armor, 1);
+  if (victim.melee) dropNear(m, victim, 'melee', victim.melee, 1);
+  victim.weapons = [null, null];
+  victim.melee = null;
+  victim.armor = null;
+}
+
+function applyDamage(m: Match, victim: Player, raw: number, by: Player | null, weapon: string | null, armorApplies: boolean): void {
+  if (victim.life === 'dead') return;
+  const red = armorApplies && victim.armor ? m.data.items.armor[victim.armor]!.reduction : 0;
+  const dmg = raw * (1 - red);
+  victim.hp -= dmg;
+  if (by) {
+    by.damageDealt += dmg;
+    m.events.push({ e: 'hit', id: victim.id, by: by.id, dmg: Math.round(dmg) });
+  }
+  if (victim.hp <= 0) killPlayer(m, victim, by, weapon);
+}
+
+function fire(m: Match, p: Player): void {
+  const w = currentWeapon(p)!;
+  const def = m.data.items.weapons[w.id]!;
+  w.mag--;
+  p.cooldown = def.interval;
+  const r = m.data.match.player.radius;
+  for (let k = 0; k < def.pellets; k++) {
+    const ang = p.yaw + (m.rng.next() * 2 - 1) * def.spread;
+    const [dx, dz] = forward(ang);
+    let best = raycastObstacles(m.map, p.x, p.z, dx, dz, def.range);
+    let target: Player | null = null;
+    for (const o of m.players) {
+      if (o === p || o.life !== 'ground') continue;
+      const t = rayCircle(p.x, p.z, dx, dz, o.x, o.z, r);
+      if (t < best) {
+        best = t;
+        target = o;
+      }
+    }
+    m.events.push({ e: 'shot', id: p.id, w: w.id, x0: p.x, z0: p.z, x1: p.x + dx * best, z1: p.z + dz * best, hit: !!target });
+    if (target) applyDamage(m, target, def.damage, p, w.id, true);
+  }
+}
+
+/** 근접 공격: 정면 부채꼴(arc) 안, 사거리 안에서 가장 가까운 적 하나. 벽 너머는 못 친다 */
+function swing(m: Match, p: Player, id: string): void {
+  const def = m.data.items.melee[id]!;
+  p.cooldown = def.interval;
+  const reach = def.range + m.data.match.player.radius;
+  let target: Player | null = null;
+  let best = reach;
+  for (const o of m.players) {
+    if (o === p || o.life !== 'ground') continue;
+    const dx = o.x - p.x;
+    const dz = o.z - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d > best) continue;
+    let da = Math.atan2(dx, dz) - p.yaw;
+    da = Math.atan2(Math.sin(da), Math.cos(da));
+    if (Math.abs(da) > def.arc / 2 && d > m.data.match.player.radius * 2) continue;
+    if (!hasLineOfSight(m.map, p.x, p.z, o.x, o.z)) continue;
+    target = o;
+    best = d;
+  }
+  m.events.push({ e: 'melee', id: p.id, w: id, hit: !!target });
+  if (target) applyDamage(m, target, def.damage, p, id, true);
+}
+
+function stepPlayer(m: Match, p: Player, dt: number): void {
+  const cfg = m.data.match.player;
+  const items = m.data.items;
+  const actions = p.actions;
+  p.actions = [];
+  if (p.life === 'dead') return;
+  const inp = p.input;
+  p.yaw = inp.yaw;
+
+  if (p.life === 'plane') {
+    p.x = m.plane.x;
+    p.z = m.plane.z;
+    if (actions.includes('jump') || m.plane.t >= m.plane.duration) {
+      p.life = 'air';
+      p.alt = m.data.match.plane.altitude;
+      m.events.push({ e: 'jump', id: p.id });
+    }
+    return;
+  }
+
+  const healing = p.healLeft > 0;
+  const landed = stepBody(p, { mx: inp.mx, mz: inp.mz, sprint: inp.sprint, healing }, m.map, cfg, dt);
+  if (landed) m.events.push({ e: 'land', id: p.id });
+  if (p.life !== 'ground') return;
+
+  for (const a of actions) {
+    if (a === 'pickup') doPickup(m, p);
+    else if (a === 'reload') startReload(m, p);
+    else if (a === 'heal') startHeal(m, p);
+    else if (a === 'slot1' || a === 'slot2' || a === 'slot3') {
+      const s = a === 'slot1' ? 0 : a === 'slot2' ? 1 : 2;
+      if (s !== p.slot) {
+        p.slot = s;
+        p.reloadLeft = 0;
+        p.cooldown = Math.max(p.cooldown, 0.3);
+      }
+    }
+  }
+
+  p.cooldown = Math.max(0, p.cooldown - dt);
+  if (p.healLeft > 0) {
+    p.healLeft -= dt;
+    if (p.healLeft <= 0 && p.healRef) {
+      const def = items.heals[p.healRef]!;
+      if ((p.heals[p.healRef] ?? 0) > 0) {
+        p.heals[p.healRef]!--;
+        p.hp = Math.max(p.hp, Math.min(def.maxHp, p.hp + def.heal));
+      }
+      p.healLeft = 0;
+      p.healRef = null;
+    }
+  }
+  const w = currentWeapon(p);
+  if (p.reloadLeft > 0 && w) {
+    p.reloadLeft -= dt;
+    if (p.reloadLeft <= 0) {
+      const def = items.weapons[w.id]!;
+      const n = Math.min(def.mag - w.mag, p.ammo[def.ammo]);
+      w.mag += n;
+      p.ammo[def.ammo] -= n;
+      p.reloadLeft = 0;
+    }
+  }
+  const melee = heldMelee(p);
+  if (inp.fire && melee && p.healLeft <= 0 && p.cooldown <= 0) swing(m, p, melee);
+  if (inp.fire && w && p.healLeft <= 0 && p.reloadLeft <= 0) {
+    const def = items.weapons[w.id]!;
+    const trigger = def.auto || !p.prevFire;
+    if (w.mag <= 0) {
+      if (trigger) startReload(m, p);
+    } else if (trigger && p.cooldown <= 0) {
+      fire(m, p);
+    }
+  }
+  p.prevFire = inp.fire;
+}
+
+/** 시뮬레이션 1틱 */
+export function stepMatch(m: Match, dt: number): void {
+  if (m.phase === 'ended') return;
+  m.time += dt;
+
+  const pl = m.plane;
+  if (pl.t < pl.duration) {
+    pl.t = Math.min(pl.duration, pl.t + dt);
+    const k = pl.t / pl.duration;
+    pl.x = pl.x0 + (pl.x1 - pl.x0) * k;
+    pl.z = pl.z0 + (pl.z1 - pl.z0) * k;
+  }
+
+  for (const p of m.players) if (p.brain && p.life !== 'dead') thinkBot(m, p, dt);
+  for (const p of m.players) stepPlayer(m, p, dt);
+
+  if (m.phase === 'plane' && m.players.every((p) => p.life !== 'plane')) m.phase = 'playing';
+
+  const z = m.zone;
+  const before = `${z.phase}:${z.stage}`;
+  stepZone(z, m.data.match.zone, m.rng, m.map.half, dt);
+  if (`${z.phase}:${z.stage}` !== before) m.events.push({ e: 'zone', phase: z.phase, stage: z.stage });
+  for (const p of m.players) {
+    if ((p.life === 'ground' || p.life === 'air') && isOutsideZone(z, p.x, p.z)) applyDamage(m, p, z.dps * dt, null, null, false);
+  }
+
+  if (aliveCount(m) <= 1) {
+    const winner = m.players.find((p) => p.life !== 'dead') ?? null;
+    if (winner) winner.placement = 1;
+    m.winner = winner?.id ?? null;
+    m.phase = 'ended';
+    m.events.push({ e: 'end', winner: m.winner });
+  }
+}
+
+/** 쌓인 이벤트를 꺼내고 비운다 (서버가 스냅숏마다 호출) */
+export function drainEvents(m: Match): GameEvent[] {
+  const ev = m.events;
+  m.events = [];
+  return ev;
+}

@@ -1,0 +1,19 @@
+# 문서 지도
+
+| 폴더 | 역할 | 문서 |
+|---|---|---|
+| `governance/` | 바뀌지 않는 원칙과 확정된 결정 | `PRINCIPLES.md`, `DECISIONS.md` |
+| `game/` | 무엇을 만드는가 (기획·콘텐츠) | `GDD.md` |
+| `design/` | 어떻게 만드는가 (코드·네트워크·수치) | `ARCHITECTURE.md`, `BALANCE.md` |
+| `requirements/` | 작업과 변경 관리 | `TASKS.md`, `CHANGES.md` |
+| `process/` | 세션 운영·배포 | `HANDOFF.md`, `DEPLOY.md` |
+| `qa/` | 품질 | `QA_PLAN.md` |
+| `/data` (루트) | 밸런스·콘텐츠 수치 JSON | `data/README.md` |
+
+## 문서 우선순위 (충돌 시)
+PRINCIPLES > DECISIONS > GDD > ARCHITECTURE / BALANCE > TASKS > HANDOFF
+
+## 변경 절차
+1. 기획·요구사항을 바꾸는 요청 → `requirements/CHANGES.md` 에 `RC-NNN` 등록
+2. 사람 승인 → 영향받는 문서 갱신 → 상태: 반영
+3. 기술 결정은 `governance/DECISIONS.md` 에 `D-NNN` 으로 기록

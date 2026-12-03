@@ -1,0 +1,610 @@
+/**
+ * 클라이언트 진입점: 화면 전환(타이틀 → 로비 → 게임 → 결과), 입력 전송, 예측·보간, 렌더.
+ *
+ * 네트워크 모델
+ * - 서버 권위. 클라이언트는 고정 틱마다 입력(seq 번호)을 보낸다.
+ * - 내 캐릭터 이동은 core 의 같은 stepBody 로 미리 움직이고(예측), 스냅숏이 오면
+ *   서버 위치에서 아직 처리 안 된 입력을 다시 적용한다(보정).
+ * - 다른 플레이어는 INTERP_DELAY 만큼 과거 시점을 두 스냅숏 사이로 보간해 그린다.
+ */
+import '../style.css';
+import { DATA } from '../core/data.ts';
+import { generateMap, raycastObstacles, type MapData } from '../core/map.ts';
+import type { Item } from '../core/match.ts';
+import { stepBody, type Body } from '../core/movement.ts';
+import { LIFE_CODES, PLAYER_FIELDS, PROTOCOL_VERSION, type LobbyInfo, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
+import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
+import { Input } from './input.ts';
+import { Net } from './net.ts';
+import { Sound, type Sfx } from './sound.ts';
+import { World, type HeldInfo, type RenderPlayer, type ViewMode } from './world.ts';
+import { weaponIndex } from '../core/protocol.ts';
+import { Hud, escapeHtml, fmtTime } from './hud.ts';
+
+const INTERP_DELAY = 0.12;
+const NAME_KEY = 'last_drop.name';
+const VIEW_KEY = 'last_drop.view';
+/** 스냅숏 '든 것' 번호 → 모델 정보 (총 다음 근접 무기 순서, protocol.weaponIndex 와 같음) */
+const HELD: HeldInfo[] = weaponIndex({ data: DATA }).map((id) => {
+  const gun = DATA.items.weapons[id];
+  if (gun) return { kind: 'gun', id, color: gun.color };
+  return { kind: id === 'fists' ? 'fists' : 'melee', id, color: DATA.items.melee[id]!.color };
+});
+const weaponName = (id: string | null) => (id ? (DATA.items.weapons[id]?.name ?? DATA.items.melee[id]?.name ?? id) : '');
+const SHOT_SFX: Record<string, Sfx> = { light: 'shot-light', heavy: 'shot-heavy', shell: 'shot-shell' };
+
+interface ParsedSnap {
+  time: number;
+  phase: Snapshot['phase'];
+  alive: number;
+  plane: { x: number; z: number; t: number };
+  zone: { x: number; z: number; r: number; toX: number; toZ: number; toR: number; stage: number; timer: number; phase: number };
+  players: Map<number, Omit<RenderPlayer, 'color'> & { hp: number }>;
+}
+
+interface Pending {
+  seq: number;
+  mx: number;
+  mz: number;
+  sprint: boolean;
+  healing: boolean;
+}
+
+interface GameState {
+  map: MapData;
+  roster: Map<number, RosterInfo>;
+  you: number | null;
+  items: Map<number, Item>;
+  planePath: [number, number, number, number];
+  snaps: ParsedSnap[];
+  lastSnapTime: number;
+  lastSnapAt: number;
+  me: SelfState | null;
+  body: Body | null;
+  pending: Pending[];
+  seq: number;
+  acc: number;
+  spectate: number | null;
+  ended: boolean;
+  deathShown: boolean;
+  lastZoneKey: string;
+  smoothX: number;
+  smoothZ: number;
+}
+
+const $ = (id: string) => document.getElementById(id)!;
+const overlay = $('overlay');
+const canvas = $('view') as HTMLCanvasElement;
+document.title = GAME_TITLE;
+
+const net = new Net();
+const input = new Input(canvas);
+const sound = new Sound();
+const hud = new Hud(DATA);
+let world: World | null = null;
+let game: GameState | null = null;
+let lobby: LobbyInfo | null = null;
+let screen: 'title' | 'lobby' | 'game' = 'title';
+let lastFrame = performance.now();
+let viewMode: ViewMode = localStorage.getItem(VIEW_KEY) === 'first' ? 'first' : 'third';
+let myMoveSpeed = 0;
+let lastMyPos: { x: number; z: number } | null = null;
+
+function getWorld(): World {
+  world ??= new World(canvas, DATA);
+  return world;
+}
+
+// ---------- 화면 ----------
+
+function showTitle(error = ''): void {
+  screen = 'title';
+  hud.show(false);
+  const saved = localStorage.getItem(NAME_KEY) ?? '';
+  overlay.hidden = false;
+  overlay.innerHTML = `
+    <div class="panel title">
+      <h1>${escapeHtml(GAME_TITLE)}</h1>
+      <p class="sub">${escapeHtml(GAME_SUBTITLE)}</p>
+      <label>이름 <input id="name" maxlength="12" value="${escapeHtml(saved)}" placeholder="닉네임" autocomplete="off" /></label>
+      <button id="join" class="primary">접속하기</button>
+      ${error ? `<p class="error">${escapeHtml(error)}</p>` : ''}
+      <div class="help">
+        <div><kbd>W A S D</kbd> 이동 · <kbd>Shift</kbd> 달리기 · <kbd>마우스</kbd> 시점</div>
+        <div><kbd>클릭</kbd> 사격·주먹질 · <kbd>R</kbd> 장전 · <kbd>1</kbd><kbd>2</kbd> 총 · <kbd>3</kbd> 근접 무기·주먹</div>
+        <div><kbd>E</kbd> 줍기 · <kbd>H</kbd> 회복 · <kbd>M</kbd> 지도 · <kbd>Space</kbd> 낙하</div>
+        <div><kbd>V</kbd> 1인칭 / 3인칭 전환</div>
+      </div>
+    </div>`;
+  const nameEl = $('name') as HTMLInputElement;
+  nameEl.focus();
+  const join = async () => {
+    sound.unlock();
+    sound.play('click');
+    const name = nameEl.value.trim() || `생존자${Math.floor(Math.random() * 900 + 100)}`;
+    localStorage.setItem(NAME_KEY, name);
+    ($('join') as HTMLButtonElement).disabled = true;
+    try {
+      await net.connect();
+      net.send({ t: 'hello', v: PROTOCOL_VERSION, name });
+      showLobby();
+    } catch {
+      showTitle('서버에 연결할 수 없습니다. 게임 서버가 켜져 있는지 확인하세요 (npm run dev).');
+    }
+  };
+  $('join').onclick = join;
+  nameEl.onkeydown = (e) => e.key === 'Enter' && void join();
+}
+
+function showLobby(): void {
+  screen = 'lobby';
+  hud.show(false);
+  overlay.hidden = false;
+  renderLobby();
+}
+
+function renderLobby(): void {
+  if (screen !== 'lobby') return;
+  const l = lobby;
+  const players = l?.players ?? [];
+  const bots = l ? Math.max(0, l.maxPlayers - players.length) : 0;
+  overlay.innerHTML = `
+    <div class="panel lobby">
+      <h2>대기실</h2>
+      ${l?.matchRunning ? '<p class="sub">경기가 진행 중입니다. 끝나면 다음 판에 참가합니다.</p>' : ''}
+      <ul class="players">${players.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>
+      <p class="sub">사람 ${players.length}명 · 빈 자리 ${bots}개는 봇이 채웁니다</p>
+      ${!l?.matchRunning && l?.countdown != null ? `<p class="countdown">${l.countdown}초 뒤 시작</p>` : ''}
+      ${!l?.matchRunning ? '<button id="start" class="primary">바로 시작</button>' : ''}
+      <p class="sub small">같은 네트워크의 친구는 이 페이지 주소의 localhost 대신 이 PC 의 IP 로 접속하면 함께 할 수 있어요.</p>
+    </div>`;
+  const btn = document.getElementById('start');
+  if (btn) btn.onclick = () => {
+    sound.play('click');
+    net.send({ t: 'start' });
+  };
+}
+
+function showDeath(): void {
+  if (!game) return;
+  const placement = (game.snaps.at(-1)?.alive ?? 0) + 1;
+  overlay.hidden = false;
+  overlay.innerHTML = `
+    <div class="panel death">
+      <h2>탈락 · #${placement}</h2>
+      <p>처치 ${game.me?.kills ?? 0}</p>
+      <p class="sub"><kbd>Space</kbd> 다른 생존자 관전</p>
+    </div>`;
+}
+
+function showResults(winner: number | null, rows: ResultRow[]): void {
+  if (!game) return;
+  game.ended = true;
+  const mine = rows.find((r) => r.id === game!.you);
+  const won = mine && winner === mine.id;
+  if (won) sound.play('win');
+  const winnerName = winner ? (game.roster.get(winner)?.name ?? '?') : '없음';
+  overlay.hidden = false;
+  overlay.innerHTML = `
+    <div class="panel results">
+      <h2 class="${won ? 'win' : ''}">${won ? '최후의 생존자!' : mine ? `#${mine.placement} / ${rows.length}` : '경기 종료'}</h2>
+      <p class="sub">우승: ${escapeHtml(winnerName)}${mine ? ` · 내 처치 ${mine.kills} · 피해량 ${mine.damage}` : ''}</p>
+      <table>
+        <tr><th>순위</th><th>이름</th><th>처치</th><th>피해량</th></tr>
+        ${rows
+          .slice(0, 10)
+          .map((r) => `<tr class="${r.id === game!.you ? 'me' : ''}"><td>#${r.placement}</td><td>${escapeHtml(r.name)}${r.bot ? ' <small>봇</small>' : ''}</td><td>${r.kills}</td><td>${r.damage}</td></tr>`)
+          .join('')}
+      </table>
+      <p class="sub">${DATA.match.postMatchSec}초 뒤 대기실로 돌아갑니다</p>
+    </div>`;
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+
+// ---------- 메시지 ----------
+
+function parseSnap(s: Snapshot): ParsedSnap {
+  const players: ParsedSnap['players'] = new Map();
+  for (let i = 0; i + PLAYER_FIELDS <= s.p.length; i += PLAYER_FIELDS) {
+    const [id, x, z, alt, yaw, hp, life, weapon, armor] = s.p.slice(i, i + PLAYER_FIELDS) as number[] as [number, number, number, number, number, number, number, number, number];
+    players.set(id, { id, x, z, alt, yaw, hp, life, weapon, armor });
+  }
+  const zz = s.zone;
+  return {
+    time: s.time,
+    phase: s.phase,
+    alive: s.alive,
+    plane: { x: s.plane[0], z: s.plane[1], t: s.plane[2] },
+    zone: { x: zz[0]!, z: zz[1]!, r: zz[2]!, toX: zz[3]!, toZ: zz[4]!, toR: zz[5]!, stage: zz[6]!, timer: zz[7]!, phase: zz[8]! },
+    players,
+  };
+}
+
+function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
+  const map = generateMap(msg.seed, DATA.match.map);
+  game = {
+    map,
+    roster: new Map(msg.roster.map((r) => [r.id, r])),
+    you: msg.you,
+    items: new Map(msg.items.map((it) => [it.id, it])),
+    planePath: msg.plane,
+    snaps: [],
+    lastSnapTime: 0,
+    lastSnapAt: performance.now(),
+    me: null,
+    body: null,
+    pending: [],
+    seq: 0,
+    acc: 0,
+    spectate: null,
+    ended: false,
+    deathShown: false,
+    lastZoneKey: '',
+    smoothX: 0,
+    smoothZ: 0,
+  };
+  const [x0, z0, x1, z1] = msg.plane;
+  input.yaw = Math.atan2(x1 - x0, z1 - z0);
+  const w = getWorld();
+  w.build(map, msg.roster, msg.items);
+  hud.setMap(map);
+  hud.show(true);
+  overlay.hidden = true;
+  overlay.innerHTML = '';
+  screen = 'game';
+  if (msg.you === null) hud.addFeed('<i>관전 중 · 다음 판에 참가합니다</i>');
+  else hud.addFeed(`<i>수송기 탑승 · <kbd>Space</kbd> 로 뛰어내리세요</i>`);
+}
+
+function feedName(id: number | null): string {
+  if (id === null || !game) return '';
+  const r = game.roster.get(id);
+  const me = id === game.you;
+  return `<b class="${me ? 'me' : ''}">${escapeHtml(r?.name ?? '?')}</b>`;
+}
+
+function distToMe(x: number, z: number): number {
+  if (!game) return 0;
+  const p = viewTarget();
+  return p ? Math.hypot(p.x - x, p.z - z) : 0;
+}
+
+function handleSnap(s: Snapshot): void {
+  const g = game;
+  if (!g) return;
+  const ps = parseSnap(s);
+  g.snaps.push(ps);
+  if (g.snaps.length > 40) g.snaps.shift();
+  g.lastSnapTime = ps.time;
+  g.lastSnapAt = performance.now();
+
+  for (const e of s.ev) {
+    switch (e.e) {
+      case 'itemAdd':
+        g.items.set(e.item.id, e.item);
+        world?.addItem(e.item);
+        break;
+      case 'itemDel':
+        g.items.delete(e.id);
+        world?.removeItem(e.id);
+        break;
+      case 'shot': {
+        world?.addTracer(e.x0, e.z0, e.x1, e.z1);
+        if (e.id === g.you) world?.kick();
+        const def = DATA.items.weapons[e.w];
+        sound.play(e.w === 'sniper' ? 'shot-sniper' : SHOT_SFX[def?.ammo ?? 'light']!, e.id === g.you ? 0 : distToMe(e.x0, e.z0));
+        break;
+      }
+      case 'melee': {
+        const local = e.id === g.you;
+        const sp = g.snaps.at(-1)?.players.get(e.id);
+        const dist = local ? 0 : sp ? distToMe(sp.x, sp.z) : 50;
+        world?.attack(e.id, local);
+        sound.play('swing', dist);
+        if (e.hit) sound.play(e.w === 'fists' ? 'punch' : e.w === 'machete' ? 'clang' : 'punch', dist);
+        break;
+      }
+      case 'hit':
+        if (e.by === g.you) {
+          hud.hitMarker(false);
+          sound.play('hit');
+        }
+        if (e.id === g.you) {
+          hud.damageFlash();
+          sound.play('hurt');
+        }
+        break;
+      case 'kill': {
+        const weapon = weaponName(e.weapon);
+        hud.addFeed(e.killer ? `${feedName(e.killer)} <span class="w">${weapon ?? ''}</span> ${feedName(e.victim)}` : `${feedName(e.victim)} <span class="w">자기장</span>`);
+        if (e.killer === g.you && e.victim !== g.you) {
+          hud.hitMarker(true);
+          sound.play('kill');
+        }
+        if (e.victim === g.you) g.spectate = e.killer;
+        break;
+      }
+      case 'jump':
+        if (e.id === g.you) sound.play('jump');
+        break;
+      case 'land':
+        if (e.id === g.you) sound.play('land');
+        break;
+      case 'pickup':
+        if (e.id === g.you) sound.play('pickup');
+        break;
+      case 'reload':
+        if (e.id === g.you) sound.play('reload');
+        break;
+      case 'heal':
+        if (e.id === g.you) sound.play('heal');
+        break;
+      case 'zone':
+        if (e.stage === 'shrink') {
+          hud.addFeed('<i class="zone">자기장이 줄어듭니다!</i>');
+          sound.play('warn');
+        } else if (e.stage === 'wait') hud.addFeed('<i class="zone">새 안전 구역이 표시되었습니다</i>');
+        break;
+      case 'end':
+        break;
+    }
+  }
+
+  // 내 상태 보정
+  if (g.you !== null && s.me) {
+    g.me = s.me;
+    const sp = ps.players.get(g.you);
+    if (sp) {
+      const life = LIFE_CODES[sp.life] ?? 'dead';
+      const prev = g.body;
+      const body: Body = { life, x: sp.x, z: sp.z, alt: sp.alt };
+      g.pending = g.pending.filter((p) => p.seq > s.me!.ack);
+      if (life === 'ground' || life === 'air') {
+        for (const p of g.pending) stepBody(body, p, g.map, DATA.match.player, 1 / DATA.match.tickRate);
+      }
+      // 작은 오차는 화면에서 부드럽게 흡수
+      if (prev && prev.life === body.life) {
+        const ex = prev.x - body.x;
+        const ez = prev.z - body.z;
+        if (ex * ex + ez * ez < 4) {
+          g.smoothX += ex;
+          g.smoothZ += ez;
+        }
+      }
+      g.body = body;
+      if (life === 'dead' && !g.deathShown && !g.ended) {
+        g.deathShown = true;
+        showDeath();
+      }
+    }
+  }
+}
+
+net.onMessage = (msg) => {
+  switch (msg.t) {
+    case 'welcome':
+      break;
+    case 'error':
+      showTitle(msg.message);
+      break;
+    case 'lobby':
+      lobby = msg;
+      if (screen === 'game' && game?.ended && !msg.matchRunning) {
+        game = null;
+        showLobby();
+      } else renderLobby();
+      break;
+    case 'start':
+      startGame(msg);
+      break;
+    case 'snap':
+      handleSnap(msg);
+      break;
+    case 'end':
+      showResults(msg.winner, msg.results);
+      break;
+  }
+};
+net.onClose = () => {
+  game = null;
+  showTitle('서버와 연결이 끊어졌습니다.');
+};
+
+input.onKey((code) => {
+  if (screen !== 'game' || !game) return;
+  if (code === 'KeyM') hud.toggleBigMap();
+  if (code === 'KeyV') {
+    viewMode = viewMode === 'first' ? 'third' : 'first';
+    localStorage.setItem(VIEW_KEY, viewMode);
+    hud.addFeed(`<i>${viewMode === 'first' ? '1인칭' : '3인칭'} 시점</i>`);
+  }
+  const meDead = game.you === null || game.body?.life === 'dead';
+  if (code === 'Space' && meDead) cycleSpectate();
+});
+
+function cycleSpectate(): void {
+  const g = game;
+  const s = g?.snaps.at(-1);
+  if (!g || !s) return;
+  const alive = [...s.players.values()].filter((p) => p.life !== 3).map((p) => p.id);
+  if (alive.length === 0) return;
+  const i = g.spectate === null ? -1 : alive.indexOf(g.spectate);
+  g.spectate = alive[(i + 1) % alive.length]!;
+}
+
+// ---------- 매 프레임 ----------
+
+function sendInput(g: GameState): void {
+  const dt = 1 / DATA.match.tickRate;
+  const { mx, mz } = input.move();
+  const act = input.takeActions();
+  const seq = ++g.seq;
+  net.send({ t: 'input', seq, mx, mz, yaw: input.yaw, fire: input.fire, sprint: input.sprint, ...(act.length ? { act } : {}) });
+  const b = g.body;
+  if (b && (b.life === 'ground' || b.life === 'air')) {
+    const p: Pending = { seq, mx, mz, sprint: input.sprint, healing: (g.me?.heal ?? 0) > 0 };
+    stepBody(b, p, g.map, DATA.match.player, dt);
+    g.pending.push(p);
+    if (g.pending.length > 120) g.pending.shift();
+  }
+}
+
+/** 보간 시점의 다른 플레이어 상태 */
+function interpolated(g: GameState): Map<number, Omit<RenderPlayer, 'color'> & { hp: number }> {
+  const est = g.lastSnapTime + (performance.now() - g.lastSnapAt) / 1000;
+  const rt = est - INTERP_DELAY;
+  const snaps = g.snaps;
+  let a = snaps[0];
+  let b = snaps[0];
+  for (let i = snaps.length - 1; i >= 0; i--) {
+    if (snaps[i]!.time <= rt) {
+      a = snaps[i];
+      b = snaps[i + 1] ?? snaps[i];
+      break;
+    }
+  }
+  if (!a || !b) return new Map();
+  const k = b.time > a.time ? Math.min(1, Math.max(0, (rt - a.time) / (b.time - a.time))) : 0;
+  const out = new Map<number, Omit<RenderPlayer, 'color'> & { hp: number }>();
+  for (const [id, pb] of b.players) {
+    const pa = a.players.get(id) ?? pb;
+    let dy = pb.yaw - pa.yaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    out.set(id, { ...pb, x: pa.x + (pb.x - pa.x) * k, z: pa.z + (pb.z - pa.z) * k, alt: pa.alt + (pb.alt - pa.alt) * k, yaw: pa.yaw + dy * k });
+  }
+  return out;
+}
+
+let lastInterp: Map<number, Omit<RenderPlayer, 'color'> & { hp: number }> = new Map();
+
+function viewTarget(): { x: number; z: number; alt: number; yaw: number; life: number } | null {
+  const g = game;
+  if (!g) return null;
+  const meAlive = g.you !== null && g.body && g.body.life !== 'dead';
+  if (meAlive) {
+    const b = g.body!;
+    if (b.life === 'plane') {
+      const s = g.snaps.at(-1);
+      return { x: s?.plane.x ?? 0, z: s?.plane.z ?? 0, alt: DATA.match.plane.altitude, yaw: input.yaw, life: 0 };
+    }
+    return { x: b.x + g.smoothX, z: b.z + g.smoothZ, alt: b.alt, yaw: input.yaw, life: LIFE_CODES.indexOf(b.life) };
+  }
+  let target = g.spectate !== null ? lastInterp.get(g.spectate) : undefined;
+  if (!target || target.life === 3) {
+    const alive = [...lastInterp.values()].find((p) => p.life !== 3);
+    if (alive) {
+      g.spectate = alive.id;
+      target = alive;
+    }
+  }
+  if (!target) return null;
+  if (target.life === 0) {
+    const s = g.snaps.at(-1);
+    return { x: s?.plane.x ?? 0, z: s?.plane.z ?? 0, alt: DATA.match.plane.altitude, yaw: target.yaw, life: 0 };
+  }
+  return target;
+}
+
+function frame(now: number): void {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (now - lastFrame) / 1000);
+  lastFrame = now;
+  const g = game;
+  const w = world;
+  if (screen !== 'game' || !g || !w) return;
+
+  const tick = 1 / DATA.match.tickRate;
+  g.acc += dt;
+  while (g.acc >= tick) {
+    g.acc -= tick;
+    if (g.you !== null && !g.ended && g.body?.life !== 'dead') sendInput(g);
+  }
+  const decay = Math.exp(-dt * 12);
+  g.smoothX *= decay;
+  g.smoothZ *= decay;
+
+  lastInterp = interpolated(g);
+  const latest = g.snaps.at(-1);
+  const list: RenderPlayer[] = [];
+  for (const p of lastInterp.values()) list.push({ ...p, color: g.roster.get(p.id)?.color ?? 0xffffff });
+  const view = viewTarget();
+  // 내 캐릭터는 예측 위치로 그린다
+  if (g.you !== null && g.body && g.body.life !== 'plane' && g.body.life !== 'dead' && view) {
+    const mine = list.find((p) => p.id === g.you);
+    if (mine) Object.assign(mine, { x: view.x, z: view.z, alt: view.alt, yaw: input.yaw, life: view.life });
+  }
+  const meAliveNow = g.you !== null && !!g.body && g.body.life !== 'dead';
+  const firstPerson = viewMode === 'first' && meAliveNow && g.body!.life === 'ground';
+  if (view && meAliveNow) {
+    const d = lastMyPos ? Math.hypot(view.x - lastMyPos.x, view.z - lastMyPos.z) : 0;
+    myMoveSpeed += (Math.min(12, dt > 0 ? d / dt : 0) - myMoveSpeed) * Math.min(1, dt * 10);
+    lastMyPos = { x: view.x, z: view.z };
+  }
+  w.updatePlayers(dt, list, g.you, HELD, firstPerson);
+  const myHeldIdx = g.you !== null ? latest?.players.get(g.you)?.weapon : undefined;
+  w.setViewModel(firstPerson, myHeldIdx !== undefined && myHeldIdx >= 0 ? (HELD[myHeldIdx] ?? null) : null);
+
+  const [x0, z0, x1, z1] = g.planePath;
+  const zone = latest?.zone ?? { x: 0, z: 0, r: DATA.match.zone.startRadius, toX: 0, toZ: 0, toR: DATA.match.zone.startRadius, stage: 0, timer: 0, phase: 0 };
+  w.updateWorld(dt, { x: latest?.plane.x ?? x0, z: latest?.plane.z ?? z0, t: latest?.plane.t ?? 0, yaw: Math.atan2(x1 - x0, z1 - z0) }, zone);
+  if (view) {
+    const mode = view.life === 0 ? 'plane' : view.life === 1 ? 'air' : 'ground';
+    const meAlive = g.you !== null && g.body?.life !== 'dead';
+    const camYaw = meAlive ? input.yaw : view.yaw;
+    const sprinting = meAlive && input.sprint && myMoveSpeed > 5;
+    if (firstPerson) {
+      w.updateFirstPerson(view.x, view.z, camYaw, input.pitch, dt, myMoveSpeed, sprinting);
+    } else {
+      const blockedAt = mode === 'ground' ? raycastObstacles(g.map, view.x, view.z, -Math.sin(camYaw), -Math.cos(camYaw), 12) : Infinity;
+      w.updateCamera(view.x, view.z, view.alt, camYaw, input.pitch, mode, blockedAt, dt, sprinting);
+    }
+  }
+  w.render();
+
+  // HUD
+  const me = g.me;
+  const myLife = g.body?.life;
+  let prompt = '';
+  let progress: { label: string; k: number } | null = null;
+  if (me && myLife === 'ground' && view) {
+    let best: Item | null = null;
+    let bestD = DATA.match.player.pickupRange ** 2;
+    for (const it of g.items.values()) {
+      const d = (it.x - view.x) ** 2 + (it.z - view.z) ** 2;
+      if (d < bestD) {
+        best = it;
+        bestD = d;
+      }
+    }
+    if (best) prompt = `[E] ${itemName(best)} 줍기`;
+    const wpn = me.slot < 2 ? me.weapons[me.slot] : null;
+    if (me.reload > 0 && wpn) progress = { label: '장전 중', k: 1 - me.reload / DATA.items.weapons[wpn.id]!.reload };
+    if (me.heal > 0) progress = { label: '회복 중', k: 0.5 };
+  }
+  const myHp = g.you !== null ? (lastInterp.get(g.you)?.hp ?? latest?.players.get(g.you)?.hp ?? 0) : 0;
+  const outside = !!view && myLife !== 'dead' && myLife !== 'plane' && g.you !== null && (view.x - zone.x) ** 2 + (view.z - zone.z) ** 2 > zone.r * zone.r;
+  let centerMsg = '';
+  if (myLife === 'plane') centerMsg = 'Space 를 눌러 뛰어내리기';
+  else if (g.you === null || myLife === 'dead') centerMsg = '';
+  hud.update(
+    { hp: myHp, me, alive: latest?.alive ?? 0, zoneStage: zone.stage, zoneTimer: zone.timer, outside, centerMsg, prompt, progress },
+    dt,
+  );
+  if (view) hud.drawMaps({ px: view.x, pz: view.z, yaw: view.yaw, zone, plane: { x0, z0, x1, z1, t: latest?.plane.t ?? 0 } }, g.items.values());
+  hud.setLockHint(!input.locked && !g.ended && g.you !== null && myLife !== 'dead');
+}
+
+function itemName(it: Item): string {
+  const d = DATA.items;
+  if (it.kind === 'weapon') return d.weapons[it.ref]?.name ?? it.ref;
+  if (it.kind === 'ammo') return `${d.ammo[it.ref as 'light']?.name ?? it.ref} ${it.amount}발`;
+  if (it.kind === 'armor') return d.armor[it.ref]?.name ?? it.ref;
+  if (it.kind === 'melee') return d.melee[it.ref]?.name ?? it.ref;
+  return `${d.heals[it.ref]?.name ?? it.ref}${it.amount > 1 ? ` ${it.amount}개` : ''}`;
+}
+
+// 개발 서버에서만: 자동화 테스트용 핸들
+if (import.meta.env.DEV) (window as unknown as { __game: unknown }).__game = { get state() { return game; }, input, fmtTime };
+
+showTitle();
+requestAnimationFrame(frame);

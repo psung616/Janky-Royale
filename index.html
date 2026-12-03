@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#14202b" />
+    <title>라스트 드롭</title>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="hud" hidden>
+      <div id="zone-info"></div>
+      <div id="outside-warn" hidden>자기장 밖! 안전 구역으로 이동하세요</div>
+      <div id="top-right"><div id="alive"></div><div id="feed"></div></div>
+      <div id="crosshair"></div>
+      <div id="hitmark"></div>
+      <div id="center-msg"></div>
+      <div id="prompt" hidden></div>
+      <div id="progress" hidden><i></i><span></span></div>
+      <div id="bottom">
+        <div id="slots"></div>
+        <div id="hpbar"><i></i><span></span></div>
+        <div id="inv"></div>
+      </div>
+      <canvas id="minimap" width="200" height="200"></canvas>
+      <div id="damage-flash"></div>
+      <div id="lock-hint">화면을 클릭하면 조작을 시작합니다</div>
+    </div>
+    <div id="bigmap" hidden><canvas id="bigmap-canvas" width="640" height="640"></canvas><p><kbd>M</kbd> 닫기</p></div>
+    <div id="overlay" hidden></div>
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>

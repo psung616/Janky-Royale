@@ -1,0 +1,221 @@
+/**
+ * 방 하나: 로비 → 매치 → 결과 → 로비 순환. 매치는 서버 권위로 고정 틱 진행한다.
+ * 빈 자리는 봇으로 채우고, 매치 중 연결이 끊긴 사람은 봇이 이어받는다.
+ */
+import { randomInt } from 'node:crypto';
+import type { WebSocket } from 'ws';
+import { DATA } from '../src/core/data.ts';
+import { createBrain } from '../src/core/bots.ts';
+import { createMatch, drainEvents, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
+import { buildSnapshot, parseClientMsg, PROTOCOL_VERSION, results, selfState, type ServerMsg } from '../src/core/protocol.ts';
+
+interface QueuedInput {
+  input: PlayerInput;
+  act: Action[];
+}
+
+interface Client {
+  ws: WebSocket;
+  name: string | null;
+  playerId: number | null;
+  queue: QueuedInput[];
+  ack: number;
+}
+
+const MAX_QUEUE = 6;
+
+export class Room {
+  private readonly clients = new Set<Client>();
+  private state: 'lobby' | 'match' | 'post' = 'lobby';
+  private countdown: number | null = null;
+  private match: Match | null = null;
+  private tickCount = 0;
+  private accumulator = 0;
+  private last = performance.now();
+  private postTimer = 0;
+  private lobbySent = 0;
+  private readonly dt = 1 / DATA.match.tickRate;
+  private readonly snapEvery = Math.max(1, Math.round(DATA.match.tickRate / DATA.match.snapshotRate));
+
+  constructor() {
+    setInterval(() => this.update(), 1000 / DATA.match.tickRate / 2);
+  }
+
+  connect(ws: WebSocket): void {
+    const c: Client = { ws, name: null, playerId: null, queue: [], ack: 0 };
+    this.clients.add(c);
+    ws.on('message', (data) => this.onMessage(c, data.toString()));
+    ws.on('close', () => this.disconnect(c));
+    ws.on('error', () => ws.close());
+    this.send(c, { t: 'welcome', v: PROTOCOL_VERSION });
+  }
+
+  private send(c: Client, msg: ServerMsg): void {
+    if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify(msg));
+  }
+
+  private humans(): Client[] {
+    return [...this.clients].filter((c) => c.name !== null);
+  }
+
+  private onMessage(c: Client, raw: string): void {
+    const msg = parseClientMsg(raw);
+    if (!msg) return;
+    if (msg.t === 'hello') {
+      if (msg.v !== PROTOCOL_VERSION) {
+        this.send(c, { t: 'error', message: '게임 버전이 서버와 다릅니다. 새로고침 해 주세요.' });
+        return;
+      }
+      c.name = msg.name;
+      if (this.state === 'lobby' && this.countdown === null) this.countdown = DATA.match.lobbyCountdownSec;
+      if (this.state !== 'lobby' && this.match) this.sendStart(c);
+      this.broadcastLobby();
+    } else if (msg.t === 'start') {
+      if (this.state === 'lobby' && c.name !== null) this.countdown = Math.min(this.countdown ?? 3, 3);
+      this.broadcastLobby();
+    } else if (msg.t === 'input' && c.playerId !== null) {
+      const { t: _t, act, ...input } = msg;
+      if (input.seq <= c.ack) return;
+      if (c.queue.length >= MAX_QUEUE) {
+        const dropped = c.queue.shift()!;
+        c.queue[0]!.act.push(...dropped.act);
+      }
+      c.queue.push({ input, act: act ?? [] });
+    }
+  }
+
+  private disconnect(c: Client): void {
+    this.clients.delete(c);
+    if (this.match && c.playerId !== null) {
+      const p = this.match.players[c.playerId - 1];
+      if (p && p.life !== 'dead') {
+        p.bot = true;
+        p.brain = createBrain(this.match, p);
+        p.brain.tx = p.x;
+        p.brain.tz = p.z;
+      }
+    }
+    if (this.humans().length === 0) {
+      this.countdown = null;
+      if (this.state !== 'lobby') this.toLobby();
+    }
+    this.broadcastLobby();
+  }
+
+  private lobbyInfo(): ServerMsg {
+    return {
+      t: 'lobby',
+      players: this.humans().map((c) => c.name!),
+      countdown: this.countdown === null ? null : Math.ceil(this.countdown),
+      matchRunning: this.state !== 'lobby',
+      maxPlayers: DATA.match.maxPlayers,
+    };
+  }
+
+  private broadcastLobby(): void {
+    const msg = this.lobbyInfo();
+    for (const c of this.clients) this.send(c, msg);
+  }
+
+  private sendStart(c: Client): void {
+    const m = this.match!;
+    this.send(c, {
+      t: 'start',
+      seed: m.seed,
+      roster: m.players.map((p) => ({ id: p.id, name: p.name, color: p.color, bot: p.bot })),
+      items: m.items,
+      you: c.playerId,
+      plane: [m.plane.x0, m.plane.z0, m.plane.x1, m.plane.z1],
+    });
+  }
+
+  private startMatch(): void {
+    const humans = this.humans().slice(0, DATA.match.maxPlayers);
+    const roster = humans.map((c) => ({ name: c.name!, bot: false }));
+    const botNames = DATA.bots.names.filter((n) => !roster.some((r) => r.name === n));
+    while (DATA.match.fillWithBots && roster.length < DATA.match.maxPlayers) roster.push({ name: botNames[roster.length % botNames.length]!, bot: true });
+    this.match = createMatch(randomInt(1, 2 ** 31), roster, DATA);
+    humans.forEach((c, i) => {
+      c.playerId = i + 1;
+      c.queue = [];
+      c.ack = 0;
+    });
+    this.state = 'match';
+    this.countdown = null;
+    this.tickCount = 0;
+    for (const c of this.clients) this.sendStart(c);
+    this.broadcastLobby();
+    console.log(`[room] 매치 시작: 사람 ${humans.length}명 + 봇 ${roster.length - humans.length}명, 시드 ${this.match.seed}`);
+  }
+
+  private toLobby(): void {
+    this.state = 'lobby';
+    this.match = null;
+    for (const c of this.clients) {
+      c.playerId = null;
+      c.queue = [];
+    }
+    this.countdown = this.humans().length > 0 ? DATA.match.lobbyCountdownSec : null;
+    this.broadcastLobby();
+  }
+
+  private update(): void {
+    const now = performance.now();
+    const elapsed = Math.min(0.25, (now - this.last) / 1000);
+    this.last = now;
+
+    if (this.state === 'lobby') {
+      if (this.countdown !== null) {
+        this.countdown -= elapsed;
+        if (this.countdown <= 0) this.startMatch();
+        else if (now - this.lobbySent > 1000) {
+          this.lobbySent = now;
+          this.broadcastLobby();
+        }
+      }
+      return;
+    }
+    if (this.state === 'post') {
+      this.postTimer -= elapsed;
+      if (this.postTimer <= 0) this.toLobby();
+      return;
+    }
+    this.accumulator += elapsed;
+    while (this.accumulator >= this.dt && this.state === 'match') {
+      this.accumulator -= this.dt;
+      this.tick();
+    }
+  }
+
+  private tick(): void {
+    const m = this.match!;
+    for (const c of this.clients) {
+      if (c.playerId === null) continue;
+      const p = m.players[c.playerId - 1];
+      if (!p || p.bot) continue;
+      const q = c.queue.shift();
+      if (q) {
+        p.input = q.input;
+        p.actions.push(...q.act);
+        c.ack = q.input.seq;
+      }
+    }
+    stepMatch(m, this.dt);
+    this.tickCount++;
+    const ended = m.phase === 'ended';
+    if (this.tickCount % this.snapEvery === 0 || ended) {
+      const base = buildSnapshot(m, drainEvents(m));
+      for (const c of this.clients) {
+        const p = c.playerId !== null ? m.players[c.playerId - 1] : undefined;
+        this.send(c, p ? { ...base, me: selfState(p, c.ack) } : base);
+      }
+    }
+    if (ended) {
+      const msg: ServerMsg = { t: 'end', winner: m.winner, results: results(m) };
+      for (const c of this.clients) this.send(c, msg);
+      this.state = 'post';
+      this.postTimer = DATA.match.postMatchSec;
+      console.log(`[room] 매치 종료: 우승 ${m.players[(m.winner ?? 0) - 1]?.name ?? '없음'}, ${m.time.toFixed(0)}초`);
+    }
+  }
+}

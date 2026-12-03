@@ -1,0 +1,165 @@
+/**
+ * 서버 ↔ 클라이언트 메시지 (JSON over WebSocket).
+ * 서버 권위: 클라이언트는 입력만 보내고, 서버가 상태 스냅숏과 이벤트를 보낸다.
+ */
+import type { Action, GameEvent, Item, Match, Player } from './match.ts';
+import { ACTIONS, aliveCount, heldId } from './match.ts';
+import type { LifeState } from './movement.ts';
+import type { AmmoType } from './data.ts';
+
+export const PROTOCOL_VERSION = 1;
+
+// ---- 클라이언트 → 서버 ----
+export type ClientMsg =
+  | { t: 'hello'; v: number; name: string }
+  | { t: 'start' }
+  | { t: 'input'; seq: number; mx: number; mz: number; yaw: number; fire: boolean; sprint: boolean; act?: Action[] };
+
+// ---- 서버 → 클라이언트 ----
+export interface RosterInfo {
+  id: number;
+  name: string;
+  color: number;
+  bot: boolean;
+}
+
+export interface LobbyInfo {
+  players: string[];
+  countdown: number | null;
+  matchRunning: boolean;
+  maxPlayers: number;
+}
+
+export interface SelfState {
+  ack: number;
+  weapons: ({ id: string; mag: number } | null)[];
+  melee: string | null;
+  slot: number;
+  ammo: Record<AmmoType, number>;
+  heals: Record<string, number>;
+  armor: string | null;
+  reload: number;
+  heal: number;
+  kills: number;
+}
+
+export interface Snapshot {
+  t: 'snap';
+  time: number;
+  phase: Match['phase'];
+  alive: number;
+  plane: [number, number, number];
+  /** [x, z, r, toX, toZ, toR, stage(0 대기/1 축소/2 끝), timer, phase] */
+  zone: number[];
+  /** 플레이어마다 PLAYER_FIELDS 개씩 평탄화: id, x, z, alt, yaw, hp, life, weapon, armorLevel */
+  p: number[];
+  ev: GameEvent[];
+  me?: SelfState;
+}
+
+export interface ResultRow {
+  id: number;
+  name: string;
+  bot: boolean;
+  placement: number;
+  kills: number;
+  damage: number;
+}
+
+export type ServerMsg =
+  | { t: 'welcome'; v: number }
+  | { t: 'error'; message: string }
+  | ({ t: 'lobby' } & LobbyInfo)
+  | { t: 'start'; seed: number; roster: RosterInfo[]; items: Item[]; you: number | null; plane: [number, number, number, number] }
+  | Snapshot
+  | { t: 'end'; winner: number | null; results: ResultRow[] };
+
+export const PLAYER_FIELDS = 9;
+export const LIFE_CODES: readonly LifeState[] = ['plane', 'air', 'ground', 'dead'];
+
+const r2 = (v: number) => Math.round(v * 100) / 100;
+
+/** 스냅숏의 '든 것' 번호표: 총 id 들 다음에 근접 무기 id 들 */
+export function weaponIndex(m: Pick<Match, 'data'>): string[] {
+  return [...Object.keys(m.data.items.weapons), ...Object.keys(m.data.items.melee)];
+}
+
+export function buildSnapshot(m: Match, events: GameEvent[]): Omit<Snapshot, 'me'> {
+  const z = m.zone;
+  const weapons = weaponIndex(m);
+  const p: number[] = [];
+  for (const pl of m.players) {
+    p.push(
+      pl.id,
+      r2(pl.x),
+      r2(pl.z),
+      r2(pl.alt),
+      r2(pl.yaw),
+      Math.ceil(Math.max(0, pl.hp)),
+      LIFE_CODES.indexOf(pl.life),
+      pl.life === 'ground' ? weapons.indexOf(heldId(pl)) : -1,
+      pl.armor ? m.data.items.armor[pl.armor]!.level : 0,
+    );
+  }
+  return {
+    t: 'snap',
+    time: r2(m.time),
+    phase: m.phase,
+    alive: aliveCount(m),
+    plane: [r2(m.plane.x), r2(m.plane.z), r2(m.plane.t / m.plane.duration)],
+    zone: [r2(z.x), r2(z.z), r2(z.r), r2(z.toX), r2(z.toZ), r2(z.toR), z.stage === 'wait' ? 0 : z.stage === 'shrink' ? 1 : 2, r2(z.timer), z.phase],
+    p,
+    ev: events,
+  };
+}
+
+export function selfState(p: Player, ack: number): SelfState {
+  return {
+    ack,
+    weapons: p.weapons.map((w) => (w ? { ...w } : null)),
+    melee: p.melee,
+    slot: p.slot,
+    ammo: { ...p.ammo },
+    heals: { ...p.heals },
+    armor: p.armor,
+    reload: r2(Math.max(0, p.reloadLeft)),
+    heal: r2(Math.max(0, p.healLeft)),
+    kills: p.kills,
+  };
+}
+
+export function results(m: Match): ResultRow[] {
+  return m.players
+    .map((p) => ({ id: p.id, name: p.name, bot: p.bot, placement: p.placement || 1, kills: p.kills, damage: Math.round(p.damageDealt) }))
+    .sort((a, b) => a.placement - b.placement);
+}
+
+const num = (v: unknown, lo: number, hi: number): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null);
+
+/** 신뢰할 수 없는 클라이언트 메시지를 검증한다. 잘못되면 null. */
+export function parseClientMsg(raw: string): ClientMsg | null {
+  if (raw.length > 2048) return null;
+  let o: unknown;
+  try {
+    o = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (typeof o !== 'object' || o === null) return null;
+  const m = o as Record<string, unknown>;
+  if (m.t === 'hello') {
+    const name = typeof m.name === 'string' ? m.name.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12) : '';
+    return { t: 'hello', v: typeof m.v === 'number' ? m.v : 0, name: name || '이름없음' };
+  }
+  if (m.t === 'start') return { t: 'start' };
+  if (m.t === 'input') {
+    const seq = num(m.seq, 0, Number.MAX_SAFE_INTEGER);
+    const mx = num(m.mx, -1, 1);
+    const mz = num(m.mz, -1, 1);
+    const yaw = num(m.yaw, -1e6, 1e6);
+    if (seq === null || mx === null || mz === null || yaw === null) return null;
+    const act = Array.isArray(m.act) ? (m.act.filter((a) => ACTIONS.includes(a as Action)).slice(0, 6) as Action[]) : undefined;
+    return { t: 'input', seq: Math.floor(seq), mx, mz, yaw, fire: m.fire === true, sprint: m.sprint === true, ...(act?.length ? { act } : {}) };
+  }
+  return null;
+}
