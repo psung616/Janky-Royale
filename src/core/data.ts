@@ -69,7 +69,9 @@ export interface MatchConfig {
     trees: number;
     rocks: number;
     crates: number;
-    lootPerBuilding: [number, number];
+    /** 건물 층마다 루팅 지점 수 (+ 넓이 lootAreaPerExtra ㎡ 마다 1) */
+    lootPerFloor: [number, number];
+    lootAreaPerExtra: number;
     lootScatter: number;
     cellSize: number;
   };
@@ -87,6 +89,20 @@ export interface MatchConfig {
     pickupRange: number;
     dropScatter: number;
     muzzleOffset: number;
+    /** 키(m) — 총알 판정 원기둥 높이 */
+    height: number;
+    /** 눈높이 — 총알·시야가 나가는 높이 */
+    eyeHeight: number;
+    /** 이 높이 이상 맞으면 머리 */
+    headHeight: number;
+    headshotMult: number;
+    /** 걸어서 올라설 수 있는 턱 높이 */
+    stepHeight: number;
+    /** 발밑이 비었을 때 떨어지는 속도 (m/s) */
+    fallSpeed: number;
+    /** 줍기·근접 공격이 닿는 높이 차 */
+    pickupHeight: number;
+    meleeHeight: number;
   };
   zone: { startRadius: number; phases: ZonePhaseDef[] };
 }

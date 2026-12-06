@@ -1,21 +1,41 @@
 /**
  * 섬 지도: 시드로 절차 생성한다. 서버와 클라이언트가 같은 시드로 같은 지도를 만든다 (PRINCIPLES 3).
- * 게임 판정은 지면(XZ 평면) 2D 로 한다. 높이(h)는 렌더링용.
- * 좌표: -size/2 ~ +size/2. 그 바깥은 바다(이동 불가).
+ * 판정은 3D: 장애물은 바닥 y0 ~ 꼭대기 h 높이를 가진 상자·원기둥·경사로(계단)이다.
+ * 좌표: x,z 는 -size/2 ~ +size/2 (그 바깥은 바다), y 는 위쪽(지면 0).
  */
 import type { MatchConfig } from './data.ts';
 import { createRng, type Rng } from './rng.ts';
+import { addBuilding, stairFits } from './building.ts';
 
 export type ObstacleType = 'building' | 'crate' | 'tree' | 'rock';
+/** 건물 조각의 역할 (렌더링용) */
+/** cap: 경사 지붕 속을 채우는 계단식 덮개(보이지 않음) · roofbox: 옥상 기계실·물탱크 */
+export type PieceKind = 'wall' | 'slab' | 'roof' | 'parapet' | 'stair' | 'cap' | 'roofbox';
+
+interface ObstacleBase {
+  type: ObstacleType;
+  x: number;
+  z: number;
+  /** 바닥 높이 */
+  y0: number;
+  /** 꼭대기 높이 (경사로는 높은 쪽 끝) */
+  h: number;
+  style: number;
+  /** 건물 조각이면 건물 번호 */
+  b?: number;
+  part?: PieceKind;
+}
 
 export type Obstacle =
-  | { shape: 'box'; type: ObstacleType; x: number; z: number; hw: number; hd: number; h: number; style: number }
-  | { shape: 'circle'; type: ObstacleType; x: number; z: number; r: number; h: number; style: number };
+  | (ObstacleBase & { shape: 'box'; hw: number; hd: number })
+  | (ObstacleBase & { shape: 'circle'; r: number })
+  /** 경사로: axis 방향으로 up 쪽 끝이 h, 반대 끝이 y0. 총알은 막지 않는다 */
+  | (ObstacleBase & { shape: 'ramp'; hw: number; hd: number; axis: 'x' | 'z'; up: 1 | -1 });
 
 export type BuildingKind = 'house' | 'shop' | 'warehouse' | 'office' | 'apartment';
 export type TownKind = 'village' | 'city' | 'industrial';
 
-/** 건물 정보(모양·층수). 충돌은 obstacles 의 상자가 맡는다 */
+/** 건물 정보(모양·층수·문·계단). 판정은 obstacles 의 조각들이 맡는다 */
 export interface Building {
   kind: BuildingKind;
   x: number;
@@ -27,6 +47,16 @@ export interface Building {
   /** 벽 높이(지붕 장식 제외) */
   h: number;
   style: number;
+  /** 긴 축 (계단이 이 축을 따라 놓인다) */
+  axis: 'x' | 'z';
+  /** 문이 있는 면: 짧은 축의 + 또는 - 쪽 */
+  front: 1 | -1;
+  /** 계단이 있는가 */
+  stairs: boolean;
+  /** 계단 칸(긴 축 a0~a1, 짧은 축 c[0]~c[1], 건물 중심 기준) */
+  stair: { a0: number; a1: number; c: [number, number] } | null;
+  /** 문: 바깥 지점(o) · 안쪽 지점(i) */
+  doors: { ox: number; oz: number; ix: number; iz: number }[];
 }
 
 export interface MapData {
@@ -36,10 +66,17 @@ export interface MapData {
   obstacles: Obstacle[];
   buildings: Building[];
   towns: { x: number; z: number; name: string; kind: TownKind; r: number }[];
-  lootPoints: { x: number; z: number }[];
+  lootPoints: { x: number; z: number; y: number }[];
   cellSize: number;
   cols: number;
   cells: number[][];
+}
+
+/** 몸 치수 (판정용) */
+export interface BodyDims {
+  r: number;
+  height: number;
+  step: number;
 }
 
 const TOWN_NAMES = [
@@ -48,13 +85,15 @@ const TOWN_NAMES = [
 ];
 const CITY_NAMES = new Set(['새벽시', '유리마루', '구름동', '해오름시', '항구도시', '높은터']);
 
+// ---------- 공간 격자 ----------
+
 function cellRange(map: MapData, minX: number, minZ: number, maxX: number, maxZ: number): [number, number, number, number] {
   const c = (v: number) => Math.min(map.cols - 1, Math.max(0, Math.floor((v + map.half) / map.cellSize)));
   return [c(minX), c(minZ), c(maxX), c(maxZ)];
 }
 
 function bbox(o: Obstacle): [number, number, number, number] {
-  return o.shape === 'box' ? [o.x - o.hw, o.z - o.hd, o.x + o.hw, o.z + o.hd] : [o.x - o.r, o.z - o.r, o.x + o.r, o.z + o.r];
+  return o.shape === 'circle' ? [o.x - o.r, o.z - o.r, o.x + o.r, o.z + o.r] : [o.x - o.hw, o.z - o.hd, o.x + o.hw, o.z + o.hd];
 }
 
 function insert(map: MapData, o: Obstacle): void {
@@ -63,44 +102,81 @@ function insert(map: MapData, o: Obstacle): void {
   for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) map.cells[r * map.cols + c]!.push(idx);
 }
 
-/** 영역 안에 걸치는 장애물 인덱스(중복 없음). */
+/** 영역이 걸치는 격자 칸의 장애물 인덱스(중복 없음, 칸 단위라 넉넉하다). */
 export function queryArea(map: MapData, minX: number, minZ: number, maxX: number, maxZ: number, out: Set<number> = new Set()): Set<number> {
   const [c0, r0, c1, r1] = cellRange(map, minX, minZ, maxX, maxZ);
   for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) for (const i of map.cells[r * map.cols + c]!) out.add(i);
   return out;
 }
 
-/** 원(x,z,r) 이 장애물이나 바다와 겹치는지. 생성·스폰 위치 검사용. */
-export function isBlocked(map: MapData, x: number, z: number, r: number): boolean {
-  if (Math.abs(x) > map.half - r || Math.abs(z) > map.half - r) return true;
-  for (const i of queryArea(map, x - r, z - r, x + r, z + r)) {
-    const o = map.obstacles[i]!;
-    if (o.shape === 'box') {
-      const dx = Math.max(Math.abs(x - o.x) - o.hw, 0);
-      const dz = Math.max(Math.abs(z - o.z) - o.hd, 0);
-      if (dx * dx + dz * dz < r * r) return true;
-    } else if ((x - o.x) ** 2 + (z - o.z) ** 2 < (r + o.r) ** 2) return true;
-  }
-  return false;
+// ---------- 조각 하나에 대한 기하 ----------
+
+/** 경사로의 (x,z) 지점 높이 (발자국 안으로 잘라서) */
+export function rampHeightAt(o: Extract<Obstacle, { shape: 'ramp' }>, x: number, z: number): number {
+  const half = o.axis === 'x' ? o.hw : o.hd;
+  const v = o.axis === 'x' ? x - o.x : z - o.z;
+  const t = Math.max(0, Math.min(1, (v * o.up) / (2 * half) + 0.5));
+  return o.y0 + (o.h - o.y0) * t;
 }
 
-/** 원을 장애물 밖으로 밀어낸 위치를 돌려준다. */
-export function resolveCollision(map: MapData, x: number, z: number, r: number): { x: number; z: number } {
+/** 원(x,z,r)이 조각의 발자국과 겹치는가. 겹치면 가장 가까운 점까지 거리², 아니면 -1 */
+function footprintDist2(o: Obstacle, x: number, z: number, r: number): number {
+  if (o.shape === 'circle') {
+    const d2 = (x - o.x) ** 2 + (z - o.z) ** 2;
+    return d2 < (r + o.r) ** 2 ? d2 : -1;
+  }
+  const dx = Math.max(Math.abs(x - o.x) - o.hw, 0);
+  const dz = Math.max(Math.abs(z - o.z) - o.hd, 0);
+  const d2 = dx * dx + dz * dz;
+  return d2 < r * r ? d2 : -1;
+}
+
+/** (x,z) 근처에서 조각의 윗면 높이 */
+function topAt(o: Obstacle, x: number, z: number): number {
+  return o.shape === 'ramp' ? rampHeightAt(o, x, z) : o.h;
+}
+
+// ---------- 몸 판정 ----------
+
+/** 발 높이 feet 에서 딛고 설 수 있는 가장 높은 면 (계단 높이 step 까지 올라선다). 지면은 0 */
+export function groundHeight(map: MapData, x: number, z: number, r: number, feet: number, step: number): number {
+  let g = 0;
+  for (const i of queryArea(map, x - r, z - r, x + r, z + r)) {
+    const o = map.obstacles[i]!;
+    if (footprintDist2(o, x, z, r * 0.7) < 0) continue;
+    const t = topAt(o, x, z);
+    if (t > g && t <= feet + step) g = t;
+  }
+  return g;
+}
+
+/** 몸(발 높이 feet)을 막는 조각에서 밀어낸 위치. 발밑 step 이하·머리 위 조각은 무시 */
+export function resolveCollision(map: MapData, x: number, z: number, feet: number, d: BodyDims): { x: number; z: number } {
+  const r = d.r;
   for (let iter = 0; iter < 3; iter++) {
     let moved = false;
     for (const i of queryArea(map, x - r, z - r, x + r, z + r)) {
       const o = map.obstacles[i]!;
-      if (o.shape === 'box') {
+      if (o.y0 >= feet + d.height) continue;
+      if (footprintDist2(o, x, z, r) < 0) continue;
+      if (topAt(o, x, z) <= feet + d.step) continue;
+      if (o.shape === 'circle') {
+        const dx = x - o.x;
+        const dz = z - o.z;
+        const min = r + o.r;
+        const dd = Math.sqrt(dx * dx + dz * dz) || 1e-6;
+        x = o.x + ((dx || 1e-6) / dd) * min;
+        z = o.z + (dz / dd) * min;
+      } else {
         const cx = Math.max(o.x - o.hw, Math.min(x, o.x + o.hw));
         const cz = Math.max(o.z - o.hd, Math.min(z, o.z + o.hd));
         const dx = x - cx;
         const dz = z - cz;
         const d2 = dx * dx + dz * dz;
-        if (d2 >= r * r) continue;
         if (d2 > 1e-9) {
-          const d = Math.sqrt(d2);
-          x = cx + (dx / d) * r;
-          z = cz + (dz / d) * r;
+          const dd = Math.sqrt(d2);
+          x = cx + (dx / dd) * r;
+          z = cz + (dz / dd) * r;
         } else {
           // 중심이 상자 안: 가장 가까운 면으로 밀어낸다.
           const px = o.hw - Math.abs(x - o.x);
@@ -108,18 +184,8 @@ export function resolveCollision(map: MapData, x: number, z: number, r: number):
           if (px < pz) x = o.x + Math.sign(x - o.x || 1) * (o.hw + r);
           else z = o.z + Math.sign(z - o.z || 1) * (o.hd + r);
         }
-        moved = true;
-      } else {
-        const dx = x - o.x;
-        const dz = z - o.z;
-        const min = r + o.r;
-        const d2 = dx * dx + dz * dz;
-        if (d2 >= min * min) continue;
-        const d = Math.sqrt(d2) || 1e-6;
-        x = o.x + ((dx || 1e-6) / d) * min;
-        z = o.z + (dz / d) * min;
-        moved = true;
       }
+      moved = true;
     }
     if (!moved) break;
   }
@@ -127,45 +193,96 @@ export function resolveCollision(map: MapData, x: number, z: number, r: number):
   return { x: Math.max(-lim, Math.min(lim, x)), z: Math.max(-lim, Math.min(lim, z)) };
 }
 
-function rayBox(ox: number, oz: number, dx: number, dz: number, o: { x: number; z: number; hw: number; hd: number }): number {
+/** 원(x,z,r)을 발 높이 feet 에 세웠을 때 장애물이나 바다와 겹치는지. 생성·스폰 위치 검사용. */
+export function isBlocked(map: MapData, x: number, z: number, r: number, feet = 0, height = 1.8): boolean {
+  if (Math.abs(x) > map.half - r || Math.abs(z) > map.half - r) return true;
+  for (const i of queryArea(map, x - r, z - r, x + r, z + r)) {
+    const o = map.obstacles[i]!;
+    if (o.y0 >= feet + height || topAt(o, x, z) <= feet + 0.05) continue;
+    if (footprintDist2(o, x, z, r) >= 0) return true;
+  }
+  return false;
+}
+
+/** (x,z) 가 어느 건물 발자국 안인지 (건물 번호, 없으면 -1) */
+export function buildingAt(map: MapData, x: number, z: number, margin = 0): number {
+  for (const i of queryArea(map, x - margin, z - margin, x + margin, z + margin)) {
+    const o = map.obstacles[i]!;
+    if (o.b === undefined) continue;
+    const b = map.buildings[o.b]!;
+    if (Math.abs(x - b.x) < b.hw + margin && Math.abs(z - b.z) < b.hd + margin) return o.b;
+  }
+  return -1;
+}
+
+// ---------- 광선 ----------
+
+/** 광선과 축 정렬 상자의 첫 교차 거리 (없으면 Infinity). 원점이 안이면 0 */
+function rayAabb(o: Vec3, d: Vec3, lo: Vec3, hi: Vec3): number {
   let tmin = 0;
   let tmax = Infinity;
-  for (const [p, d, lo, hi] of [
-    [ox, dx, o.x - o.hw, o.x + o.hw],
-    [oz, dz, o.z - o.hd, o.z + o.hd],
-  ] as const) {
-    if (Math.abs(d) < 1e-12) {
-      if (p < lo || p > hi) return Infinity;
+  for (const k of [0, 1, 2] as const) {
+    const p = o[k];
+    const dk = d[k];
+    if (Math.abs(dk) < 1e-12) {
+      if (p < lo[k] || p > hi[k]) return Infinity;
     } else {
-      let t1 = (lo - p) / d;
-      let t2 = (hi - p) / d;
+      let t1 = (lo[k] - p) / dk;
+      let t2 = (hi[k] - p) / dk;
       if (t1 > t2) [t1, t2] = [t2, t1];
-      tmin = Math.max(tmin, t1);
-      tmax = Math.min(tmax, t2);
+      if (t1 > tmin) tmin = t1;
+      if (t2 < tmax) tmax = t2;
       if (tmin > tmax) return Infinity;
     }
   }
   return tmin;
 }
 
-/** 광선(방향은 단위벡터)과 원의 첫 교차 거리. 없으면 Infinity. */
-export function rayCircle(ox: number, oz: number, dx: number, dz: number, cx: number, cz: number, r: number): number {
+type Vec3 = [number, number, number];
+
+/** 광선과 세로 원기둥(중심 cx,cz 반지름 r, 높이 y0~y1)의 첫 교차 거리 */
+export function rayCylinder(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, cx: number, cz: number, r: number, y0: number, y1: number): number {
+  // 수평면 원과의 교차 구간
   const fx = ox - cx;
   const fz = oz - cz;
-  const b = fx * dx + fz * dz;
+  const a = dx * dx + dz * dz;
   const c = fx * fx + fz * fz - r * r;
-  if (c <= 0) return 0;
-  const disc = b * b - c;
-  if (disc < 0) return Infinity;
-  const t = -b - Math.sqrt(disc);
-  return t >= 0 ? t : Infinity;
+  let tIn: number;
+  let tOut: number;
+  if (a < 1e-12) {
+    if (c > 0) return Infinity;
+    tIn = 0;
+    tOut = Infinity;
+  } else {
+    const b = fx * dx + fz * dz;
+    const disc = b * b - a * c;
+    if (disc < 0) return Infinity;
+    const sq = Math.sqrt(disc);
+    tIn = (-b - sq) / a;
+    tOut = (-b + sq) / a;
+  }
+  // 높이 구간
+  let yIn = 0;
+  let yOut = Infinity;
+  if (Math.abs(dy) < 1e-12) {
+    if (oy < y0 || oy > y1) return Infinity;
+  } else {
+    let t1 = (y0 - oy) / dy;
+    let t2 = (y1 - oy) / dy;
+    if (t1 > t2) [t1, t2] = [t2, t1];
+    yIn = t1;
+    yOut = t2;
+  }
+  const t0 = Math.max(tIn, yIn, 0);
+  const t1 = Math.min(tOut, yOut);
+  return t0 <= t1 ? t0 : Infinity;
 }
 
 /**
- * 장애물에 막히는 거리(최대 maxDist). 그리드를 DDA 로 순회한다.
- * 방향 (dx,dz) 는 단위벡터여야 한다.
+ * 3D 광선이 장애물에 막히는 거리(최대 maxDist). 수평 격자를 DDA 로 순회한다.
+ * 방향 (dx,dy,dz) 는 단위벡터여야 한다. 경사로(계단)는 총알을 막지 않는다.
  */
-export function raycastObstacles(map: MapData, ox: number, oz: number, dx: number, dz: number, maxDist: number): number {
+export function raycast(map: MapData, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number): number {
   let best = maxDist;
   const seen = new Set<number>();
   const cs = map.cellSize;
@@ -178,19 +295,26 @@ export function raycastObstacles(map: MapData, ox: number, oz: number, dx: numbe
   let tMaxZ = Math.abs(dz) < 1e-12 ? Infinity : (nextBoundary(cz, stepZ) - oz) / dz;
   const tDeltaX = Math.abs(dx) < 1e-12 ? Infinity : cs / Math.abs(dx);
   const tDeltaZ = Math.abs(dz) < 1e-12 ? Infinity : cs / Math.abs(dz);
+  const o: Vec3 = [ox, oy, oz];
+  const d: Vec3 = [dx, dy, dz];
+  // 지면(y=0) 아래로는 못 간다
+  if (dy < -1e-9 && oy >= 0) best = Math.min(best, -oy / dy);
   let tCell = 0;
   while (tCell <= best) {
     if (cx >= 0 && cz >= 0 && cx < map.cols && cz < map.cols) {
       for (const i of map.cells[cz * map.cols + cx]!) {
         if (seen.has(i)) continue;
         seen.add(i);
-        const o = map.obstacles[i]!;
-        const t = o.shape === 'box' ? rayBox(ox, oz, dx, dz, o) : rayCircle(ox, oz, dx, dz, o.x, o.z, o.r);
+        const ob = map.obstacles[i]!;
+        let t = Infinity;
+        if (ob.shape === 'box') t = rayAabb(o, d, [ob.x - ob.hw, ob.y0, ob.z - ob.hd], [ob.x + ob.hw, ob.h, ob.z + ob.hd]);
+        else if (ob.shape === 'circle') t = rayCylinder(ox, oy, oz, dx, dy, dz, ob.x, ob.z, ob.r, ob.y0, ob.h);
         if (t < best) best = t;
       }
     } else if ((cx < 0 && stepX < 0) || (cz < 0 && stepZ < 0) || (cx >= map.cols && stepX > 0) || (cz >= map.cols && stepZ > 0)) {
       break;
     }
+    if (tMaxX === Infinity && tMaxZ === Infinity) break;
     if (tMaxX < tMaxZ) {
       tCell = tMaxX;
       tMaxX += tDeltaX;
@@ -204,24 +328,26 @@ export function raycastObstacles(map: MapData, ox: number, oz: number, dx: numbe
   return best;
 }
 
-/** 두 점 사이 시야가 트였는지. */
-export function hasLineOfSight(map: MapData, x0: number, z0: number, x1: number, z1: number): boolean {
+/** 두 3D 점 사이 시야가 트였는지. */
+export function hasLineOfSight(map: MapData, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean {
   const dx = x1 - x0;
+  const dy = y1 - y0;
   const dz = z1 - z0;
-  const d = Math.hypot(dx, dz);
+  const d = Math.hypot(dx, dy, dz);
   if (d < 1e-6) return true;
-  return raycastObstacles(map, x0, z0, dx / d, dz / d, d) >= d - 1e-6;
+  return raycast(map, x0, y0, z0, dx / d, dy / d, dz / d, d) >= d - 1e-3;
 }
 
-function tryPlaceBox(map: MapData, rng: Rng, type: ObstacleType, cx: number, cz: number, spread: number, hw: number, hd: number, h: number, margin: number): Obstacle | null {
+// ---------- 생성 ----------
+
+/** 격자 칸이 비어 있는 자리 찾기 (칸 단위라 넉넉하게 떨어진다) */
+function findSpot(map: MapData, rng: Rng, cx: number, cz: number, spread: number, hw: number, hd: number, margin: number): { x: number; z: number } | null {
   for (let attempt = 0; attempt < 12; attempt++) {
     const x = cx + rng.range(-spread, spread);
     const z = cz + rng.range(-spread, spread);
     if (Math.abs(x) + hw > map.half - 4 || Math.abs(z) + hd > map.half - 4) continue;
     if (queryArea(map, x - hw - margin, z - hd - margin, x + hw + margin, z + hd + margin).size > 0) continue;
-    const o: Obstacle = { shape: 'box', type, x, z, hw, hd, h, style: rng.int(0, 6) };
-    insert(map, o);
-    return o;
+    return { x, z };
   }
   return null;
 }
@@ -268,18 +394,22 @@ export function generateMap(seed: number, cfg: MatchConfig['map']): MapData {
     }
   }
 
-  const buildings: Obstacle[] = [];
   const placeBuilding = (cx: number, cz: number, spread: number, kind: BuildingKind) => {
     const k = cfg.buildingKinds[kind];
     let hw = rng.range(k.width[0], k.width[1]);
     let hd = rng.range(k.depth[0], k.depth[1]);
     if (rng.next() < 0.5) [hw, hd] = [hd, hw];
-    const floors = rng.int(k.floors[0], k.floors[1] + 1);
-    const h = floors * k.floorH;
-    const o = tryPlaceBox(map, rng, 'building', cx, cz, spread, hw, hd, h, k.margin);
-    if (!o) return;
-    buildings.push(o);
-    map.buildings.push({ kind, x: o.x, z: o.z, hw, hd, floors, floorH: k.floorH, h, style: o.style });
+    let floors = rng.int(k.floors[0], k.floors[1] + 1);
+    const axis = hw >= hd ? 'x' : 'z';
+    const style = rng.int(0, 6);
+    const front = rng.next() < 0.5 ? 1 : -1;
+    const spot = findSpot(map, rng, cx, cz, spread, hw, hd, k.margin);
+    if (!spot) return;
+    const fits = kind !== 'warehouse' && stairFits(Math.max(hw, hd), Math.min(hw, hd), k.floorH);
+    if (!fits) floors = 1;
+    const b: Building = { kind, x: spot.x, z: spot.z, hw, hd, floors, floorH: k.floorH, h: floors * k.floorH, style, axis, front, stairs: fits, stair: null, doors: [] };
+    const idx = map.buildings.push(b) - 1;
+    for (const p of addBuilding(b, idx, (o) => insert(map, o), rng, cfg)) map.lootPoints.push(p);
   };
   const pickBuilding = (mix: Partial<Record<BuildingKind, number>>): BuildingKind => {
     const entries = Object.entries(mix) as [BuildingKind, number][];
@@ -296,27 +426,12 @@ export function generateMap(seed: number, cfg: MatchConfig['map']): MapData {
   }
   for (let i = 0; i < cfg.scatterBuildings; i++) placeBuilding(0, 0, half * 0.9, pickBuilding(cfg.scatterMix));
 
-  // 건물 주변 루팅 지점 (건물 벽 바로 바깥). 큰 건물일수록 많다
-  for (const b of buildings) {
-    if (b.shape !== 'box') continue;
-    const extra = Math.floor((b.hw * b.hd) / 60);
-    const n = rng.int(cfg.lootPerBuilding[0], cfg.lootPerBuilding[1] + 1) + extra;
-    for (let i = 0; i < n; i++) {
-      const side = rng.int(0, 4);
-      const along = rng.range(-0.8, 0.8);
-      const off = 1.6;
-      const x = side < 2 ? b.x + along * b.hw : b.x + (side === 2 ? 1 : -1) * (b.hw + off);
-      const z = side < 2 ? b.z + (side === 0 ? 1 : -1) * (b.hd + off) : b.z + along * b.hd;
-      map.lootPoints.push({ x, z });
-    }
-  }
-
   // 나무 상자: 마을 근처 엄폐물
   for (let i = 0; i < cfg.crates; i++) {
-    const town = map.towns.length > 0 && rng.next() < 0.7 ? rng.pick(map.towns) : { x: 0, z: 0 };
-    const spread = town.x === 0 && town.z === 0 ? half * 0.9 : (town as { r?: number }).r ?? cfg.townRadius;
+    const town = map.towns.length > 0 && rng.next() < 0.7 ? rng.pick(map.towns) : null;
     const s = rng.range(0.7, 1.1);
-    tryPlaceBox(map, rng, 'crate', town.x, town.z, spread, s, s, s * 1.8, 1.5);
+    const spot = findSpot(map, rng, town?.x ?? 0, town?.z ?? 0, town ? town.r : half * 0.9, s, s, 1.5);
+    if (spot) insert(map, { shape: 'box', type: 'crate', x: spot.x, z: spot.z, hw: s, hd: s, y0: 0, h: s * 1.8, style: rng.int(0, 6) });
   }
 
   const placeCircle = (type: ObstacleType, r: number, h: number) => {
@@ -324,8 +439,8 @@ export function generateMap(seed: number, cfg: MatchConfig['map']): MapData {
       const x = rng.range(-half + 3, half - 3);
       const z = rng.range(-half + 3, half - 3);
       if (map.towns.some((t) => Math.hypot(t.x - x, t.z - z) < t.r * 0.8)) continue;
-      if (isBlocked(map, x, z, r + 1.5)) continue;
-      insert(map, { shape: 'circle', type, x, z, r, h, style: rng.int(0, 4) });
+      if (isBlocked(map, x, z, r + 1.5) || buildingAt(map, x, z, r + 2) >= 0) continue;
+      insert(map, { shape: 'circle', type, x, z, r, y0: 0, h, style: rng.int(0, 4) });
       return;
     }
   };
@@ -340,12 +455,12 @@ export function generateMap(seed: number, cfg: MatchConfig['map']): MapData {
     for (let attempt = 0; attempt < 10; attempt++) {
       const x = rng.range(-half + 6, half - 6);
       const z = rng.range(-half + 6, half - 6);
-      if (!isBlocked(map, x, z, 1)) {
-        map.lootPoints.push({ x, z });
+      if (!isBlocked(map, x, z, 1) && buildingAt(map, x, z, 1) < 0) {
+        map.lootPoints.push({ x, z, y: 0 });
         break;
       }
     }
   }
-  map.lootPoints = map.lootPoints.filter((p) => !isBlocked(map, p.x, p.z, 0.6));
+  map.lootPoints = map.lootPoints.filter((p) => !isBlocked(map, p.x, p.z, 0.5, p.y));
   return map;
 }

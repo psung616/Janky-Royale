@@ -144,10 +144,11 @@
     "trees": 3200,
     "rocks": 1000,
     "crates": 520,
-    "lootPerBuilding": [
-      1,
-      3
+    "lootPerFloor": [
+      0,
+      1
     ],
+    "lootAreaPerExtra": 260,
     "lootScatter": 640,
     "cellSize": 16
   },
@@ -168,7 +169,15 @@
     "airSpeed": 12,
     "pickupRange": 2.4,
     "dropScatter": 1.2,
-    "muzzleOffset": 0.7
+    "muzzleOffset": 0.7,
+    "height": 1.8,
+    "eyeHeight": 1.55,
+    "headHeight": 1.45,
+    "headshotMult": 1.75,
+    "stepHeight": 0.5,
+    "fallSpeed": 14,
+    "pickupHeight": 1.2,
+    "meleeHeight": 1.2
   },
   "zone": {
     "startRadius": 1140,

@@ -73,7 +73,8 @@ const server = createServer((req, res) => {
 });
 
 const room = new Room();
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
+// 큰 메시지(경기 시작 때 아이템 수천 개)만 압축한다. 작은 스냅숏은 압축 비용이 더 크다
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096, perMessageDeflate: { threshold: 8192 } });
 const alive = new WeakMap<WebSocket, boolean>();
 wss.on('connection', (ws) => {
   alive.set(ws, true);

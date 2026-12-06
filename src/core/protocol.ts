@@ -7,7 +7,9 @@ import { ACTIONS, aliveCount, heldId } from './match.ts';
 import type { LifeState } from './movement.ts';
 import type { AmmoType } from './data.ts';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
+/** 조준 상하 각 한계 (라디안) */
+export const MAX_PITCH = 1.45;
 
 // ---- 클라이언트 → 서버 ----
 export type ClientMsg =
@@ -18,7 +20,7 @@ export type ClientMsg =
   | { t: 'spectate' }
   /** 경기 도중 나가기 (탈락 처리 후 대기실로) */
   | { t: 'leave' }
-  | { t: 'input'; seq: number; mx: number; mz: number; yaw: number; fire: boolean; sprint: boolean; act?: Action[] };
+  | { t: 'input'; seq: number; mx: number; mz: number; yaw: number; pitch: number; fire: boolean; sprint: boolean; act?: Action[] };
 
 // ---- 서버 → 클라이언트 ----
 export interface RosterInfo {
@@ -177,9 +179,10 @@ export function parseClientMsg(raw: string): ClientMsg | null {
     const mx = num(m.mx, -1, 1);
     const mz = num(m.mz, -1, 1);
     const yaw = num(m.yaw, -1e6, 1e6);
-    if (seq === null || mx === null || mz === null || yaw === null) return null;
+    const pitch = num(m.pitch ?? 0, -MAX_PITCH, MAX_PITCH);
+    if (seq === null || mx === null || mz === null || yaw === null || pitch === null) return null;
     const act = Array.isArray(m.act) ? (m.act.filter((a) => ACTIONS.includes(a as Action)).slice(0, 6) as Action[]) : undefined;
-    return { t: 'input', seq: Math.floor(seq), mx, mz, yaw, fire: m.fire === true, sprint: m.sprint === true, ...(act?.length ? { act } : {}) };
+    return { t: 'input', seq: Math.floor(seq), mx, mz, yaw, pitch, fire: m.fire === true, sprint: m.sprint === true, ...(act?.length ? { act } : {}) };
   }
   return null;
 }

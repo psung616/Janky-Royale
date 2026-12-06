@@ -4,7 +4,7 @@
  * 사람 플레이어의 입력은 서버가 player.input / player.actions 에 넣고, 봇은 bots.ts 가 채운다.
  */
 import { FISTS, type AmmoType, type GameData } from './data.ts';
-import { generateMap, raycastObstacles, rayCircle, isBlocked, hasLineOfSight, type MapData } from './map.ts';
+import { generateMap, raycast, rayCylinder, isBlocked, hasLineOfSight, groundHeight, type MapData } from './map.ts';
 import { stepBody, type LifeState } from './movement.ts';
 import { createRng, weightedPick, type Rng } from './rng.ts';
 import { createZone, isOutsideZone, stepZone, type ZoneState } from './zone.ts';
@@ -22,6 +22,8 @@ export interface PlayerInput {
   mz: number;
   /** 바라보는 방향. 앞 = (sin yaw, cos yaw) */
   yaw: number;
+  /** 조준 상하 각(라디안, 위 +). 총알 방향 = (sin yaw·cos pitch, sin pitch, cos yaw·cos pitch) */
+  pitch: number;
   fire: boolean;
   sprint: boolean;
 }
@@ -38,6 +40,8 @@ export interface Item {
   amount: number;
   x: number;
   z: number;
+  /** 놓인 높이 (층 바닥) */
+  y: number;
 }
 
 export interface Player {
@@ -50,6 +54,8 @@ export interface Player {
   z: number;
   alt: number;
   yaw: number;
+  /** 조준 상하 각 */
+  pitch: number;
   hp: number;
   armor: string | null;
   weapons: [WeaponSlot | null, WeaponSlot | null];
@@ -73,7 +79,7 @@ export interface Player {
 }
 
 export type GameEvent =
-  | { e: 'shot'; id: number; w: string; x0: number; z0: number; x1: number; z1: number; hit: boolean }
+  | { e: 'shot'; id: number; w: string; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; hit: boolean; head: boolean }
   | { e: 'melee'; id: number; w: string; hit: boolean }
   | { e: 'hit'; id: number; by: number; dmg: number }
   | { e: 'kill'; victim: number; killer: number | null; weapon: string | null }
@@ -139,8 +145,8 @@ function playerColor(i: number): number {
   return (Math.round(f(0) * 255) << 16) | (Math.round(f(8) * 255) << 8) | Math.round(f(4) * 255);
 }
 
-function addItem(m: Match, kind: ItemKind, ref: string, amount: number, x: number, z: number, emit: boolean): Item {
-  const item: Item = { id: m.nextItemId++, kind, ref, amount, x, z };
+function addItem(m: Match, kind: ItemKind, ref: string, amount: number, x: number, z: number, y: number, emit: boolean): Item {
+  const item: Item = { id: m.nextItemId++, kind, ref, amount, x, z, y };
   m.items.push(item);
   if (emit) m.events.push({ e: 'itemAdd', item });
   return item;
@@ -167,11 +173,11 @@ function spawnLoot(m: Match): void {
   const it = m.data.items;
   for (const p of m.map.lootPoints) {
     const [kind, ref] = weightedPick(m.rng, it.spawnWeights).split(':') as [ItemKind, string];
-    addItem(m, kind, ref, defaultAmount(m, kind, ref), p.x, p.z, false);
+    addItem(m, kind, ref, defaultAmount(m, kind, ref), p.x, p.z, p.y, false);
     if (kind === 'weapon') {
       const ammo = it.weapons[ref]!.ammo;
       for (let i = 0; i < it.ammoWithWeapon; i++) {
-        addItem(m, 'ammo', ammo, it.ammo[ammo].pickup, p.x + m.rng.range(-0.8, 0.8), p.z + m.rng.range(-0.8, 0.8), false);
+        addItem(m, 'ammo', ammo, it.ammo[ammo].pickup, p.x + m.rng.range(-0.5, 0.5), p.z + m.rng.range(-0.5, 0.5), p.y, false);
       }
     }
   }
@@ -231,6 +237,7 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
       z: plane.z,
       alt: data.match.plane.altitude,
       yaw: ang,
+      pitch: 0,
       hp: data.match.player.maxHp,
       armor: null,
       weapons: [null, null],
@@ -246,7 +253,7 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
       kills: 0,
       damageDealt: 0,
       placement: 0,
-      input: { seq: 0, mx: 0, mz: 0, yaw: ang, fire: false, sprint: false },
+      input: { seq: 0, mx: 0, mz: 0, yaw: ang, pitch: 0, fire: false, sprint: false },
       actions: [],
       brain: null,
     };
@@ -272,9 +279,10 @@ export const heldId = (p: Player): string => currentWeapon(p)?.id ?? heldMelee(p
 export function nearestItem(m: Match, p: Player, range: number, filter?: (it: Item) => boolean): Item | null {
   let best: Item | null = null;
   let bestD = range * range;
+  const reachY = m.data.match.player.pickupHeight;
   for (const it of m.items) {
     const d = (it.x - p.x) ** 2 + (it.z - p.z) ** 2;
-    if (d <= bestD && (!filter || filter(it))) {
+    if (d <= bestD && Math.abs(it.y - p.alt) <= reachY && (!filter || filter(it))) {
       best = it;
       bestD = d;
     }
@@ -287,8 +295,9 @@ function dropNear(m: Match, p: Player, kind: ItemKind, ref: string, amount: numb
   for (let attempt = 0; attempt < 6; attempt++) {
     const x = p.x + m.rng.range(-s, s);
     const z = p.z + m.rng.range(-s, s);
-    if (!isBlocked(m.map, x, z, 0.3) || attempt === 5) {
-      addItem(m, kind, ref, amount, x, z, true);
+    if (!isBlocked(m.map, x, z, 0.3, p.alt) || attempt === 5) {
+      const y = attempt === 5 ? p.alt : groundHeight(m.map, x, z, 0.2, p.alt, 0.3);
+      addItem(m, kind, ref, amount, attempt === 5 ? p.x : x, attempt === 5 ? p.z : z, y, true);
       return;
     }
   }
@@ -412,22 +421,31 @@ function fire(m: Match, p: Player): void {
   const def = m.data.items.weapons[w.id]!;
   w.mag--;
   p.cooldown = def.interval;
-  const r = m.data.match.player.radius;
+  const cfg = m.data.match.player;
+  const ox = p.x;
+  const oy = p.alt + cfg.eyeHeight;
+  const oz = p.z;
   for (let k = 0; k < def.pellets; k++) {
-    const ang = p.yaw + (m.rng.next() * 2 - 1) * def.spread;
-    const [dx, dz] = forward(ang);
-    let best = raycastObstacles(m.map, p.x, p.z, dx, dz, def.range);
+    const yaw = p.yaw + (m.rng.next() * 2 - 1) * def.spread;
+    const pitch = p.pitch + (m.rng.next() * 2 - 1) * def.spread * 0.6;
+    const cp = Math.cos(pitch);
+    const dx = Math.sin(yaw) * cp;
+    const dy = Math.sin(pitch);
+    const dz = Math.cos(yaw) * cp;
+    let best = raycast(m.map, ox, oy, oz, dx, dy, dz, def.range);
     let target: Player | null = null;
     for (const o of m.players) {
       if (o === p || o.life !== 'ground') continue;
-      const t = rayCircle(p.x, p.z, dx, dz, o.x, o.z, r);
+      const t = rayCylinder(ox, oy, oz, dx, dy, dz, o.x, o.z, cfg.radius, o.alt, o.alt + cfg.height);
       if (t < best) {
         best = t;
         target = o;
       }
     }
-    m.events.push({ e: 'shot', id: p.id, w: w.id, x0: p.x, z0: p.z, x1: p.x + dx * best, z1: p.z + dz * best, hit: !!target });
-    if (target) applyDamage(m, target, def.damage, p, w.id, true);
+    const hy = oy + dy * best;
+    const head = !!target && hy >= target.alt + cfg.headHeight;
+    m.events.push({ e: 'shot', id: p.id, w: w.id, x0: ox, y0: oy, z0: oz, x1: ox + dx * best, y1: hy, z1: oz + dz * best, hit: !!target, head });
+    if (target) applyDamage(m, target, def.damage * (head ? cfg.headshotMult : 1), p, w.id, true);
   }
 }
 
@@ -447,7 +465,9 @@ function swing(m: Match, p: Player, id: string): void {
     let da = Math.atan2(dx, dz) - p.yaw;
     da = Math.atan2(Math.sin(da), Math.cos(da));
     if (Math.abs(da) > def.arc / 2 && d > m.data.match.player.radius * 2) continue;
-    if (!hasLineOfSight(m.map, p.x, p.z, o.x, o.z)) continue;
+    if (Math.abs(o.alt - p.alt) > m.data.match.player.meleeHeight) continue;
+    const eye = m.data.match.player.eyeHeight;
+    if (!hasLineOfSight(m.map, p.x, p.alt + eye, p.z, o.x, o.alt + eye, o.z)) continue;
     target = o;
     best = d;
   }
@@ -463,6 +483,7 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
   if (p.life === 'dead') return;
   const inp = p.input;
   p.yaw = inp.yaw;
+  p.pitch = inp.pitch;
 
   if (p.life === 'plane') {
     p.x = m.plane.x;

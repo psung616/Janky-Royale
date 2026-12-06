@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import type { Item } from '../core/match.ts';
-import type { Building, MapData, Obstacle } from '../core/map.ts';
+import { raycast, type MapData } from '../core/map.ts';
 import { buildBuildingMeshes } from './buildings.ts';
 import { createRng } from '../core/rng.ts';
 import type { GameData } from '../core/data.ts';
@@ -156,7 +156,7 @@ export class World {
     this.items.clear();
     this.tracers.length = 0;
     this.buildTerrain(map);
-    this.buildObstacles(map.obstacles, map.buildings);
+    this.buildObstacles(map);
     for (const r of roster) this.addPlayer(r.id, r.name, r.color, r.bot);
     for (const it of items) this.addItem(it);
     this.plane = this.makePlane();
@@ -226,7 +226,8 @@ export class World {
     this.root.add(ground);
   }
 
-  private buildObstacles(obstacles: Obstacle[], buildings: Building[]): void {
+  private buildObstacles(map: MapData): void {
+    const obstacles = map.obstacles;
     const trees = obstacles.filter((o) => o.type === 'tree');
     const rocks = obstacles.filter((o) => o.type === 'rock');
     const crates = obstacles.filter((o) => o.type === 'crate');
@@ -266,7 +267,7 @@ export class World {
     crate.castShadow = crate.receiveShadow = true;
     this.root.add(trunk, leaves, rock, crate);
 
-    this.root.add(...buildBuildingMeshes(buildings));
+    this.root.add(...buildBuildingMeshes(map));
   }
 
   private makePlane(): THREE.Group {
@@ -349,7 +350,7 @@ export class World {
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.05;
     g.add(mesh, ring);
-    g.position.set(it.x, 0, it.z);
+    g.position.set(it.x, it.y, it.z);
     g.userData.phase = it.id * 0.7;
     this.root.add(g);
     this.items.set(it.id, g);
@@ -363,8 +364,9 @@ export class World {
     this.items.delete(id);
   }
 
-  addTracer(x0: number, z0: number, x1: number, z1: number): void {
-    const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x0, 1.0, z0), new THREE.Vector3(x1, 1.0, z1)]);
+  addTracer(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
+    // 눈높이에서 나가지만 총구 쪽처럼 보이게 살짝 아래에서 그린다
+    const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x0, y0 - 0.3, z0), new THREE.Vector3(x1, y1, z1)]);
     const line = new THREE.Line(geo, this.tracerMat.clone());
     this.root.add(line);
     this.tracers.push({ line, life: 0.09 });
@@ -397,7 +399,7 @@ export class World {
       pm.human.setHeld((h?.kind ?? null) as HeldKind, h?.id ?? null, h?.color ?? null);
       if (life === 3) {
         g.rotation.set(-Math.PI / 2, rp.yaw, 0, 'YXZ');
-        g.position.y = 0.15;
+        g.position.y = rp.alt + 0.15;
         pm.human.shirt.color.lerp(new THREE.Color(0x777777), 0.02);
       } else if (pose === 'fall') {
         g.rotation.set(Math.PI / 2.3, rp.yaw, 0, 'YXZ');
@@ -485,19 +487,16 @@ export class World {
   private bobPhase = 0;
   private fov = 70;
 
-  /** 1인칭: 눈높이에서 pitch 각도로 본다. moving 이면 화면이 살짝 흔들린다 */
-  updateFirstPerson(x: number, z: number, yaw: number, pitch: number, dt: number, moveSpeed: number, sprinting: boolean): void {
+  /** 1인칭: 눈높이에서 pitch 각도(라디안)로 본다. moving 이면 화면이 살짝 흔들린다 */
+  updateFirstPerson(x: number, z: number, alt: number, yaw: number, pitch: number, dt: number, moveSpeed: number, sprinting: boolean): void {
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
-    // pitch 0~1 → 위 0.35rad ~ 아래 -0.65rad (기본 0.35 = 수평)
-    const ang = -(pitch - 0.35) * 1.0;
     this.bobPhase += dt * moveSpeed * 1.7;
     const bob = moveSpeed > 0.3 ? Math.sin(this.bobPhase * 2) * 0.03 * Math.min(1, moveSpeed / 4.5) : 0;
-    const eye = 1.62 + bob;
+    const eye = alt + this.data.match.player.eyeHeight + bob;
     this.camera.position.set(x + fx * 0.15, eye, z + fz * 0.15);
-    const lx = x + fx * Math.cos(ang) * 10;
-    const lz = z + fz * Math.cos(ang) * 10;
-    this.camera.lookAt(lx, eye + Math.sin(ang) * 10, lz);
+    const cp = Math.cos(pitch);
+    this.camera.lookAt(x + fx * 0.15 + fx * cp * 10, eye + Math.sin(pitch) * 10, z + fz * 0.15 + fz * cp * 10);
     this.recoil = Math.max(0, this.recoil - dt * 6);
     this.viewModel.position.set(0.2 + Math.sin(this.bobPhase) * 0.01, -0.2 + bob * 0.5 - (sprinting ? 0.06 : 0), -0.55 + this.recoil * 0.05);
     this.viewModel.rotation.set(this.recoil * 0.12 + (sprinting ? -0.35 : 0), Math.PI + (sprinting ? 0.5 : 0), 0);
@@ -513,8 +512,8 @@ export class World {
     this.fpMelee.position.set(0.25 - atk * 0.15, -0.25 + bob * 0.5 + 0.1 - atk * 0.15, -0.4 - atk * 0.1);
     // 평소엔 비스듬히 세워 들고, 휘두르면 앞으로 내리친다
     this.fpMelee.rotation.set(0.9 - atk * 1.4, 0.3, 0.4 - atk * 0.3);
-    this.sun.position.set(x + 40, 90, z + 25);
-    this.sun.target.position.set(x, 0, z);
+    this.sun.position.set(x + 40, alt + 90, z + 25);
+    this.sun.target.position.set(x, alt, z);
   }
 
   private setFov(target: number, dt: number): void {
@@ -526,22 +525,44 @@ export class World {
   }
 
   /**
-   * blockedAt: 플레이어 뒤쪽으로 장애물까지의 거리. 카메라가 벽 속으로 들어가지 않게 그 앞에 둔다.
+   * 3인칭. 땅: 오른쪽 어깨 너머에서 조준 방향(yaw·pitch)을 따라 본다. 벽·천장에 막히면 그 앞으로 당긴다.
+   * 공중·수송기: 멀리 뒤에서 내려다본다.
    */
-  updateCamera(x: number, z: number, alt: number, yaw: number, pitch: number, mode: 'ground' | 'air' | 'plane', blockedAt = Infinity, dt = 0, sprinting = false): void {
+  updateCamera(map: MapData, x: number, z: number, alt: number, yaw: number, pitch: number, mode: 'ground' | 'air' | 'plane', dt = 0, sprinting = false): void {
     this.setFov(sprinting ? 78 : 70, dt);
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
-    const want = mode === 'ground' ? Math.max(0.9, Math.min(5.5 + pitch * 3, blockedAt - 0.4)) : mode === 'air' ? 12 : 28;
-    // 가까워질 때는 즉시, 멀어질 때는 천천히
-    this.camDist = want < this.camDist ? want : this.camDist + (want - this.camDist) * 0.08;
-    const dist = this.camDist;
-    const height = mode === 'ground' ? 1.8 + pitch * 7 : mode === 'air' ? 6 + pitch * 10 : 10 + pitch * 20;
-    const look = mode === 'ground' ? 9 : 4;
-    this.camera.position.set(x - fx * dist, alt + height, z - fz * dist);
-    this.camera.lookAt(x + fx * look, alt + (mode === 'ground' ? 1.2 : -4), z + fz * look);
-    this.sun.position.set(x + 40, 90, z + 25);
-    this.sun.target.position.set(x, 0, z);
+    if (mode === 'ground') {
+      const cp = Math.cos(pitch);
+      const dx = fx * cp;
+      const dy = Math.sin(pitch);
+      const dz = fz * cp;
+      // 어깨: 머리에서 오른쪽으로 (벽이 있으면 덜)
+      const hx = x;
+      const hy = alt + 1.65;
+      const hz = z;
+      const rx = -fz;
+      const rz = fx;
+      const side = Math.min(0.65, raycast(map, hx, hy, hz, rx, 0, rz, 0.9) - 0.25);
+      const px = hx + rx * Math.max(0, side);
+      const pz = hz + rz * Math.max(0, side);
+      const want = 4.2;
+      const block = raycast(map, px, hy, pz, -dx, -dy, -dz, want + 0.4) - 0.3;
+      const target = Math.max(0.35, Math.min(want, block));
+      // 가까워질 때는 즉시, 멀어질 때는 천천히
+      this.camDist = target < this.camDist ? target : this.camDist + (target - this.camDist) * 0.08;
+      const dist = this.camDist;
+      this.camera.position.set(px - dx * dist, hy - dy * dist, pz - dz * dist);
+      this.camera.lookAt(px + dx * 10, hy + dy * 10, pz + dz * 10);
+    } else {
+      const dist = mode === 'air' ? 12 : 28;
+      const height = mode === 'air' ? 6 - pitch * 8 : 10 - pitch * 16;
+      this.camDist = dist;
+      this.camera.position.set(x - fx * dist, alt + height, z - fz * dist);
+      this.camera.lookAt(x + fx * 4, alt - 4, z + fz * 4);
+    }
+    this.sun.position.set(x + 40, alt + 90, z + 25);
+    this.sun.target.position.set(x, alt, z);
   }
 
   render(): void {

@@ -1,7 +1,8 @@
 /**
- * 키보드 + 마우스(포인터 잠금). 이동은 카메라 기준, 마우스 좌우로 시선(yaw), 상하로 카메라 높이(pitch).
+ * 키보드 + 마우스(포인터 잠금). 이동은 카메라 기준, 마우스 좌우로 시선(yaw), 상하로 조준 각(pitch, 위 +).
  */
 import type { Action } from '../core/match.ts';
+import { MAX_PITCH } from '../core/protocol.ts';
 
 const ACTION_KEYS: Record<string, Action> = {
   Space: 'jump',
@@ -18,8 +19,8 @@ const ACTION_KEYS: Record<string, Action> = {
 
 export class Input {
   yaw = 0;
-  /** 0(낮게) ~ 1(높게) */
-  pitch = 0.35;
+  /** 조준 상하 각(라디안, 위 +) */
+  pitch = -0.08;
   sensitivity = 0.0025;
   private readonly keys = new Set<string>();
   private queued: Action[] = [];
@@ -60,7 +61,7 @@ export class Input {
     document.addEventListener('mousemove', (e) => {
       if (!this.locked) return;
       this.yaw -= e.movementX * this.sensitivity;
-      this.pitch = Math.max(0, Math.min(1, this.pitch + e.movementY * this.sensitivity * 0.6));
+      this.pitch = Math.max(-MAX_PITCH + 0.05, Math.min(MAX_PITCH - 0.05, this.pitch - e.movementY * this.sensitivity));
     });
     document.addEventListener('pointerlockchange', () => {
       if (!this.locked) this.mouseDown = false;

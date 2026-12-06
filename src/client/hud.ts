@@ -104,9 +104,15 @@ export class Hud {
       g.arc(P(t.x), P(t.z), t.r * s, 0, Math.PI * 2);
       g.fill();
     }
+    // 건물은 발자국 한 장으로 (조각이 많다). 높을수록 진하게
+    for (const b of map.buildings) {
+      g.fillStyle = b.h > 30 ? '#b9b1a0' : b.h > 12 ? '#d2cab6' : '#e8e0cc';
+      g.fillRect(P(b.x - b.hw), P(b.z - b.hd), b.hw * 2 * s, b.hd * 2 * s);
+    }
     for (const o of map.obstacles) {
+      if (o.type === 'building' || o.shape === 'ramp') continue;
       if (o.shape === 'box') {
-        g.fillStyle = o.type === 'building' ? '#e8e0cc' : '#8a6a3a';
+        g.fillStyle = '#8a6a3a';
         g.fillRect(P(o.x - o.hw), P(o.z - o.hd), o.hw * 2 * s, o.hd * 2 * s);
       } else {
         g.fillStyle = o.type === 'tree' ? '#3a6b32' : '#8d8d86';

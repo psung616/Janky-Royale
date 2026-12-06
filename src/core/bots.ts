@@ -3,7 +3,7 @@
  * 생각(thinkInterval 마다): 목표 지점·적 선택. 매 틱: 이동·조준·사격 입력을 만든다.
  */
 import type { AmmoType } from './data.ts';
-import { hasLineOfSight } from './map.ts';
+import { buildingAt, hasLineOfSight, type MapData } from './map.ts';
 import type { Item, Match, Player } from './match.ts';
 import { currentWeapon, heldMelee, nearestItem, usableHeal } from './match.ts';
 
@@ -21,10 +21,26 @@ export interface BotBrain {
   lastX: number;
   lastZ: number;
   stuckFor: number;
+  /** 목표까지 거쳐 갈 지점 (건물 문) */
+  path: { x: number; z: number }[];
+}
+
+/** 건물 안팎을 오갈 때는 문을 거친다 (봇은 1층만 다닌다) */
+function planPath(map: MapData, x: number, z: number, tx: number, tz: number): { x: number; z: number }[] {
+  const from = buildingAt(map, x, z);
+  const to = buildingAt(map, tx, tz);
+  if (from === to) return [];
+  const pts: { x: number; z: number }[] = [];
+  const fd = from >= 0 ? map.buildings[from]!.doors[0] : undefined;
+  const td = to >= 0 ? map.buildings[to]!.doors[0] : undefined;
+  if (fd) pts.push({ x: fd.ix, z: fd.iz }, { x: fd.ox, z: fd.oz });
+  if (td) pts.push({ x: td.ox, z: td.oz }, { x: td.ix, z: td.iz });
+  return pts;
 }
 
 export function createBrain(m: Match, _p: Player): BotBrain {
-  const pts = m.map.lootPoints;
+  // 바깥 땅의 루팅 지점에 내린다 (지붕에 내리면 내려올 줄 모른다)
+  const pts = m.map.lootPoints.filter((q) => q.y === 0 && buildingAt(m.map, q.x, q.z, 2) < 0);
   const land = pts.length > 0 ? m.rng.pick(pts) : { x: 0, z: 0 };
   // 착륙 지점에 가장 가까운 비행 시점에 뛰어내린다
   const pl = m.plane;
@@ -47,10 +63,12 @@ export function createBrain(m: Match, _p: Player): BotBrain {
     lastX: 0,
     lastZ: 0,
     stuckFor: 0,
+    path: [],
   };
 }
 
 function wantsItem(m: Match, p: Player, it: Item): boolean {
+  if (Math.abs(it.y - p.alt) > 0.5) return false; // 다른 층 아이템은 못 간다
   const items = m.data.items;
   switch (it.kind) {
     case 'weapon':
@@ -84,7 +102,8 @@ function findEnemy(m: Match, p: Player, range: number): Player | null {
   for (const o of m.players) {
     if (o === p || o.life !== 'ground') continue;
     const d = (o.x - p.x) ** 2 + (o.z - p.z) ** 2;
-    if (d < bestD && hasLineOfSight(m.map, p.x, p.z, o.x, o.z)) {
+    const eye = m.data.match.player.eyeHeight;
+    if (d < bestD && hasLineOfSight(m.map, p.x, p.alt + eye, p.z, o.x, o.alt + eye * 0.8, o.z)) {
       best = o;
       bestD = d;
     }
@@ -178,6 +197,7 @@ function think(m: Match, p: Player, b: BotBrain): void {
     b.tz = p.z + Math.sin(a) * 8;
     b.stuckFor = 0;
   }
+  b.path = planPath(m.map, p.x, p.z, b.tx, b.tz);
 }
 
 export function thinkBot(m: Match, p: Player, dt: number): void {
@@ -187,6 +207,7 @@ export function thinkBot(m: Match, p: Player, dt: number): void {
   inp.fire = false;
   inp.sprint = false;
   inp.mx = 0;
+  inp.pitch = 0;
   inp.mz = 0;
 
   if (p.life === 'plane') {
@@ -211,8 +232,10 @@ export function thinkBot(m: Match, p: Player, dt: number): void {
     think(m, p, b);
   }
 
-  const dx = b.tx - p.x;
-  const dz = b.tz - p.z;
+  while (b.path.length > 0 && Math.hypot(b.path[0]!.x - p.x, b.path[0]!.z - p.z) < 1) b.path.shift();
+  const goal = b.path[0] ?? { x: b.tx, z: b.tz };
+  const dx = goal.x - p.x;
+  const dz = goal.z - p.z;
   const d = Math.hypot(dx, dz);
   if (d > 0.8) {
     inp.mx = dx / d;
@@ -239,6 +262,9 @@ export function thinkBot(m: Match, p: Player, dt: number): void {
     const ex = enemy.x - p.x;
     const ez = enemy.z - p.z;
     inp.yaw = Math.atan2(ex, ez) + b.aimErr;
+    // 위아래 조준: 상대 가슴 높이
+    const eye = m.data.match.player.eyeHeight;
+    inp.pitch = Math.atan2(enemy.alt + eye * 0.8 - (p.alt + eye), Math.hypot(ex, ez)) + b.aimErr * 0.5;
     const def = m.data.items.weapons[w.id]!;
     const inRange = Math.hypot(ex, ez) < def.range * 0.9;
     if (inRange && b.seenFor >= m.data.bots.reactionSec) inp.fire = def.auto ? true : !p.prevFire;

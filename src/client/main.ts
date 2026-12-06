@@ -8,11 +8,12 @@
  * - 다른 플레이어는 INTERP_DELAY 만큼 과거 시점을 두 스냅숏 사이로 보간해 그린다.
  */
 import '../style.css';
+import * as THREE from 'three';
 import { DATA } from '../core/data.ts';
-import { generateMap, raycastObstacles, type MapData } from '../core/map.ts';
+import { generateMap, raycast, rayCylinder, type MapData } from '../core/map.ts';
 import { LEAVE_WEAPON, type EndReason, type Item } from '../core/match.ts';
 import { stepBody, type Body } from '../core/movement.ts';
-import { LIFE_CODES, PLAYER_FIELDS, PROTOCOL_VERSION, type LobbyInfo, type LobbyPlayer, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
+import { LIFE_CODES, MAX_PITCH, PLAYER_FIELDS, PROTOCOL_VERSION, type LobbyInfo, type LobbyPlayer, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
 import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
 import { Net } from './net.ts';
@@ -63,6 +64,8 @@ interface GameState {
   body: Body | null;
   pending: Pending[];
   seq: number;
+  /** 서버에 보낼 조준 각 (3인칭은 조준점 기준) */
+  aim: { yaw: number; pitch: number } | null;
   acc: number;
   spectate: number | null;
   ended: boolean;
@@ -294,6 +297,7 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
     body: null,
     pending: [],
     seq: 0,
+    aim: null,
     acc: 0,
     spectate: null,
     ended: false,
@@ -349,7 +353,7 @@ function handleSnap(s: Snapshot): void {
         world?.removeItem(e.id);
         break;
       case 'shot': {
-        world?.addTracer(e.x0, e.z0, e.x1, e.z1);
+        world?.addTracer(e.x0, e.y0, e.z0, e.x1, e.y1, e.z1);
         if (e.id === g.you) world?.kick();
         const def = DATA.items.weapons[e.w];
         sound.play(e.w === 'sniper' ? 'shot-sniper' : SHOT_SFX[def?.ammo ?? 'light']!, e.id === g.you ? 0 : distToMe(e.x0, e.z0));
@@ -547,12 +551,40 @@ function cycleSpectate(): void {
 
 // ---------- 매 프레임 ----------
 
+/**
+ * 3인칭 조준: 화면 가운데(조준점)가 가리키는 지점을 찾아, 내 눈에서 그 지점으로 향하는 각을 서버에 보낸다.
+ * 카메라가 어깨 너머라 카메라 방향을 그대로 쓰면 가까운 적을 빗맞힌다.
+ */
+const aimDir = new THREE.Vector3();
+function crosshairAim(g: GameState, w: World, view: { x: number; z: number; alt: number }): { yaw: number; pitch: number } {
+  const cam = w.camera.position;
+  w.camera.getWorldDirection(aimDir);
+  const pl = DATA.match.player;
+  let t = raycast(g.map, cam.x, cam.y, cam.z, aimDir.x, aimDir.y, aimDir.z, 400);
+  for (const p of lastInterp.values()) {
+    if (p.id === g.you || p.life !== 2) continue;
+    const tc = rayCylinder(cam.x, cam.y, cam.z, aimDir.x, aimDir.y, aimDir.z, p.x, p.z, pl.radius, p.alt, p.alt + pl.height);
+    if (tc < t) t = tc;
+  }
+  const ex = view.x;
+  const ey = view.alt + pl.eyeHeight;
+  const ez = view.z;
+  const dx = cam.x + aimDir.x * t - ex;
+  const dy = cam.y + aimDir.y * t - ey;
+  const dz = cam.z + aimDir.z * t - ez;
+  const hyp = Math.hypot(dx, dz);
+  if (hyp < 1.5) return { yaw: input.yaw, pitch: input.pitch };
+  const lim = MAX_PITCH - 0.01;
+  return { yaw: Math.atan2(dx, dz), pitch: Math.max(-lim, Math.min(lim, Math.atan2(dy, hyp))) };
+}
+
 function sendInput(g: GameState): void {
   const dt = 1 / DATA.match.tickRate;
   const { mx, mz } = input.move();
   const act = input.takeActions();
   const seq = ++g.seq;
-  net.send({ t: 'input', seq, mx, mz, yaw: input.yaw, fire: input.fire, sprint: input.sprint, ...(act.length ? { act } : {}) });
+  const aim = g.aim ?? { yaw: input.yaw, pitch: input.pitch };
+  net.send({ t: 'input', seq, mx, mz, yaw: aim.yaw, pitch: aim.pitch, fire: input.fire, sprint: input.sprint, ...(act.length ? { act } : {}) });
   const b = g.body;
   if (b && (b.life === 'ground' || b.life === 'air')) {
     const p: Pending = { seq, mx, mz, sprint: input.sprint, healing: (g.me?.heal ?? 0) > 0 };
@@ -666,11 +698,11 @@ function frame(now: number): void {
     const camYaw = meAlive ? input.yaw : view.yaw;
     const sprinting = meAlive && input.sprint && myMoveSpeed > 5;
     if (firstPerson) {
-      w.updateFirstPerson(view.x, view.z, camYaw, input.pitch, dt, myMoveSpeed, sprinting);
+      w.updateFirstPerson(view.x, view.z, view.alt, camYaw, input.pitch, dt, myMoveSpeed, sprinting);
     } else {
-      const blockedAt = mode === 'ground' ? raycastObstacles(g.map, view.x, view.z, -Math.sin(camYaw), -Math.cos(camYaw), 12) : Infinity;
-      w.updateCamera(view.x, view.z, view.alt, camYaw, input.pitch, mode, blockedAt, dt, sprinting);
+      w.updateCamera(g.map, view.x, view.z, view.alt, camYaw, input.pitch, mode, dt, sprinting);
     }
+    g.aim = firstPerson || mode !== 'ground' || !meAlive ? { yaw: input.yaw, pitch: input.pitch } : crosshairAim(g, w, view);
   }
   w.render();
 
@@ -684,7 +716,7 @@ function frame(now: number): void {
     let bestD = DATA.match.player.pickupRange ** 2;
     for (const it of g.items.values()) {
       const d = (it.x - view.x) ** 2 + (it.z - view.z) ** 2;
-      if (d < bestD) {
+      if (d < bestD && Math.abs(it.y - view.alt) <= DATA.match.player.pickupHeight) {
         best = it;
         bestD = d;
       }

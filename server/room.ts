@@ -167,7 +167,8 @@ export class Room {
       t: 'start',
       seed: m.seed,
       roster: m.players.map((p) => ({ id: p.id, name: p.name, color: p.color, bot: p.bot })),
-      items: m.items,
+      // 좌표는 cm 까지만 (시작 메시지가 아이템 수천 개라 크다)
+      items: m.items.map((it) => ({ ...it, x: Math.round(it.x * 100) / 100, z: Math.round(it.z * 100) / 100, y: Math.round(it.y * 100) / 100 })),
       you: c.playerId,
       plane: [m.plane.x0, m.plane.z0, m.plane.x1, m.plane.z1],
     });
