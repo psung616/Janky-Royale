@@ -1,10 +1,11 @@
 {
   "tickRate": 30,
   "snapshotRate": 15,
-  "maxPlayers": 32,
+  "maxPlayers": 100,
   "fillWithBots": true,
   "endWhenHumansOut": true,
   "lobbyCountdownSec": 20,
+  "readyCountdownSec": 3,
   "postMatchSec": 12,
   "map": {
     "size": 800,

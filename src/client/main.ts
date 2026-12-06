@@ -12,7 +12,7 @@ import { DATA } from '../core/data.ts';
 import { generateMap, raycastObstacles, type MapData } from '../core/map.ts';
 import { LEAVE_WEAPON, type EndReason, type Item } from '../core/match.ts';
 import { stepBody, type Body } from '../core/movement.ts';
-import { LIFE_CODES, PLAYER_FIELDS, PROTOCOL_VERSION, type LobbyInfo, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
+import { LIFE_CODES, PLAYER_FIELDS, PROTOCOL_VERSION, type LobbyInfo, type LobbyPlayer, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
 import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
 import { Net } from './net.ts';
@@ -86,6 +86,8 @@ const hud = new Hud(DATA);
 let world: World | null = null;
 let game: GameState | null = null;
 let lobby: LobbyInfo | null = null;
+/** 서버가 준 내 접속 번호 (대기실 목록에서 '나' 표시) */
+let myClientId = 0;
 let screen: 'title' | 'lobby' | 'game' = 'title';
 let lastFrame = performance.now();
 let viewMode: ViewMode = localStorage.getItem(VIEW_KEY) === 'first' ? 'first' : 'third';
@@ -148,25 +150,57 @@ function showLobby(): void {
   renderLobby();
 }
 
+const LOBBY_STATE_TEXT: Record<LobbyPlayer['state'], [icon: string, text: string]> = {
+  waiting: ['○', '대기 중'],
+  ready: ['✔', '준비 완료'],
+  alive: ['●', '경기 중 (생존)'],
+  dead: ['✕', '경기 중 (탈락)'],
+};
+
 function renderLobby(): void {
   if (screen !== 'lobby') return;
   const l = lobby;
   const players = l?.players ?? [];
-  const bots = l ? Math.max(0, l.maxPlayers - players.length) : 0;
+  const max = l?.maxPlayers ?? DATA.match.maxPlayers;
+  const me = players.find((p) => p.id === myClientId);
+  const iAmReady = me?.state === 'ready';
+  const humansNext = Math.min(players.length, max);
+  const m = l?.match ?? null;
+  let status = '';
+  if (m && l?.matchRunning) {
+    status = `
+      <div class="lobby-status">
+        <b>${m.ended ? '경기 종료 · 결과 발표 중' : `경기 진행 중 ${fmtTime(m.time)}`}</b>
+        <span>생존: 사람 ${m.aliveHumans} · 봇 ${m.aliveBots}</span>
+      </div>`;
+  } else if (l?.countdown != null) {
+    status = `<div class="lobby-status"><b class="countdown">${l.countdown}초 뒤 시작</b><span>모두 준비하면 바로 시작합니다</span></div>`;
+  }
   overlay.innerHTML = `
     <div class="panel lobby">
       <h2>대기실</h2>
-      ${l?.matchRunning ? '<p class="sub">경기가 진행 중입니다. 끝나면 다음 판에 참가합니다.</p>' : ''}
-      <ul class="players">${players.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul>
-      <p class="sub">사람 ${players.length}명 · 빈 자리 ${bots}개는 봇이 채웁니다</p>
-      ${!l?.matchRunning && l?.countdown != null ? `<p class="countdown">${l.countdown}초 뒤 시작</p>` : ''}
-      ${!l?.matchRunning ? '<button id="start" class="primary">바로 시작</button>' : ''}
+      ${status}
+      <ul class="lobby-list">${players
+        .map((p) => {
+          const [icon, text] = LOBBY_STATE_TEXT[p.state];
+          return `<li class="${p.state}${p.id === myClientId ? ' me' : ''}"><i>${icon}</i><b>${escapeHtml(p.name)}${p.id === myClientId ? ' (나)' : ''}</b><span>${text}</span></li>`;
+        })
+        .join('')}</ul>
+      <p class="sub">다음 판: 사람 ${humansNext} + 봇 ${Math.max(0, max - humansNext)} (최대 ${max}명)</p>
+      <div class="row">
+        <button id="ready" class="primary${iAmReady ? ' on' : ''}">${iAmReady ? '준비 취소' : '준비'}</button>
+        ${m && l?.matchRunning && !m.ended ? '<button id="spectate" class="primary ghost">경기 관전</button>' : ''}
+      </div>
       <p class="sub small">같은 네트워크의 친구는 이 페이지 주소의 localhost 대신 이 PC 의 IP 로 접속하면 함께 할 수 있어요.</p>
     </div>`;
-  const btn = document.getElementById('start');
-  if (btn) btn.onclick = () => {
+  $('ready').onclick = () => {
     sound.play('click');
-    net.send({ t: 'start' });
+    net.send({ t: 'ready', ready: !iAmReady });
+  };
+  const spec = document.getElementById('spectate');
+  if (spec) spec.onclick = () => {
+    sound.play('click');
+    net.send({ t: 'spectate' });
   };
 }
 
@@ -203,7 +237,7 @@ function showResults(winner: number | null, rows: ResultRow[], reason: EndReason
         <tr><th>순위</th><th>이름</th><th>처치</th><th>피해량</th></tr>
         ${rows
           .slice(0, 10)
-          .map((r) => `<tr class="${r.id === game!.you ? 'me' : ''}">${humansOut && r.placement === 1 ? '<td class="survived">생존</td>' : `<td>#${r.placement}</td>`}<td>${escapeHtml(r.name)}${r.bot ? ' <small>봇</small>' : ' <small>플레이어</small>'}</td><td>${r.kills}</td><td>${r.damage}</td></tr>`)
+          .map((r) => `<tr class="${r.id === game!.you ? 'me' : ''}">${humansOut && r.placement === 1 ? '<td class="survived">생존</td>' : `<td>#${r.placement}</td>`}<td>${escapeHtml(r.name)}${r.bot ? '' : ' <small>플레이어</small>'}</td><td>${r.kills}</td><td>${r.damage}</td></tr>`)
           .join('')}
       </table>
       <p class="sub">${DATA.match.postMatchSec}초 뒤 대기실로 돌아갑니다</p>
@@ -271,7 +305,7 @@ function feedName(id: number | null): string {
   const r = game.roster.get(id);
   const me = id === game.you;
   const bot = !!r?.bot;
-  return `<b class="${me ? 'me' : bot ? 'bot' : ''}">${escapeHtml(r?.name ?? '?')}${bot ? '<small>봇</small>' : ''}</b>`;
+  return `<b class="${me ? 'me' : bot ? 'bot' : ''}">${escapeHtml(r?.name ?? '?')}</b>`;
 }
 
 function distToMe(x: number, z: number): number {
@@ -400,6 +434,7 @@ function handleSnap(s: Snapshot): void {
 net.onMessage = (msg) => {
   switch (msg.t) {
     case 'welcome':
+      myClientId = msg.id;
       break;
     case 'error':
       showTitle(msg.message);

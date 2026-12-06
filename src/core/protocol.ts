@@ -7,12 +7,15 @@ import { ACTIONS, aliveCount, heldId } from './match.ts';
 import type { LifeState } from './movement.ts';
 import type { AmmoType } from './data.ts';
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 // ---- 클라이언트 → 서버 ----
 export type ClientMsg =
   | { t: 'hello'; v: number; name: string }
-  | { t: 'start' }
+  /** 대기실 준비 / 준비 취소 */
+  | { t: 'ready'; ready: boolean }
+  /** 진행 중인 경기를 관전 */
+  | { t: 'spectate' }
   /** 경기 도중 나가기 (탈락 처리 후 대기실로) */
   | { t: 'leave' }
   | { t: 'input'; seq: number; mx: number; mz: number; yaw: number; fire: boolean; sprint: boolean; act?: Action[] };
@@ -25,11 +28,23 @@ export interface RosterInfo {
   bot: boolean;
 }
 
+/** 대기실에 보이는 접속자 상태: 대기 중 · 준비 완료 · 경기 중(생존) · 경기 중(탈락) */
+export type LobbyState = 'waiting' | 'ready' | 'alive' | 'dead';
+
+export interface LobbyPlayer {
+  /** 접속 번호 (welcome 의 id 와 같으면 나) */
+  id: number;
+  name: string;
+  state: LobbyState;
+}
+
 export interface LobbyInfo {
-  players: string[];
+  players: LobbyPlayer[];
   countdown: number | null;
   matchRunning: boolean;
   maxPlayers: number;
+  /** 진행 중인 경기 요약 (경기가 없으면 null) */
+  match: { time: number; aliveHumans: number; aliveBots: number; ended: boolean } | null;
 }
 
 export interface SelfState {
@@ -69,7 +84,7 @@ export interface ResultRow {
 }
 
 export type ServerMsg =
-  | { t: 'welcome'; v: number }
+  | { t: 'welcome'; v: number; id: number }
   | { t: 'error'; message: string }
   | ({ t: 'lobby' } & LobbyInfo)
   | { t: 'start'; seed: number; roster: RosterInfo[]; items: Item[]; you: number | null; plane: [number, number, number, number] }
@@ -150,10 +165,12 @@ export function parseClientMsg(raw: string): ClientMsg | null {
   if (typeof o !== 'object' || o === null) return null;
   const m = o as Record<string, unknown>;
   if (m.t === 'hello') {
-    const name = typeof m.name === 'string' ? m.name.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 12) : '';
+    // 봇 접두어([BOT])로 시작하는 이름은 접두어를 떼어 봇으로 오인되지 않게 한다
+    const name = typeof m.name === 'string' ? m.name.replace(/[\u0000-\u001f<>]/g, '').replace(/^(\s*\[\s*bot\s*\]\s*)+/i, '').trim().slice(0, 12) : '';
     return { t: 'hello', v: typeof m.v === 'number' ? m.v : 0, name: name || '이름없음' };
   }
-  if (m.t === 'start') return { t: 'start' };
+  if (m.t === 'ready') return { t: 'ready', ready: m.ready === true };
+  if (m.t === 'spectate') return { t: 'spectate' };
   if (m.t === 'leave') return { t: 'leave' };
   if (m.t === 'input') {
     const seq = num(m.seq, 0, Number.MAX_SAFE_INTEGER);

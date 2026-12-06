@@ -318,13 +318,13 @@ export class World {
     return g;
   }
 
-  /** 이름표: 사람은 ▲ + 자기 색, 봇은 [봇] + 회색 */
+  /** 이름표: 사람은 ▲ + 자기 색, 봇은 이름([BOT]n) 회색 */
   private makeLabel(name: string, color: number, bot: boolean): THREE.Sprite {
     const cv = document.createElement('canvas');
     cv.width = 320;
     cv.height = 64;
     const g = cv.getContext('2d')!;
-    const text = bot ? `[봇] ${name}` : `▲ ${name}`;
+    const text = bot ? name : `▲ ${name}`;
     g.font = `bold ${bot ? 28 : 34}px system-ui, sans-serif`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';

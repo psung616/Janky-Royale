@@ -4,10 +4,10 @@
  */
 import { randomInt } from 'node:crypto';
 import type { WebSocket } from 'ws';
-import { DATA } from '../src/core/data.ts';
+import { botName, DATA } from '../src/core/data.ts';
 import { createBrain } from '../src/core/bots.ts';
 import { createMatch, drainEvents, forfeitPlayer, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
-import { buildSnapshot, parseClientMsg, PROTOCOL_VERSION, results, selfState, type ServerMsg } from '../src/core/protocol.ts';
+import { buildSnapshot, parseClientMsg, PROTOCOL_VERSION, results, selfState, type LobbyInfo, type LobbyState, type ServerMsg } from '../src/core/protocol.ts';
 
 interface QueuedInput {
   input: PlayerInput;
@@ -16,7 +16,11 @@ interface QueuedInput {
 
 interface Client {
   ws: WebSocket;
+  /** 접속 번호 (대기실 목록에서 '나' 표시용) */
+  id: number;
   name: string | null;
+  /** 대기실 준비 완료 (다음 판 시작 때 초기화) */
+  ready: boolean;
   playerId: number | null;
   queue: QueuedInput[];
   ack: number;
@@ -34,6 +38,7 @@ export class Room {
   private last = performance.now();
   private postTimer = 0;
   private lobbySent = 0;
+  private nextClientId = 1;
   private readonly dt = 1 / DATA.match.tickRate;
   private readonly snapEvery = Math.max(1, Math.round(DATA.match.tickRate / DATA.match.snapshotRate));
 
@@ -42,12 +47,12 @@ export class Room {
   }
 
   connect(ws: WebSocket): void {
-    const c: Client = { ws, name: null, playerId: null, queue: [], ack: 0 };
+    const c: Client = { ws, id: this.nextClientId++, name: null, ready: false, playerId: null, queue: [], ack: 0 };
     this.clients.add(c);
     ws.on('message', (data) => this.onMessage(c, data.toString()));
     ws.on('close', () => this.disconnect(c));
     ws.on('error', () => ws.close());
-    this.send(c, { t: 'welcome', v: PROTOCOL_VERSION });
+    this.send(c, { t: 'welcome', v: PROTOCOL_VERSION, id: c.id });
   }
 
   private send(c: Client, msg: ServerMsg): void {
@@ -73,11 +78,14 @@ export class Room {
       }
       c.name = msg.name;
       if (this.state === 'lobby' && this.countdown === null) this.countdown = DATA.match.lobbyCountdownSec;
-      if (this.state !== 'lobby' && this.match) this.sendStart(c);
       this.broadcastLobby();
-    } else if (msg.t === 'start') {
-      if (this.state === 'lobby' && c.name !== null) this.countdown = Math.min(this.countdown ?? 3, 3);
+    } else if (msg.t === 'ready') {
+      if (c.name === null) return;
+      c.ready = msg.ready;
+      this.checkAllReady();
       this.broadcastLobby();
+    } else if (msg.t === 'spectate') {
+      if (c.name !== null && c.playerId === null && this.state === 'match' && this.match) this.sendStart(c);
     } else if (msg.t === 'leave') {
       if (this.match && c.playerId !== null) {
         const p = this.match.players[c.playerId - 1];
@@ -117,19 +125,40 @@ export class Room {
     this.broadcastLobby();
   }
 
+  /** 대기실의 사람이 모두 준비하면 곧바로(3초 뒤) 시작 */
+  private checkAllReady(): void {
+    if (this.state !== 'lobby') return;
+    const humans = this.humans();
+    if (humans.length > 0 && humans.every((c) => c.ready)) this.countdown = Math.min(this.countdown ?? DATA.match.readyCountdownSec, DATA.match.readyCountdownSec);
+  }
+
+  private lobbyState(c: Client): LobbyState {
+    const p = this.match && c.playerId !== null ? this.match.players[c.playerId - 1] : undefined;
+    if (p) return p.life === 'dead' ? 'dead' : 'alive';
+    return c.ready ? 'ready' : 'waiting';
+  }
+
   private lobbyInfo(): ServerMsg {
+    const m = this.match;
+    let match: LobbyInfo['match'] = null;
+    if (m) {
+      const alive = m.players.filter((p) => p.life !== 'dead');
+      const aliveHumans = alive.filter((p) => !p.bot).length;
+      match = { time: Math.floor(m.time), aliveHumans, aliveBots: alive.length - aliveHumans, ended: m.phase === 'ended' };
+    }
     return {
       t: 'lobby',
-      players: this.humans().map((c) => c.name!),
+      players: this.humans().map((c) => ({ id: c.id, name: c.name!, state: this.lobbyState(c) })),
       countdown: this.countdown === null ? null : Math.ceil(this.countdown),
       matchRunning: this.state !== 'lobby',
       maxPlayers: DATA.match.maxPlayers,
+      match,
     };
   }
 
   private broadcastLobby(): void {
     const msg = this.lobbyInfo();
-    for (const c of this.clients) this.send(c, msg);
+    for (const c of this.clients) if (c.name !== null) this.send(c, msg);
   }
 
   private sendStart(c: Client): void {
@@ -147,18 +176,18 @@ export class Room {
   private startMatch(): void {
     const humans = this.humans().slice(0, DATA.match.maxPlayers);
     const roster = humans.map((c) => ({ name: c.name!, bot: false }));
-    const botNames = DATA.bots.names.filter((n) => !roster.some((r) => r.name === n));
-    while (DATA.match.fillWithBots && roster.length < DATA.match.maxPlayers) roster.push({ name: botNames[roster.length % botNames.length]!, bot: true });
+    for (let n = 1; DATA.match.fillWithBots && roster.length < DATA.match.maxPlayers; n++) roster.push({ name: botName(DATA, n), bot: true });
     this.match = createMatch(randomInt(1, 2 ** 31), roster, DATA);
     humans.forEach((c, i) => {
       c.playerId = i + 1;
       c.queue = [];
       c.ack = 0;
     });
+    for (const c of this.clients) c.ready = false;
     this.state = 'match';
     this.countdown = null;
     this.tickCount = 0;
-    for (const c of this.clients) this.sendStart(c);
+    for (const c of humans) this.sendStart(c);
     this.broadcastLobby();
     console.log(`[room] 매치 시작: 사람 ${humans.length}명 + 봇 ${roster.length - humans.length}명, 시드 ${this.match.seed}`);
   }
@@ -171,6 +200,7 @@ export class Room {
       c.queue = [];
     }
     this.countdown = this.humans().length > 0 ? DATA.match.lobbyCountdownSec : null;
+    this.checkAllReady();
     this.broadcastLobby();
   }
 
@@ -189,6 +219,11 @@ export class Room {
         }
       }
       return;
+    }
+    // 경기 중에도 대기실 사람들에게 진행 상황을 1초마다 알린다
+    if (now - this.lobbySent > 1000) {
+      this.lobbySent = now;
+      this.broadcastLobby();
     }
     if (this.state === 'post') {
       this.postTimer -= elapsed;

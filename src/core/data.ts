@@ -51,6 +51,8 @@ export interface MatchConfig {
   /** 사람이 한 명이라도 있던 판에서 사람이 모두 탈락하면 즉시 끝낸다 */
   endWhenHumansOut: boolean;
   lobbyCountdownSec: number;
+  /** 대기실 전원 준비 시 시작까지 초 */
+  readyCountdownSec: number;
   postMatchSec: number;
   map: {
     size: number;
@@ -102,7 +104,8 @@ export interface BotsConfig {
   healBelowHp: number;
   jumpWindow: [number, number];
   stuckSec: number;
-  names: string[];
+  /** 봇 이름 = 접두어 + 번호 (예: [BOT]1 ~ [BOT]100) */
+  namePrefix: string;
 }
 
 export interface GameData {
@@ -138,6 +141,9 @@ export function validateData(d: GameData): string[] {
     if (p.radius >= r) errors.push(`zone phase ${i}: 반경이 줄지 않음`);
     r = p.radius;
   }
-  if (d.bots.names.length < d.match.maxPlayers) errors.push('bots.names 가 maxPlayers 보다 적음');
+  if (!d.bots.namePrefix) errors.push('bots.namePrefix 가 비어 있음');
   return errors;
 }
+
+/** n 번째 봇 이름 (1부터) */
+export const botName = (d: GameData, n: number): string => `${d.bots.namePrefix}${n}`;

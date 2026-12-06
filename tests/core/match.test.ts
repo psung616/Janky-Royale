@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DATA } from '../../src/core/data.ts';
+import { botName, DATA } from '../../src/core/data.ts';
 import { createMatch, drainEvents, forfeitPlayer, LEAVE_WEAPON, stepMatch, type Match } from '../../src/core/match.ts';
 import { createZone, isOutsideZone, stepZone } from '../../src/core/zone.ts';
 import { createRng } from '../../src/core/rng.ts';
@@ -7,7 +7,7 @@ import { stepBody } from '../../src/core/movement.ts';
 import { buildSnapshot, parseClientMsg, PLAYER_FIELDS } from '../../src/core/protocol.ts';
 
 const dt = 1 / DATA.match.tickRate;
-const bots = (n: number) => DATA.bots.names.slice(0, n).map((name) => ({ name, bot: true }));
+const bots = (n: number) => Array.from({ length: n }, (_, i) => ({ name: botName(DATA, i + 1), bot: true }));
 
 function runToEnd(m: Match, maxSec = 900): void {
   while (m.phase !== 'ended' && m.time < maxSec) {

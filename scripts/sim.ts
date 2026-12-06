@@ -1,11 +1,11 @@
 // 봇만으로 한 판을 끝까지 돌려 밸런스를 잰다: node scripts/sim.ts [시드] [인원]
-import { DATA } from '../src/core/data.ts';
+import { botName, DATA } from '../src/core/data.ts';
 import { createMatch, drainEvents, stepMatch } from '../src/core/match.ts';
 import { results } from '../src/core/protocol.ts';
 
 const seed = Number(process.argv[2] ?? 1);
 const n = Number(process.argv[3] ?? DATA.match.maxPlayers);
-const roster = DATA.bots.names.slice(0, n).map((name) => ({ name, bot: true }));
+const roster = Array.from({ length: n }, (_, i) => ({ name: botName(DATA, i + 1), bot: true }));
 const m = createMatch(seed, roster, DATA);
 const dt = 1 / DATA.match.tickRate;
 const t0 = performance.now();
