@@ -1,0 +1,92 @@
+# Janky Royale
+
+브라우저에서 바로 하는 3D 온라인 배틀로얄. 수송기에서 섬으로 뛰어내려 무기를 줍고, 줄어드는 자기장 안에서 **최후의 1인**이 될 때까지 싸운다.
+
+- three.js 로우폴리 3D · 1인칭/3인칭 · 서버 권위형 온라인 멀티플레이 (최대 100명, 빈 자리는 봇 `[BOT]n`)
+- 섬 1600m, 마을·도시·공단 24곳, 들어가서 계단으로 옥상까지 올라가는 건물(최고 22층 아파트)
+- 3D 사격(위아래 조준·헤드샷·높이 엄폐), 점프, 근접 무기, 자기장 6단계
+- 버전 **v0.4** (2026-12-07) — 변경 이력은 [`docs/requirements/CHANGES.md`](docs/requirements/CHANGES.md)
+
+---
+
+## 새 PC 에서 시작하기 (5분)
+
+### 1. 필요한 것
+| 도구 | 버전 | 확인 |
+|---|---|---|
+| **Node.js** | **24** (최소 22.18 — `.ts` 를 빌드 없이 직접 실행하기 때문) | `node -v` |
+| Git | 아무 버전 | `git --version` |
+| 브라우저 | Chrome / Edge 최신 (WebGL) | |
+
+Node 는 https://nodejs.org 에서 24 LTS 를 설치한다. (`.node-version` 파일에 24 가 적혀 있어 nvm·fnm·Volta 도 자동으로 맞춘다)
+
+### 2. 내려받고 실행
+```bash
+git clone https://github.com/psung616/Janky-Royale.git janky_royale
+cd janky_royale
+npm ci            # package-lock.json 그대로 설치 (npm install 도 됨)
+npm run check     # 타입 검사 + 테스트 43개 — 전부 통과하면 준비 끝
+npm run dev       # 게임 서버(8787) + Vite(5173) 동시 실행
+```
+브라우저로 **http://localhost:5173** → 닉네임 입력 → `준비` → 봇과 한 판.
+
+> 폴더 이름은 `janky_royale` 로 맞추는 걸 권장(규칙: 소문자 + `_`). 다른 이름이어도 동작은 같다.
+
+### 3. 배포용으로 실행 (한 포트로 화면 + 서버)
+```bash
+npm run build     # 타입 검사 + 클라이언트 빌드 → dist/
+npm start         # http://localhost:8787 (서버가 dist/ 도 제공)
+```
+- 같은 와이파이의 다른 PC·휴대폰: `http://<이 PC의 IP>:8787` (Windows: `ipconfig` 의 IPv4). 처음 실행 때 Windows 방화벽 창이 뜨면 Node.js 를 허용한다.
+- 인터넷 너머 친구와: Render 무료 배포 → [`docs/process/DEPLOY.md`](docs/process/DEPLOY.md)
+
+---
+
+## 명령어
+| 명령 | 하는 일 |
+|---|---|
+| `npm run dev` | 개발 실행: 게임 서버(`--watch`, 8787) + Vite(5173). 클라이언트는 저장하면 바로 반영 |
+| `npm run check` | 타입 검사 3종(클라·core·서버) + Vitest — **커밋 전 필수** |
+| `npm run build` / `npm start` | 배포 빌드 / 배포 서버 (8787) |
+| `npm run sim -- [시드] [인원]` | 봇만으로 한 판 시뮬레이션 (밸런스 측정, 예: `npm run sim -- 1 100`) |
+| `node scripts/smoke.ts [포트]` | 실행 중인 서버에 접속 → 준비 → 강하 → 착지 → 점프까지 확인 |
+
+## 조작
+| 입력 | 동작 |
+|---|---|
+| W A S D / Shift | 이동 / 달리기 |
+| 마우스 | 조준 (좌우·위아래). 화면을 클릭하면 포인터 잠금 |
+| 왼쪽 클릭 | 사격 · 근접 공격 |
+| Space | 점프 · 수송기에서 뛰어내리기 · (죽은 뒤) 관전 대상 바꾸기 |
+| E / H / R | 줍기 / 회복 / 장전 |
+| 1·2·휠 / 3 | 총 칸 / 근접 칸 |
+| V / M / Esc | 1·3인칭 전환 / 전체 지도 / 나가기 메뉴 |
+
+개발용 주소 옵션: `?mute` — 소리 끄기 (자동 테스트는 항상 이걸로).
+
+## 폴더 구조
+```
+data/          밸런스·콘텐츠 수치 JSON (코드에 숫자 금지)
+src/core/      순수 게임 로직 — 서버와 브라우저가 같은 코드 (DOM·Node API 금지)
+src/client/    브라우저: three.js 장면, HUD, 입력, 네트워크, 효과음
+server/        Node WebSocket 서버 (방 하나, 30Hz 틱)
+scripts/       dev 실행, 봇 시뮬, 연기 테스트
+tests/core/    Vitest
+docs/          기획·설계·결정·작업·이력 문서 (아래)
+```
+자세한 코드 구조: [`docs/design/ARCHITECTURE.md`](docs/design/ARCHITECTURE.md)
+
+## 문서
+| 문서 | 내용 |
+|---|---|
+| [`CLAUDE.md`](CLAUDE.md) | Claude Code 작업 지침 (세션마다 자동 로드) |
+| [`docs/process/HANDOFF.md`](docs/process/HANDOFF.md) | **이어서 작업할 때 먼저 읽기** — 현재 상태·다음 할 일·함정 |
+| [`docs/game/GDD.md`](docs/game/GDD.md) | 게임 기획 |
+| [`docs/governance/`](docs/governance/) | 절대 원칙(PRINCIPLES), 확정된 기술 결정(DECISIONS) |
+| [`docs/requirements/`](docs/requirements/) | 작업 목록(TASKS), 변경 이력(CHANGES, `RC-NNN`) |
+| [`docs/design/`](docs/design/) | 아키텍처, 밸런스 수치·측정 기록 |
+| [`docs/qa/QA_PLAN.md`](docs/qa/QA_PLAN.md) | 테스트·플레이테스트 체크리스트 |
+| 전체 지도 | [`docs/README.md`](docs/README.md) |
+
+## 라이선스·콘텐츠
+오리지널 콘텐츠만 쓴다. 모든 모델은 three.js 기본 도형으로 코드에서 만들고, 효과음은 WebAudio 합성 (외부 에셋 없음). 런타임 의존성은 `three`, `ws` 두 개뿐.

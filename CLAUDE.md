@@ -1,10 +1,11 @@
 # CLAUDE.md — janky_royale "Janky Royale" (브라우저 3D 온라인 배틀로얄)
 
 수송기에서 섬으로 뛰어내려 무기를 줍고, 줄어드는 자기장 안에서 **최후의 1인**이 될 때까지 싸우는 오리지널 배틀로얄.
-three.js 로우폴리 3D, 1·3인칭 시점, 서버 권위형 온라인 멀티플레이(최대 100명, 빈 자리는 봇 [BOT]n). 섬 1600m, 마을·도시·공단 24곳.
+three.js 로우폴리 3D, 1·3인칭 시점, 서버 권위형 온라인 멀티플레이(최대 100명, 빈 자리는 봇 `[BOT]n`).
+섬 1600m, 마을·도시·공단 24곳, 들어갈 수 있는 건물(층·계단·옥상), 3D 사격(위아래 조준·헤드샷), 점프.
 
-> 상태: **v0.3** (RC-004 로 장르 전환. 이전 게임 "붕붕 키우기"는 `../claude_game_bungbung/` 에 백업)
-> 코드는 `docs/requirements/TASKS.md` 의 작업 ID 단위로 작성한다.
+> 상태: **v0.4** (2026-12-07, RC-012 까지). 저장소 https://github.com/psung616/Janky-Royale (`main`)
+> 코드는 `docs/requirements/TASKS.md` 의 작업 ID 단위로, 기획 변경은 `CHANGES.md` 에 `RC-NNN` 으로 등록하고 작성한다.
 
 ## 반드시 먼저 읽을 문서
 문서 지도: `docs/README.md`. 아래 문서는 `@` import 로 매 세션 자동 로드된다.
@@ -13,8 +14,17 @@ three.js 로우폴리 3D, 1·3인칭 시점, 서버 권위형 온라인 멀티�
 @docs/governance/DECISIONS.md
 @docs/process/HANDOFF.md
 
+- `README.md` — 새 PC 설치·실행 방법 (사람용)
 - `docs/game/GDD.md` — 기획·콘텐츠 · `docs/design/ARCHITECTURE.md` — 코드·네트워크 구조 · `docs/design/BALANCE.md` — 수치·튜닝 기록
-- `docs/requirements/TASKS.md` — 작업 목록 · `docs/requirements/CHANGES.md` — 변경은 `RC-NNN` 등록 후 반영
+- `docs/requirements/TASKS.md` — 작업 목록 · `docs/requirements/CHANGES.md` — 변경 이력
+
+## 사용자 작업 규칙 (사용자가 직접 지시한 것 — 다른 PC 에서도 지킨다)
+1. **이 프로젝트(janky_royale)만 작업한다** (2026-12-06 지시). 같은 상위 폴더의 다른 프로젝트(이전 게임 백업 `claude_game_bungbung` 등)는 건드리지 않는다
+2. **브라우저 자동 테스트는 소리를 끄고** 한다: 주소에 `?mute` (예: `http://localhost:5173/?mute`, `http://localhost:8787/?mute`)
+3. 폴더·파일 이름을 새로 만들 땐 소문자 + 띄어쓰기는 `_`
+4. 대화·문서·커밋 메시지는 한국어. 커밋 메시지 첫 줄에 `RC-NNN:` 을 붙인다
+5. 기능을 마치면 `npm run check` 통과 → 관련 문서(CHANGES·HANDOFF·GDD 등) 갱신 → 커밋·push (사용자가 매 단계 push 를 원해 왔다)
+6. 유료·계정 작업(Render 가입·배포 연결 등)은 사람이 한다. 절차만 안내한다
 
 ## 절대 원칙 (요약 — 원문은 PRINCIPLES.md 가 우선)
 1. 게임 로직(`src/core`)은 DOM·Node 에 의존하지 않는다 — 서버와 브라우저가 같은 코드를 쓴다
@@ -25,13 +35,13 @@ three.js 로우폴리 3D, 1·3인칭 시점, 서버 권위형 온라인 멀티�
 
 ## 명령어
 ```
-npm install
+npm ci             # 처음 한 번 (Node 24 필요 — .node-version)
 npm run dev        # 게임 서버(8787) + Vite(5173) 동시 실행 → http://localhost:5173
 npm run check      # 타입 검사(클라·core·서버) + 테스트 — 작업 완료 전 필수
 npm run build      # 클라이언트 빌드 → dist/
-npm start          # 서버가 dist/ 까지 제공 → http://localhost:8787 (배포용)
+npm start          # 서버가 dist/ 까지 제공 → http://localhost:8787 (배포·LAN 접속용)
 npm run sim        # 봇만으로 한 판 시뮬레이션 (밸런스 측정): npm run sim -- [시드] [인원]
-node scripts/smoke.ts [포트]   # 실행 중인 서버에 접속해 착지까지 확인
+node scripts/smoke.ts [포트]   # 실행 중인 서버에 접속해 착지·점프까지 확인
 ```
 
-배포: Render 무료 플랜 (`render.yaml`, 절차는 `docs/process/DEPLOY.md`)
+배포: Render 무료 플랜 (`render.yaml`, 절차는 `docs/process/DEPLOY.md`) — 아직 사람이 연결 안 함

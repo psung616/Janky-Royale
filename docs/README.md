@@ -1,5 +1,7 @@
 # 문서 지도
 
+처음이면: 루트 `README.md`(설치·실행) → `process/HANDOFF.md`(현재 상태·다음 할 일) → `../CLAUDE.md`(작업 규칙).
+
 | 폴더 | 역할 | 문서 |
 |---|---|---|
 | `governance/` | 바뀌지 않는 원칙과 확정된 결정 | `PRINCIPLES.md`, `DECISIONS.md` |

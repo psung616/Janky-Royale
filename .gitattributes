@@ -1,3 +1,5 @@
+# 모든 PC 에서 같은 줄바꿈(LF)으로 — Windows/macOS 를 오가도 diff 가 깨끗하다
 * text=auto eol=lf
 *.png binary
+*.jpg binary
 *.ico binary

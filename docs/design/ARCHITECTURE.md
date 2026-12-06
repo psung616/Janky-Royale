@@ -2,46 +2,61 @@
 
 ```
 data/            밸런스 JSON (match·items·bots)
-src/core/        순수 게임 로직 — 서버·클라이언트 공유 (DOM·Node 금지)
-  data.ts        JSON 로드 + 타입 + 검증
+src/branding.ts  게임 이름 (한 곳)
+src/core/        순수 게임 로직 — 서버·클라이언트 공유 (DOM·Node 금지, tsconfig.core.json 으로 강제)
+  data.ts        JSON 로드 + 타입 + 검증, 봇 이름(botName)
   rng.ts         시드 RNG
-  map.ts         섬 생성, 공간 격자, 충돌 밀어내기, 광선(DDA)·시야
-  movement.ts    stepBody — 걷기·달리기·낙하. 서버와 클라 예측이 같이 쓴다
+  map.ts         섬 생성(마을·건물·나무·바위·상자·루팅), 공간 격자, 높이 있는 충돌(resolveCollision·isBlocked),
+                 바닥 높이(groundHeight, 경사로 포함), 3D 광선(raycast·rayCylinder)·시야(hasLineOfSight)
+  building.ts    건물 한 채를 조각으로: 외벽(문 구멍)·층 바닥(계단 구멍)·꺾인 계단(경사로)·옥상 난간·
+                 지붕 덮개·옥상 기계실/물탱크, 층별 루팅 지점
+  movement.ts    stepBody — 걷기·달리기·점프·중력 낙하·계단·강하/착지. 서버와 클라 예측이 같이 쓴다
   zone.ts        자기장 단계·축소
-  match.ts       매치 상태·1틱 진행(stepMatch)·사격·피해·줍기·회복·사망·승패
-  bots.ts        봇 AI (매치 RNG 사용 → 결정론)
-  protocol.ts    메시지 타입, 스냅숏 생성, 클라이언트 메시지 검증
+  match.ts       매치 상태·1틱 진행(stepMatch)·3D 사격(헤드샷)·근접·피해·줍기(같은 층)·회복·사망·승패·나가기
+  bots.ts        봇 AI (매치 RNG 사용 → 결정론). 문 경유 경로, 3D 시야, 위아래 조준
+  protocol.ts    메시지 타입(v4), 스냅숏 생성(첫 안전 구역 숨김), 클라이언트 메시지 검증
 server/          Node (ws)
-  index.ts       HTTP(dist/ 정적 제공) + WebSocket /ws
-  room.ts        로비 → 매치 → 결과 순환, 30Hz 틱, 15Hz 스냅숏, 입력 큐
+  index.ts       HTTP(dist/ 정적 제공, /healthz) + WebSocket /ws (8KB 넘는 메시지만 압축)
+  room.ts        대기실 → 매치 → 결과 순환, 30Hz 틱, 15Hz 스냅숏, 입력 큐, 빈 자리 봇
 src/client/      브라우저
-  main.ts        화면 전환, 입력 전송, 예측·보정, 보간, 이벤트 처리
-  world.ts       three.js 장면 (지형·건물·플레이어·아이템·자기장·궤적), 3인칭(벽 충돌)·1인칭 카메라, 1인칭 손·총
+  main.ts        화면 전환(타이틀·대기실·게임·결과), 입력 전송, 예측·보정, 보간, 이벤트 처리, 3인칭 조준점 → 조준 각
+  world.ts       three.js 장면(지형·플레이어·아이템·자기장·궤적), 3인칭(어깨 너머, 3D 충돌)·1인칭 카메라, 1인칭 손·총
+  buildings.ts   core 건물 조각을 종류별 외벽 텍스처 + 정점색 메시로 합쳐 그림, 박공 지붕·차양·굴뚝 장식
   humanoid.ts    관절 사람 모델 + 자세 애니메이션
-  hud.ts         DOM HUD, 미니맵·전체 지도
-  input.ts       키보드·마우스·포인터 잠금
+  hud.ts         DOM HUD, 미니맵·전체 지도(건물 발자국), 대기실 화면
+  input.ts       키보드·마우스·포인터 잠금 (yaw, pitch = 조준 각)
   net.ts / sound.ts
-scripts/         dev.mjs(서버+Vite), sim.ts(봇 시뮬), smoke.ts(접속 테스트)
-tests/core/      Vitest
+scripts/         dev.mjs(서버+Vite), sim.ts(봇 시뮬), smoke.ts(접속 → 착지 → 점프 테스트)
+tests/core/      Vitest (data-map.test.ts, match.test.ts)
 ```
 
 ## 좌표·방향
-- 지면 XZ, 위 Y. 섬은 -400 ~ +400. 앞 방향 = `(sin yaw, cos yaw)`.
+- 지면 XZ, 위 Y. 섬은 -800 ~ +800 (`map.size` 1600). 앞 방향 = `(sin yaw, cos yaw)`. pitch 는 위가 + (최대 ±1.45rad).
 - 미니맵: 오른쪽 = +x, 아래 = +z (지형 텍스처와 같음).
+- 건물 좌표: 긴 축 A(`b.axis`), 짧은 축 B. 정면 = `b.front`(B 축 부호) 쪽에 문, 계단은 반대편(뒤) 벽을 따라 두 줄.
+
+## 3D 판정 (D-002, RC-010)
+- 장애물은 `y0`(바닥)~`h`(꼭대기) 높이를 가진 상자·원기둥·경사로. 건물 조각은 `b`(건물 번호)·`part` 를 가진다.
+- 이동: `alt` = 발 높이. 서 있을 때(`vy = 0`) `stepHeight`(0.5m) 안에서 오르내리며 붙어 가고, 발밑이 비거나 점프하면 `vy` + 중력. 머리 위에 장애물이 있으면 못 오른다. 몸 높이(1.8m) 범위와 겹치는 장애물만 막는다(머리 위 바닥판 아래로는 지나감).
+- 사격: 눈(`alt + eyeHeight`)에서 yaw·pitch(+퍼짐) 방향 광선 → 장애물(경사로 제외)·땅(y=0)·사람 원기둥(발~1.8m) 중 가장 가까운 것. 맞은 높이 ≥ `alt + headHeight` 이면 헤드샷.
+- 근접: 높이 차 ≤ `meleeHeight` + 3D 시야. 줍기: 높이 차 ≤ `pickupHeight`(같은 층).
+- 3인칭 조준: 카메라가 어깨 너머라, 화면 가운데 광선이 맞는 지점을 구해 **눈에서 그 지점으로의 각**을 서버에 보낸다.
 
 ## 한 틱 (`stepMatch`)
-수송기 이동 → 봇 생각(입력 채움) → 플레이어별: 액션(줍기·장전·회복·교체) → 이동 → 타이머 → 사격 → 자기장 진행·피해 → 생존자 1명 이하면 종료.
-이벤트(`shot`·`hit`·`kill`·`itemAdd/Del`·`zone`…)는 `m.events` 에 쌓이고 서버가 스냅숏마다 꺼낸다.
+수송기 이동 → 봇 생각(입력 채움) → 플레이어별: 액션(줍기·장전·회복·교체·점프) → 이동(stepBody) → 타이머 → 사격·근접 → 자기장 진행·피해 → 종료 판정(생존자 1명 이하 또는 사람 전원 탈락).
+이벤트(`shot`·`melee`·`hit`·`kill`·`itemAdd/Del`·`zone`·`jump`·`land`…)는 `m.events` 에 쌓이고 서버가 스냅숏마다 꺼낸다.
 
-## 네트워크 (D-009)
-- C→S: `hello{v,name}`, `start`, `input{seq,mx,mz,yaw,fire,sprint,act?}` (30Hz)
-- S→C: `welcome`, `lobby`, `start{seed,roster,items,you,plane}`, `snap{time,phase,alive,plane,zone,p[],ev[],me?}`, `end{winner,results}`
+## 네트워크 (D-009, 프로토콜 v4)
+- C→S: `hello{v,name}`, `ready{ready}`, `spectate`, `leave`, `input{seq,mx,mz,yaw,pitch,fire,sprint,act?}` (30Hz). `act` 의 `jump` 는 수송기 강하이자 땅 점프
+- S→C: `welcome{v,id}`, `lobby{players,countdown,matchRunning,maxPlayers,match}`, `start{seed,roster,items,you,plane}`, `snap{time,phase,alive,plane,zone,p[],ev[],me?}`, `end{winner,reason,results}`
+- `snap.me`(나에게만): ack·소지품·장전/회복 진행·처치·`vy`(점프 중 보정용)
 - 지도는 보내지 않는다: 양쪽이 `generateMap(seed)` 로 같은 섬을 만든다 (테스트로 보장).
-- 아이템은 `start` 에 전체, 이후 `itemAdd/itemDel` 이벤트로 변경분 (WebSocket 은 순서·전달 보장).
+- 아이템은 `start` 에 전체(좌표 cm 반올림, 약 190KB → 압축), 이후 `itemAdd/itemDel` 이벤트로 변경분.
+- 첫 안전 구역: 시작 후 `zone.firstRevealSec` 동안 `snap.zone` 의 목표를 현재 원으로 보낸다(클라가 미리 알 수 없음).
 - 서버는 사람마다 입력 큐에서 틱당 1개 소비, 비면 직전 입력 유지. 큐 6개 초과 시 오래된 것 버림(액션은 보존).
-- 클라: 예측 → 스냅숏 `me.ack` 이후 입력 재적용 → 2m 이내 오차는 화면에서 부드럽게 흡수.
+- 클라: 예측 → 스냅숏 `me.ack` 이후 입력 재적용(위치·높이·vy) → 2m 이내 오차는 화면에서 부드럽게 흡수.
 
-## 성능 (2026-12-03 측정)
-- 서버 시뮬: 24명 기준 틱당 약 0.01~0.015ms
-- 스냅숏 약 1.2KB × 15Hz × 접속자 수
-- 클라이언트: 138fps (개발 PC, Chrome), 빌드 JS 590KB(gzip 153KB, 대부분 three.js)
+## 성능 (2026-12-07 측정)
+- 서버 시뮬: 100명(봇) 틱당 약 0.05~0.1ms, 한 판 9~10분
+- 스냅숏 약 4KB(100명) × 15Hz × 접속자 수, 시작 메시지 약 190KB(압축 전)
+- 클라이언트: rAF 콜백 JS 약 9ms (자동화 Chrome, 100명, 건물 약 300채·장애물 약 1만 2천 조각). 건물은 종류별로 합친 메시 몇 개, 먼 아이템(120m)·사람은 그리지 않음
