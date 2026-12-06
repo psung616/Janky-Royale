@@ -49,6 +49,7 @@ interface Pending {
   mz: number;
   sprint: boolean;
   healing: boolean;
+  jump: boolean;
 }
 
 interface GameState {
@@ -427,7 +428,7 @@ function handleSnap(s: Snapshot): void {
     if (sp) {
       const life = LIFE_CODES[sp.life] ?? 'dead';
       const prev = g.body;
-      const body: Body = { life, x: sp.x, z: sp.z, alt: sp.alt };
+      const body: Body = { life, x: sp.x, z: sp.z, alt: sp.alt, vy: s.me.vy };
       g.pending = g.pending.filter((p) => p.seq > s.me!.ack);
       if (life === 'ground' || life === 'air') {
         for (const p of g.pending) stepBody(body, p, g.map, DATA.match.player, 1 / DATA.match.tickRate);
@@ -587,7 +588,7 @@ function sendInput(g: GameState): void {
   net.send({ t: 'input', seq, mx, mz, yaw: aim.yaw, pitch: aim.pitch, fire: input.fire, sprint: input.sprint, ...(act.length ? { act } : {}) });
   const b = g.body;
   if (b && (b.life === 'ground' || b.life === 'air')) {
-    const p: Pending = { seq, mx, mz, sprint: input.sprint, healing: (g.me?.heal ?? 0) > 0 };
+    const p: Pending = { seq, mx, mz, sprint: input.sprint, healing: (g.me?.heal ?? 0) > 0, jump: act.includes('jump') };
     stepBody(b, p, g.map, DATA.match.player, dt);
     g.pending.push(p);
     if (g.pending.length > 120) g.pending.shift();

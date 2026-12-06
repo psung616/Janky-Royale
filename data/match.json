@@ -177,7 +177,9 @@
     "stepHeight": 0.5,
     "fallSpeed": 14,
     "pickupHeight": 1.2,
-    "meleeHeight": 1.2
+    "meleeHeight": 1.2,
+    "jumpSpeed": 6.2,
+    "gravity": 20
   },
   "zone": {
     "startRadius": 1140,

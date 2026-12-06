@@ -395,3 +395,59 @@ describe('건물 안: 계단으로 옥상까지', () => {
     }
   });
 });
+
+describe('점프', () => {
+  const cfg = DATA.match.player;
+  const empty = (): ReturnType<typeof generateMap> => {
+    const map = generateMap(1, { ...DATA.match.map, towns: 0, scatterBuildings: 0, trees: 0, rocks: 0, crates: 0, lootScatter: 0 });
+    map.obstacles.length = 0;
+    for (const c of map.cells) c.length = 0;
+    return map;
+  };
+  const still = { mx: 0, mz: 0, sprint: false, healing: false };
+
+  it('뛰어올랐다가 내려와 선다, 공중에서 다시 뛸 수 없다', () => {
+    const map = empty();
+    const body = { life: 'ground' as const, x: 0, z: 0, alt: 0, vy: 0 } as { life: 'ground'; x: number; z: number; alt: number; vy: number };
+    stepBody(body, { ...still, jump: true }, map, cfg, dt);
+    let top = body.alt;
+    for (let i = 0; i < 60; i++) {
+      stepBody(body, { ...still, jump: true }, map, cfg, dt); // 계속 눌러도 공중에선 무시
+      top = Math.max(top, body.alt);
+      if (body.vy === 0) break;
+    }
+    const expected = (cfg.jumpSpeed * cfg.jumpSpeed) / (2 * cfg.gravity);
+    expect(top).toBeGreaterThan(expected * 0.85);
+    expect(top).toBeLessThan(expected * 1.2); // 고정 틱 적분이라 조금 더 높다
+    expect(body.alt).toBe(0);
+    expect(body.vy).toBe(0);
+  });
+
+  it('천장에 머리를 부딪히면 더 못 올라간다', () => {
+    const map = empty();
+    map.obstacles.push({ shape: 'box', type: 'building', x: 0, z: 0, hw: 3, hd: 3, y0: 2.2, h: 2.5, style: 0 });
+    const c = Math.floor(map.half / map.cellSize);
+    map.cells[c * map.cols + c]!.push(0);
+    const body = { life: 'ground' as const, x: 0, z: 0, alt: 0, vy: 0 } as { life: 'ground'; x: number; z: number; alt: number; vy: number };
+    let top = 0;
+    stepBody(body, { ...still, jump: true }, map, cfg, dt);
+    for (let i = 0; i < 60; i++) {
+      stepBody(body, still, map, cfg, dt);
+      top = Math.max(top, body.alt);
+    }
+    expect(top + cfg.height).toBeLessThanOrEqual(2.2 + 0.25);
+    expect(body.alt).toBe(0);
+  });
+
+  it('지붕 끝에서 걸어 나가면 떨어져 땅에 선다', () => {
+    const map = empty();
+    map.obstacles.push({ shape: 'box', type: 'building', x: 0, z: 0, hw: 2, hd: 2, y0: 0, h: 6, style: 0 });
+    const c = Math.floor(map.half / map.cellSize);
+    map.cells[c * map.cols + c]!.push(0);
+    const body = { life: 'ground' as const, x: 1.5, z: 0, alt: 6, vy: 0 } as { life: 'ground'; x: number; z: number; alt: number; vy: number };
+    for (let i = 0; i < 90; i++) stepBody(body, { ...still, mx: 1 }, map, cfg, dt);
+    expect(body.x).toBeGreaterThan(2.5);
+    expect(body.alt).toBe(0);
+    expect(body.vy).toBe(0);
+  });
+});

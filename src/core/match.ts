@@ -53,6 +53,8 @@ export interface Player {
   x: number;
   z: number;
   alt: number;
+  /** 세로 속도 (점프·낙하) */
+  vy: number;
   yaw: number;
   /** 조준 상하 각 */
   pitch: number;
@@ -236,6 +238,7 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
       x: plane.x,
       z: plane.z,
       alt: data.match.plane.altitude,
+      vy: 0,
       yaw: ang,
       pitch: 0,
       hp: data.match.player.maxHp,
@@ -497,7 +500,7 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
   }
 
   const healing = p.healLeft > 0;
-  const landed = stepBody(p, { mx: inp.mx, mz: inp.mz, sprint: inp.sprint, healing }, m.map, cfg, dt);
+  const landed = stepBody(p, { mx: inp.mx, mz: inp.mz, sprint: inp.sprint, healing, jump: actions.includes('jump') }, m.map, cfg, dt);
   if (landed) m.events.push({ e: 'land', id: p.id });
   if (p.life !== 'ground') return;
 

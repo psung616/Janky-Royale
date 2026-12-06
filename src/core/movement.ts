@@ -1,10 +1,10 @@
 /**
  * 이동 물리. 서버 시뮬레이션과 클라이언트 예측이 같은 함수를 쓴다 (예측이 서버와 어긋나지 않게).
- * 높이: ground 상태의 alt 는 발 높이(층·옥상·계단 위). 계단 높이(step) 이하는 올라서고, 발밑이 비면 일정 속도로 떨어진다.
- * 속도 상태가 없어서(낙하 속도 고정) 예측·보정이 단순하다.
+ * 높이: ground 상태의 alt 는 발 높이(층·옥상·계단 위). 계단 높이(step) 이하는 올라서거나 내려서고,
+ * 발밑이 비거나 점프하면 세로 속도(vy)와 중력으로 움직인다 (최대 낙하 속도 fallSpeed).
  */
 import type { MatchConfig } from './data.ts';
-import { groundHeight, resolveCollision, type BodyDims, type MapData } from './map.ts';
+import { groundHeight, isBlocked, resolveCollision, type BodyDims, type MapData } from './map.ts';
 
 export type LifeState = 'plane' | 'air' | 'ground' | 'dead';
 
@@ -14,6 +14,8 @@ export interface Body {
   z: number;
   /** 공중: 고도 / 땅: 발 높이 */
   alt: number;
+  /** 땅 상태의 세로 속도 (0 = 바닥에 서 있음) */
+  vy?: number;
 }
 
 export interface MoveIntent {
@@ -22,6 +24,8 @@ export interface MoveIntent {
   sprint: boolean;
   /** 회복 아이템 사용 중이면 느려진다 */
   healing: boolean;
+  /** 이번 틱에 점프 (바닥에 서 있을 때만) */
+  jump?: boolean;
 }
 
 export const bodyDims = (cfg: MatchConfig['player']): BodyDims => ({ r: cfg.radius, height: cfg.height, step: cfg.stepHeight });
@@ -47,6 +51,7 @@ export function stepBody(b: Body, intent: MoveIntent, map: MapData, cfg: MatchCo
     b.alt -= fall;
     if (b.alt > floor) return false;
     b.alt = floor;
+    b.vy = 0;
     b.life = 'ground';
     return true;
   }
@@ -54,7 +59,31 @@ export function stepBody(b: Body, intent: MoveIntent, map: MapData, cfg: MatchCo
   const p = resolveCollision(map, b.x + mx * speed * dt, b.z + mz * speed * dt, b.alt, dims);
   b.x = p.x;
   b.z = p.z;
-  const floor = groundHeight(map, b.x, b.z, cfg.radius, b.alt, cfg.stepHeight);
-  b.alt = floor >= b.alt ? floor : Math.max(floor, b.alt - cfg.fallSpeed * dt);
+  let vy = b.vy ?? 0;
+  if (vy === 0) {
+    // 서 있음: 계단 높이 안이면 오르내리며 붙어 간다
+    const floor = groundHeight(map, b.x, b.z, cfg.radius, b.alt, cfg.stepHeight);
+    if (floor >= b.alt - cfg.stepHeight) {
+      b.alt = floor;
+      if (!intent.jump) return false;
+      vy = cfg.jumpSpeed;
+    }
+  }
+  // 점프·낙하
+  const next = b.alt + vy * dt;
+  vy -= cfg.gravity * dt;
+  if (vy > -cfg.fallSpeed) {
+    if (vy === 0) vy = -1e-6; // 0 은 '서 있음'
+  } else vy = -cfg.fallSpeed;
+  if (next > b.alt && isBlocked(map, b.x, b.z, cfg.radius * 0.8, next, cfg.height)) {
+    vy = Math.min(vy, -1e-6); // 머리가 천장에 닿음
+  } else {
+    const below = groundHeight(map, b.x, b.z, cfg.radius, b.alt, 0);
+    if (next <= below) {
+      b.alt = below;
+      vy = 0;
+    } else b.alt = next;
+  }
+  b.vy = vy;
   return false;
 }

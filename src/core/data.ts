@@ -100,6 +100,9 @@ export interface MatchConfig {
     stepHeight: number;
     /** 발밑이 비었을 때 떨어지는 속도 (m/s) */
     fallSpeed: number;
+    /** 점프 처음 속도(m/s)와 중력(m/s²) */
+    jumpSpeed: number;
+    gravity: number;
     /** 줍기·근접 공격이 닿는 높이 차 */
     pickupHeight: number;
     meleeHeight: number;
