@@ -133,7 +133,10 @@ function showTitle(error = ''): void {
     }
   };
   $('join').onclick = join;
-  nameEl.onkeydown = (e) => e.key === 'Enter' && void join();
+  // 중괄호 필수: on* 속성 핸들러가 false 를 반환하면 브라우저가 기본 동작(글자 입력)을 취소한다
+  nameEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) void join();
+  });
 }
 
 function showLobby(): void {
