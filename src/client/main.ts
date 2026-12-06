@@ -22,8 +22,8 @@ import { weaponIndex } from '../core/protocol.ts';
 import { Hud, escapeHtml, fmtTime } from './hud.ts';
 
 const INTERP_DELAY = 0.12;
-const NAME_KEY = 'last_drop.name';
-const VIEW_KEY = 'last_drop.view';
+const NAME_KEY = 'janky_royale.name';
+const VIEW_KEY = 'janky_royale.view';
 /** 스냅숏 '든 것' 번호 → 모델 정보 (총 다음 근접 무기 순서, protocol.weaponIndex 와 같음) */
 const HELD: HeldInfo[] = weaponIndex({ data: DATA }).map((id) => {
   const gun = DATA.items.weapons[id];

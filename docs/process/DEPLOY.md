@@ -8,17 +8,13 @@ Vercel·Netlify 는 요청이 올 때만 잠깐 실행되는 서버리스 방식
 | 항목 | 내용 |
 |---|---|
 | 가격 | 무료 (카드 등록 불필요) |
-| 주소 | `https://<서비스이름>.onrender.com` (HTTPS·wss 자동) |
+| 주소 | `https://janky-royale.onrender.com` (이름이 이미 쓰였으면 Render 가 뒤에 글자를 붙임) (HTTPS·wss 자동) |
 | 제약 | **15분 동안 접속이 없으면 잠든다** → 다음 첫 접속 때 깨어나는 데 약 30~60초 |
 | 제약 | 월 750시간 무료 실행, 메모리 512MB — 이 게임엔 충분 |
 | 지역 | Singapore 를 고르면 한국에서 가장 빠르다 (핑 약 70~100ms) |
 
 ### 절차
-1. **GitHub 저장소 만들기** — github.com → New repository (Private 도 됨) → 이 폴더를 push
-   ```
-   git remote add origin https://github.com/<아이디>/<저장소>.git
-   git push -u origin main
-   ```
+1. **GitHub 저장소** — https://github.com/psung616/Janky-Royale (push 완료)
 2. **Render 가입** — render.com → GitHub 계정으로 가입
 3. **배포** — 대시보드 → **New → Blueprint** → 저장소 선택 → `render.yaml` 을 읽어 자동 설정 → Apply
    - 수동으로 할 때: New → Web Service → 저장소 선택 →

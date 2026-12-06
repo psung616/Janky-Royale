@@ -2,8 +2,9 @@
 
 새 세션은 여기서 시작한다. 작업을 마치면 갱신한다.
 
-## 현재 상태 (2026-12-03)
-- **RC-004 로 장르 전환**: "붕붕 키우기"(2D 서바이버라이크) → "라스트 드롭"(3D 온라인 배틀로얄). 이전 게임은 `../claude_game_bungbung/` 에 백업
+## 현재 상태 (2026-12-06)
+- **RC-007**: 정식 이름 **Janky Royale**, 폴더 `C:\github_project\janky_royale`, 저장소 https://github.com/psung616/Janky-Royale (origin/main)
+- **RC-004 로 장르 전환**: "붕붕 키우기"(2D 서바이버라이크) → "Janky Royale"(구 가제 "라스트 드롭", 3D 온라인 배틀로얄). 이전 게임은 `../claude_game_bungbung/` 에 백업
 - v0.3 구현 완료 (TASKS P5-01~09, P5-11~15: 섬 800m·32명, 1·3인칭 전환, 사람 캐릭터, 달리기 강화, 근접 무기·주먹)
 - `npm run check`(타입 3종 + 테스트 25개), `npm run build` 통과
 - 연기 테스트: 접속 → 매치(사람 1 + 봇 23) → 강하 → 착지, 스냅숏 약 1.2KB
@@ -12,7 +13,7 @@
 - 결과 화면(end 메시지 → 순위표 → 대기실 복귀)은 브라우저에서 끝까지 확인 못 함 (자동화 탭이 중간에 닫힘). 탈락 화면·관전은 확인
 
 ## 다음 할 일
-0. 배포: GitHub 저장소 만들고 push → Render Blueprint (`docs/process/DEPLOY.md`). 코드 준비는 끝남, git 저장소는 로컬에 커밋까지
+0. 배포: GitHub push 완료 → 👤 Render Blueprint 연결 (`docs/process/DEPLOY.md`, 서비스 이름 `janky-royale`)
 1. P5-10 사람 플레이테스트 — 특히 마우스 조작감, 봇 난이도, **두 브라우저 동시 접속**
 2. P6 중 우선순위 결정 (사람). 인터넷 너머 친구와 하려면 P6-01 지연 보상 + P6-02 배포가 필요
 

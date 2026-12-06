@@ -58,3 +58,10 @@
 - 상태: 반영 (사용자 지시)
 - 내용: 쇠파이프·야구방망이·정글도 + 맨손 주먹. 근접 칸(3번/X), 총이 없으면 자동으로 주먹. 서버 판정(정면 부채꼴·사거리·시야). 특정 게임을 상징하는 근접 무기는 쓰지 않음(D-007)
 - 영향 문서: GDD, BALANCE, TASKS, data/items.json
+
+## RC-007 정식 이름 "Janky Royale", 폴더·저장소 이름 변경
+- 날짜: 2026-12-06
+- 상태: 반영 (사용자 지시)
+- 내용: 가제 "라스트 드롭" → **Janky Royale**. 폴더 `claude_game` → `janky_royale`, 저장소 https://github.com/psung616/Janky-Royale.
+  브라우저 저장 키 `last_drop.*` → `janky_royale.*`(저장된 닉네임은 한 번 초기화됨), npm 패키지·Render 서비스 이름 `janky-royale`. 상표 검색은 남음(P6-10)
+- 영향 문서: CLAUDE.md, GDD, DECISIONS, TASKS, HANDOFF, DEPLOY, index.html, src/branding.ts, render.yaml, package.json
