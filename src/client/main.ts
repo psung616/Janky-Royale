@@ -120,7 +120,7 @@ function showTitle(error = ''): void {
       <div class="help">
         <div><kbd>W A S D</kbd> 이동 · <kbd>Shift</kbd> 달리기 · <kbd>마우스</kbd> 시점</div>
         <div><kbd>클릭</kbd> 사격·주먹질 · <kbd>R</kbd> 장전 · <kbd>1</kbd><kbd>2</kbd> 총 · <kbd>3</kbd> 근접 무기·주먹</div>
-        <div><kbd>E</kbd> 줍기 · <kbd>H</kbd> 회복 · <kbd>M</kbd> 지도 · <kbd>Space</kbd> 낙하</div>
+        <div><kbd>E</kbd> 줍기 · <kbd>H</kbd> 회복 · <kbd>M</kbd> 지도 · <kbd>Space</kbd> 점프·낙하</div>
         <div><kbd>V</kbd> 1인칭 / 3인칭 전환</div>
       </div>
     </div>`;
@@ -338,6 +338,10 @@ function handleSnap(s: Snapshot): void {
   const g = game;
   if (!g) return;
   const ps = parseSnap(s);
+  const before = g.snaps.at(-1)?.zone;
+  if (before && before.toR >= before.r - 0.5 && ps.zone.toR < ps.zone.r - 0.5 && ps.zone.stage === 0) {
+    hud.addFeed('<i class="zone">첫 안전 구역이 표시되었습니다 (지도 M)</i>');
+  }
   g.snaps.push(ps);
   if (g.snaps.length > 40) g.snaps.shift();
   g.lastSnapTime = ps.time;

@@ -118,3 +118,13 @@ describe('높이: 바닥·계단·낙하', () => {
     expect(Math.abs(p.z)).toBeGreaterThanOrEqual(1.1 - 1e-6);
   });
 });
+
+describe('마을 이름', () => {
+  it('여러 시드에서 마을 이름이 모두 다르고 번호 이름(마을N)이 없다', () => {
+    for (let seed = 1; seed <= 30; seed++) {
+      const names = generateMap(seed, DATA.match.map).towns.map((t) => t.name);
+      expect(new Set(names).size).toBe(names.length);
+      expect(names.some((n) => /^마을\d+$/.test(n))).toBe(false);
+    }
+  });
+});

@@ -60,6 +60,7 @@ export class World {
   private readonly tracers: Tracer[] = [];
   private plane: THREE.Group | null = null;
   private zoneWall: THREE.Mesh | null = null;
+  private mapHalf = Infinity;
   private nextRing: THREE.Mesh | null = null;
   private readonly itemGeo = {
     weapon: new THREE.BoxGeometry(0.9, 0.18, 0.25),
@@ -155,6 +156,7 @@ export class World {
     this.players.clear();
     this.items.clear();
     this.tracers.length = 0;
+    this.mapHalf = map.half;
     this.buildTerrain(map);
     this.buildObstacles(map);
     for (const r of roster) this.addPlayer(r.id, r.name, r.color, r.bot);
@@ -438,6 +440,8 @@ export class World {
       this.plane.rotation.y = plane.yaw;
     }
     if (this.zoneWall) {
+      // 섬을 다 덮는 동안은(바다 위에 서 있음) 그리지 않는다
+      this.zoneWall.visible = zone.r < this.mapHalf * Math.SQRT2;
       this.zoneWall.position.x = zone.x;
       this.zoneWall.position.z = zone.z;
       this.zoneWall.scale.set(Math.max(zone.r, 0.01), 1, Math.max(zone.r, 0.01));

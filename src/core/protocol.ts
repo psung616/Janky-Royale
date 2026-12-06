@@ -108,6 +108,10 @@ export function weaponIndex(m: Pick<Match, 'data'>): string[] {
 export function buildSnapshot(m: Match, events: GameEvent[]): Omit<Snapshot, 'me'> {
   const z = m.zone;
   const weapons = weaponIndex(m);
+  // 첫 안전 구역은 잠시 숨긴다 (서버만 안다 → 클라이언트가 미리 볼 수 없다)
+  const zc = m.data.match.zone;
+  const hideNext = z.phase === 0 && z.stage === 'wait' && (zc.phases[0]?.waitSec ?? 0) - z.timer < zc.firstRevealSec;
+  const [tx, tz, tr] = hideNext ? [z.x, z.z, z.r] : [z.toX, z.toZ, z.toR];
   const p: number[] = [];
   for (const pl of m.players) {
     p.push(
@@ -128,7 +132,7 @@ export function buildSnapshot(m: Match, events: GameEvent[]): Omit<Snapshot, 'me
     phase: m.phase,
     alive: aliveCount(m),
     plane: [r2(m.plane.x), r2(m.plane.z), r2(m.plane.t / m.plane.duration)],
-    zone: [r2(z.x), r2(z.z), r2(z.r), r2(z.toX), r2(z.toZ), r2(z.toR), z.stage === 'wait' ? 0 : z.stage === 'shrink' ? 1 : 2, r2(z.timer), z.phase],
+    zone: [r2(z.x), r2(z.z), r2(z.r), r2(tx), r2(tz), r2(tr), z.stage === 'wait' ? 0 : z.stage === 'shrink' ? 1 : 2, r2(z.timer), z.phase],
     p,
     ev: events,
   };

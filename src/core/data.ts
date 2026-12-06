@@ -107,7 +107,8 @@ export interface MatchConfig {
     pickupHeight: number;
     meleeHeight: number;
   };
-  zone: { startRadius: number; phases: ZonePhaseDef[] };
+  /** firstRevealSec: 경기 시작 후 첫 안전 구역을 알려 주기까지(초). 그 전엔 스냅숏에 목표를 숨긴다 */
+  zone: { startRadius: number; firstRevealSec: number; phases: ZonePhaseDef[] };
 }
 
 export interface ItemsConfig {

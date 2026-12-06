@@ -183,6 +183,7 @@
   },
   "zone": {
     "startRadius": 1140,
+    "firstRevealSec": 60,
     "phases": [
       {
         "waitSec": 150,

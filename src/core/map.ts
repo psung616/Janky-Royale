@@ -82,8 +82,9 @@ export interface BodyDims {
 const TOWN_NAMES = [
   '소금항', '풍차언덕', '붉은마을', '갈대습지', '폐광촌', '등대곶', '솔숲마을', '돌다리', '옛역전', '바람고개', '물레방아', '양떼목장', '은빛포구', '기와골', '느티나무골',
   '새벽시', '유리마루', '철길공단', '구름동', '달빛항', '벽돌골', '삼거리', '항구도시', '높은터', '모래언덕', '정유단지', '버들마을', '해오름시', '돌담골', '종탑거리',
+  '별빛시', '푸른나루', '강변시', '한빛동', '하늘마루', '새솔시',
 ];
-const CITY_NAMES = new Set(['새벽시', '유리마루', '구름동', '해오름시', '항구도시', '높은터']);
+const CITY_NAMES = new Set(['새벽시', '유리마루', '구름동', '해오름시', '항구도시', '높은터', '별빛시', '푸른나루', '강변시', '한빛동', '하늘마루', '새솔시']);
 
 // ---------- 공간 격자 ----------
 
@@ -385,7 +386,8 @@ export function generateMap(seed: number, cfg: MatchConfig['map']): MapData {
       const x = rng.range(-half * 0.8, half * 0.8);
       const z = rng.range(-half * 0.8, half * 0.8);
       if (map.towns.every((o) => Math.hypot(o.x - x, o.z - z) > (o.r + r) * 1.4)) {
-        const pool = names.filter((n) => CITY_NAMES.has(n) === (kind === 'city'));
+        const fit = names.filter((n) => CITY_NAMES.has(n) === (kind === 'city'));
+        const pool = fit.length > 0 ? fit : names; // 종류에 맞는 이름이 떨어지면 남은 아무 이름
         const name = pool.length > 0 ? pool[rng.int(0, pool.length)]! : `마을${t + 1}`;
         names.splice(names.indexOf(name), 1);
         map.towns.push({ x, z, name, kind, r });

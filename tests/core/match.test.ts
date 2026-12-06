@@ -226,6 +226,16 @@ describe('프로토콜', () => {
     expect(parseClientMsg(JSON.stringify({ t: 'hello', v: 1, name: '<b>가나다라마바사아자차카타파</b>' }))).toEqual({ t: 'hello', v: 1, name: 'b가나다라마바사아자차카' });
   });
 
+  it('첫 안전 구역은 시작 후 잠시 스냅숏에 보이지 않는다', () => {
+    const m = createMatch(4, bots(5), DATA);
+    const zc = DATA.match.zone;
+    let z = buildSnapshot(m, []).zone;
+    expect([z[3], z[4], z[5]]).toEqual([z[0], z[1], z[2]]);
+    m.zone.timer = zc.phases[0]!.waitSec - zc.firstRevealSec - 0.1;
+    z = buildSnapshot(m, []).zone;
+    expect(z[5]).toBeLessThan(z[2]!);
+  });
+
   it('스냅숏은 플레이어마다 고정 필드 수', () => {
     const m = createMatch(4, bots(5), DATA);
     const s = buildSnapshot(m, []);
