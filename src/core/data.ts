@@ -43,6 +43,8 @@ export interface ZonePhaseDef {
   dps: number;
 }
 
+export type BuildingKindName = 'house' | 'shop' | 'warehouse' | 'office' | 'apartment';
+
 export interface MatchConfig {
   tickRate: number;
   snapshotRate: number;
@@ -57,9 +59,13 @@ export interface MatchConfig {
   map: {
     size: number;
     towns: number;
-    buildingsPerTown: [number, number];
     townRadius: number;
+    /** 마을 종류별 출현 비율·크기 배율·건물 수·건물 구성 비율 */
+    townKinds: Record<'village' | 'city' | 'industrial', { weight: number; radiusScale: number; buildings: [number, number]; mix: Partial<Record<BuildingKindName, number>> }>;
+    /** 건물 종류별 크기(반폭·반깊이 m)·층수·층높이·주변 여백 */
+    buildingKinds: Record<BuildingKindName, { width: [number, number]; depth: [number, number]; floors: [number, number]; floorH: number; margin: number }>;
     scatterBuildings: number;
+    scatterMix: Partial<Record<BuildingKindName, number>>;
     trees: number;
     rocks: number;
     crates: number;

@@ -157,8 +157,32 @@ const LOBBY_STATE_TEXT: Record<LobbyPlayer['state'], [icon: string, text: string
   dead: ['✕', '경기 중 (탈락)'],
 };
 
+/** 버튼은 한 번만 만들고 내용만 갱신한다 (1초마다 다시 그리면 그 순간의 클릭이 사라진다) */
 function renderLobby(): void {
   if (screen !== 'lobby') return;
+  if (!document.getElementById('lobby-root')) {
+    overlay.innerHTML = `
+      <div class="panel lobby" id="lobby-root">
+        <h2>대기실</h2>
+        <div id="lobby-status"></div>
+        <ul class="lobby-list" id="lobby-list"></ul>
+        <p class="sub" id="lobby-next"></p>
+        <div class="row">
+          <button id="ready" class="primary">준비</button>
+          <button id="spectate" class="primary ghost" hidden>경기 관전</button>
+        </div>
+        <p class="sub small">같은 네트워크의 친구는 이 페이지 주소의 localhost 대신 이 PC 의 IP 로 접속하면 함께 할 수 있어요.</p>
+      </div>`;
+    $('ready').onclick = () => {
+      sound.play('click');
+      const me = lobby?.players.find((p) => p.id === myClientId);
+      net.send({ t: 'ready', ready: me?.state !== 'ready' });
+    };
+    $('spectate').onclick = () => {
+      sound.play('click');
+      net.send({ t: 'spectate' });
+    };
+  }
   const l = lobby;
   const players = l?.players ?? [];
   const max = l?.maxPlayers ?? DATA.match.maxPlayers;
@@ -176,32 +200,23 @@ function renderLobby(): void {
   } else if (l?.countdown != null) {
     status = `<div class="lobby-status"><b class="countdown">${l.countdown}초 뒤 시작</b><span>모두 준비하면 바로 시작합니다</span></div>`;
   }
-  overlay.innerHTML = `
-    <div class="panel lobby">
-      <h2>대기실</h2>
-      ${status}
-      <ul class="lobby-list">${players
-        .map((p) => {
-          const [icon, text] = LOBBY_STATE_TEXT[p.state];
-          return `<li class="${p.state}${p.id === myClientId ? ' me' : ''}"><i>${icon}</i><b>${escapeHtml(p.name)}${p.id === myClientId ? ' (나)' : ''}</b><span>${text}</span></li>`;
-        })
-        .join('')}</ul>
-      <p class="sub">다음 판: 사람 ${humansNext} + 봇 ${Math.max(0, max - humansNext)} (최대 ${max}명)</p>
-      <div class="row">
-        <button id="ready" class="primary${iAmReady ? ' on' : ''}">${iAmReady ? '준비 취소' : '준비'}</button>
-        ${m && l?.matchRunning && !m.ended ? '<button id="spectate" class="primary ghost">경기 관전</button>' : ''}
-      </div>
-      <p class="sub small">같은 네트워크의 친구는 이 페이지 주소의 localhost 대신 이 PC 의 IP 로 접속하면 함께 할 수 있어요.</p>
-    </div>`;
-  $('ready').onclick = () => {
-    sound.play('click');
-    net.send({ t: 'ready', ready: !iAmReady });
+  const list = players
+    .map((p) => {
+      const [icon, text] = LOBBY_STATE_TEXT[p.state];
+      return `<li class="${p.state}${p.id === myClientId ? ' me' : ''}"><i>${icon}</i><b>${escapeHtml(p.name)}${p.id === myClientId ? ' (나)' : ''}</b><span>${text}</span></li>`;
+    })
+    .join('');
+  const setHtml = (id: string, html: string) => {
+    const el = $(id);
+    if (el.innerHTML !== html) el.innerHTML = html;
   };
-  const spec = document.getElementById('spectate');
-  if (spec) spec.onclick = () => {
-    sound.play('click');
-    net.send({ t: 'spectate' });
-  };
+  setHtml('lobby-status', status);
+  setHtml('lobby-list', list);
+  $('lobby-next').textContent = `다음 판: 사람 ${humansNext} + 봇 ${Math.max(0, max - humansNext)} (최대 ${max}명)`;
+  const ready = $('ready');
+  ready.textContent = iAmReady ? '준비 취소' : '준비';
+  ready.classList.toggle('on', iAmReady);
+  $('spectate').hidden = !(m && l?.matchRunning && !m.ended);
 }
 
 function showDeath(): void {

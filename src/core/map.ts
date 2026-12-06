@@ -12,19 +12,41 @@ export type Obstacle =
   | { shape: 'box'; type: ObstacleType; x: number; z: number; hw: number; hd: number; h: number; style: number }
   | { shape: 'circle'; type: ObstacleType; x: number; z: number; r: number; h: number; style: number };
 
+export type BuildingKind = 'house' | 'shop' | 'warehouse' | 'office' | 'apartment';
+export type TownKind = 'village' | 'city' | 'industrial';
+
+/** 건물 정보(모양·층수). 충돌은 obstacles 의 상자가 맡는다 */
+export interface Building {
+  kind: BuildingKind;
+  x: number;
+  z: number;
+  hw: number;
+  hd: number;
+  floors: number;
+  floorH: number;
+  /** 벽 높이(지붕 장식 제외) */
+  h: number;
+  style: number;
+}
+
 export interface MapData {
   seed: number;
   size: number;
   half: number;
   obstacles: Obstacle[];
-  towns: { x: number; z: number; name: string }[];
+  buildings: Building[];
+  towns: { x: number; z: number; name: string; kind: TownKind; r: number }[];
   lootPoints: { x: number; z: number }[];
   cellSize: number;
   cols: number;
   cells: number[][];
 }
 
-const TOWN_NAMES = ['소금항', '풍차언덕', '붉은마을', '갈대습지', '폐광촌', '등대곶', '솔숲마을', '돌다리', '옛역전', '바람고개', '물레방아', '양떼목장', '은빛포구', '기와골', '느티나무골'];
+const TOWN_NAMES = [
+  '소금항', '풍차언덕', '붉은마을', '갈대습지', '폐광촌', '등대곶', '솔숲마을', '돌다리', '옛역전', '바람고개', '물레방아', '양떼목장', '은빛포구', '기와골', '느티나무골',
+  '새벽시', '유리마루', '철길공단', '구름동', '달빛항', '벽돌골', '삼거리', '항구도시', '높은터', '모래언덕', '정유단지', '버들마을', '해오름시', '돌담골', '종탑거리',
+];
+const CITY_NAMES = new Set(['새벽시', '유리마루', '구름동', '해오름시', '항구도시', '높은터']);
 
 function cellRange(map: MapData, minX: number, minZ: number, maxX: number, maxZ: number): [number, number, number, number] {
   const c = (v: number) => Math.min(map.cols - 1, Math.max(0, Math.floor((v + map.half) / map.cellSize)));
@@ -213,6 +235,7 @@ export function generateMap(seed: number, cfg: MatchConfig['map']): MapData {
     size: cfg.size,
     half,
     obstacles: [],
+    buildings: [],
     towns: [],
     lootPoints: [],
     cellSize: cfg.cellSize,
@@ -220,35 +243,64 @@ export function generateMap(seed: number, cfg: MatchConfig['map']): MapData {
     cells: Array.from({ length: cols * cols }, () => []),
   };
 
-  // 마을 위치: 서로 떨어지게
+  // 마을 위치: 서로 떨어지게. 종류(도시·마을·공단)에 따라 크기와 건물 구성이 다르다
   const names = [...TOWN_NAMES];
+  const kinds = cfg.townKinds;
+  const kindTotal = Object.values(kinds).reduce((a, k) => a + k.weight, 0);
+  const pickKind = (): TownKind => {
+    let r = rng.next() * kindTotal;
+    for (const [k, v] of Object.entries(kinds) as [TownKind, (typeof kinds)[TownKind]][]) if ((r -= v.weight) < 0) return k;
+    return 'village';
+  };
   for (let t = 0; t < cfg.towns; t++) {
-    for (let attempt = 0; attempt < 40; attempt++) {
-      const x = rng.range(-half * 0.78, half * 0.78);
-      const z = rng.range(-half * 0.78, half * 0.78);
-      if (map.towns.every((o) => Math.hypot(o.x - x, o.z - z) > cfg.townRadius * 2.6)) {
-        const name = names.splice(rng.int(0, names.length), 1)[0] ?? `마을${t + 1}`;
-        map.towns.push({ x, z, name });
+    const kind = pickKind();
+    const r = cfg.townRadius * kinds[kind].radiusScale;
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const x = rng.range(-half * 0.8, half * 0.8);
+      const z = rng.range(-half * 0.8, half * 0.8);
+      if (map.towns.every((o) => Math.hypot(o.x - x, o.z - z) > (o.r + r) * 1.4)) {
+        const pool = names.filter((n) => CITY_NAMES.has(n) === (kind === 'city'));
+        const name = pool.length > 0 ? pool[rng.int(0, pool.length)]! : `마을${t + 1}`;
+        names.splice(names.indexOf(name), 1);
+        map.towns.push({ x, z, name, kind, r });
         break;
       }
     }
   }
 
   const buildings: Obstacle[] = [];
-  const placeBuilding = (cx: number, cz: number, spread: number) => {
-    const b = tryPlaceBox(map, rng, 'building', cx, cz, spread, rng.range(3.5, 7.5), rng.range(3.5, 7.5), rng.range(4, 10), 3);
-    if (b) buildings.push(b);
+  const placeBuilding = (cx: number, cz: number, spread: number, kind: BuildingKind) => {
+    const k = cfg.buildingKinds[kind];
+    let hw = rng.range(k.width[0], k.width[1]);
+    let hd = rng.range(k.depth[0], k.depth[1]);
+    if (rng.next() < 0.5) [hw, hd] = [hd, hw];
+    const floors = rng.int(k.floors[0], k.floors[1] + 1);
+    const h = floors * k.floorH;
+    const o = tryPlaceBox(map, rng, 'building', cx, cz, spread, hw, hd, h, k.margin);
+    if (!o) return;
+    buildings.push(o);
+    map.buildings.push({ kind, x: o.x, z: o.z, hw, hd, floors, floorH: k.floorH, h, style: o.style });
+  };
+  const pickBuilding = (mix: Partial<Record<BuildingKind, number>>): BuildingKind => {
+    const entries = Object.entries(mix) as [BuildingKind, number][];
+    let r = rng.next() * entries.reduce((a, [, w]) => a + w, 0);
+    for (const [k, w] of entries) if ((r -= w) < 0) return k;
+    return entries[0]![0];
   };
   for (const town of map.towns) {
-    const n = rng.int(cfg.buildingsPerTown[0], cfg.buildingsPerTown[1] + 1);
-    for (let i = 0; i < n; i++) placeBuilding(town.x, town.z, cfg.townRadius);
+    const tk = kinds[town.kind];
+    const n = rng.int(tk.buildings[0], tk.buildings[1] + 1);
+    // 큰 건물부터 놓아야 자리를 잡는다
+    const list = Array.from({ length: n }, () => pickBuilding(tk.mix)).sort((a, b) => cfg.buildingKinds[b].width[1] - cfg.buildingKinds[a].width[1]);
+    for (const kind of list) placeBuilding(town.x, town.z, town.r, kind);
   }
-  for (let i = 0; i < cfg.scatterBuildings; i++) placeBuilding(0, 0, half * 0.9);
+  for (let i = 0; i < cfg.scatterBuildings; i++) placeBuilding(0, 0, half * 0.9, pickBuilding(cfg.scatterMix));
 
-  // 건물 주변 루팅 지점 (건물 벽 바로 바깥)
+  // 건물 주변 루팅 지점 (건물 벽 바로 바깥). 큰 건물일수록 많다
   for (const b of buildings) {
     if (b.shape !== 'box') continue;
-    const n = rng.int(cfg.lootPerBuilding[0], cfg.lootPerBuilding[1] + 1);
+    const extra = Math.floor((b.hw * b.hd) / 60);
+    const n = rng.int(cfg.lootPerBuilding[0], cfg.lootPerBuilding[1] + 1) + extra;
     for (let i = 0; i < n; i++) {
       const side = rng.int(0, 4);
       const along = rng.range(-0.8, 0.8);
@@ -262,7 +314,7 @@ export function generateMap(seed: number, cfg: MatchConfig['map']): MapData {
   // 나무 상자: 마을 근처 엄폐물
   for (let i = 0; i < cfg.crates; i++) {
     const town = map.towns.length > 0 && rng.next() < 0.7 ? rng.pick(map.towns) : { x: 0, z: 0 };
-    const spread = town.x === 0 && town.z === 0 ? half * 0.9 : cfg.townRadius * 1.4;
+    const spread = town.x === 0 && town.z === 0 ? half * 0.9 : (town as { r?: number }).r ?? cfg.townRadius;
     const s = rng.range(0.7, 1.1);
     tryPlaceBox(map, rng, 'crate', town.x, town.z, spread, s, s, s * 1.8, 1.5);
   }
@@ -271,7 +323,7 @@ export function generateMap(seed: number, cfg: MatchConfig['map']): MapData {
     for (let attempt = 0; attempt < 10; attempt++) {
       const x = rng.range(-half + 3, half - 3);
       const z = rng.range(-half + 3, half - 3);
-      if (map.towns.some((t) => Math.hypot(t.x - x, t.z - z) < cfg.townRadius * 0.8)) continue;
+      if (map.towns.some((t) => Math.hypot(t.x - x, t.z - z) < t.r * 0.8)) continue;
       if (isBlocked(map, x, z, r + 1.5)) continue;
       insert(map, { shape: 'circle', type, x, z, r, h, style: rng.int(0, 4) });
       return;

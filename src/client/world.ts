@@ -4,7 +4,8 @@
  */
 import * as THREE from 'three';
 import type { Item } from '../core/match.ts';
-import type { MapData, Obstacle } from '../core/map.ts';
+import type { Building, MapData, Obstacle } from '../core/map.ts';
+import { buildBuildingMeshes } from './buildings.ts';
 import { createRng } from '../core/rng.ts';
 import type { GameData } from '../core/data.ts';
 import { Humanoid, makeGun, makeMeleeModels, type HeldKind, type Pose } from './humanoid.ts';
@@ -21,9 +22,8 @@ export interface RenderPlayer {
   color: number;
 }
 
-const BUILDING_COLORS = [0xd9c7a7, 0xc98f6b, 0xa9b8c2, 0xe0d4b8, 0x9fae8a, 0xc4a484];
-const ROOF_COLORS = [0x8c3b2e, 0x4a5a6a, 0x6b4c3a, 0x3f5e4a, 0x7a6a55, 0x5a4a6a];
 const ITEM_HEIGHT = 0.35;
+const ITEM_DRAW_DIST2 = 120 * 120;
 
 interface PlayerMesh {
   group: THREE.Group;
@@ -156,7 +156,7 @@ export class World {
     this.items.clear();
     this.tracers.length = 0;
     this.buildTerrain(map);
-    this.buildObstacles(map.obstacles);
+    this.buildObstacles(map.obstacles, map.buildings);
     for (const r of roster) this.addPlayer(r.id, r.name, r.color, r.bot);
     for (const it of items) this.addItem(it);
     this.plane = this.makePlane();
@@ -210,9 +210,10 @@ export class World {
       g.stroke();
     }
     for (const t of towns) {
-      g.fillStyle = '#a99268';
+      // 도시·공단은 아스팔트, 마을은 흙바닥
+      g.fillStyle = t.kind === 'village' ? '#a99268' : t.kind === 'city' ? '#7d8084' : '#8c8a80';
       g.beginPath();
-      g.arc(toPx(t.x), toPx(t.z), (32 / map.size) * res, 0, Math.PI * 2);
+      g.arc(toPx(t.x), toPx(t.z), (t.r / map.size) * res, 0, Math.PI * 2);
       g.fill();
     }
     const tex = new THREE.CanvasTexture(cv);
@@ -225,7 +226,7 @@ export class World {
     this.root.add(ground);
   }
 
-  private buildObstacles(obstacles: Obstacle[]): void {
+  private buildObstacles(obstacles: Obstacle[], buildings: Building[]): void {
     const trees = obstacles.filter((o) => o.type === 'tree');
     const rocks = obstacles.filter((o) => o.type === 'rock');
     const crates = obstacles.filter((o) => o.type === 'crate');
@@ -265,35 +266,7 @@ export class World {
     crate.castShadow = crate.receiveShadow = true;
     this.root.add(trunk, leaves, rock, crate);
 
-    const box = new THREE.BoxGeometry(1, 1, 1);
-    const roof = new THREE.ConeGeometry(0.75, 1, 4);
-    roof.rotateY(Math.PI / 4);
-    const winMat = new THREE.MeshLambertMaterial({ color: 0x3b4d5c });
-    for (const b of obstacles) {
-      if (b.type !== 'building' || b.shape !== 'box') continue;
-      const walls = new THREE.Mesh(box, new THREE.MeshLambertMaterial({ color: BUILDING_COLORS[b.style % BUILDING_COLORS.length] }));
-      walls.position.set(b.x, b.h / 2, b.z);
-      walls.scale.set(b.hw * 2, b.h, b.hd * 2);
-      walls.castShadow = walls.receiveShadow = true;
-      const top = new THREE.Mesh(roof, new THREE.MeshLambertMaterial({ color: ROOF_COLORS[b.style % ROOF_COLORS.length] }));
-      top.position.set(b.x, b.h + 1.2, b.z);
-      top.scale.set(b.hw * 2.1, 2.4, b.hd * 2.1);
-      top.castShadow = true;
-      this.root.add(walls, top);
-      // 창문: 긴 면에 몇 개
-      const floors = Math.max(1, Math.floor(b.h / 3.2));
-      for (let f = 0; f < floors; f++) {
-        for (const side of [-1, 1]) {
-          const n = Math.max(1, Math.floor(b.hw / 1.8));
-          for (let k = 0; k < n; k++) {
-            const w = new THREE.Mesh(box, winMat);
-            w.scale.set(0.9, 1, 0.05);
-            w.position.set(b.x - b.hw + ((k + 0.5) * b.hw * 2) / n, 1.8 + f * 3.2, b.z + side * (b.hd + 0.01));
-            this.root.add(w);
-          }
-        }
-      }
-    }
+    this.root.add(...buildBuildingMeshes(buildings));
   }
 
   private makePlane(): THREE.Group {
@@ -372,7 +345,6 @@ export class World {
     const g = new THREE.Group();
     const mesh = new THREE.Mesh(this.itemGeo[it.kind], new THREE.MeshLambertMaterial({ color: color ?? '#ffffff', emissive: color ?? '#ffffff', emissiveIntensity: 0.25 }));
     mesh.position.y = ITEM_HEIGHT;
-    mesh.castShadow = true;
     const ring = new THREE.Mesh(this.ringGeo, this.ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.05;
@@ -406,7 +378,10 @@ export class World {
       const g = pm.group;
       const life = rp.life;
       const hideSelf = firstPerson && rp.id === localId && life === 2;
-      g.visible = life !== 0 && !hideSelf; // 수송기 안에서는 숨김
+      // 수송기 안에서는 숨김. 땅 위 사람은 멀면(안개 너머) 그리지 않는다, 쓰러진 몸은 더 가까이서만
+      const d2 = (rp.x - this.camera.position.x) ** 2 + (rp.z - this.camera.position.z) ** 2;
+      const far = life === 3 ? d2 > 150 * 150 : life === 2 && d2 > 400 * 400;
+      g.visible = life !== 0 && !hideSelf && !far;
       const moved = pm.seen ? Math.hypot(rp.x - pm.lastX, rp.z - pm.lastZ) : 0;
       pm.lastX = rp.x;
       pm.lastZ = rp.z;
@@ -471,7 +446,12 @@ export class World {
       this.nextRing.position.z = zone.toZ;
       this.nextRing.scale.set(Math.max(zone.toR, 0.01), Math.max(zone.toR, 0.01), 1);
     }
+    // 아이템은 수가 많아 가까운 것만 그린다 (멀리 있는 건 어차피 안 보임)
+    const cx = this.camera.position.x;
+    const cz = this.camera.position.z;
     for (const g of this.items.values()) {
+      g.visible = (g.position.x - cx) ** 2 + (g.position.z - cz) ** 2 < ITEM_DRAW_DIST2;
+      if (!g.visible) continue;
       const mesh = g.children[0]!;
       mesh.rotation.y = this.time * 1.5 + (g.userData.phase as number);
       mesh.position.y = ITEM_HEIGHT + Math.sin(this.time * 2 + (g.userData.phase as number)) * 0.08;

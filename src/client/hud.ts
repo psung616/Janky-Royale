@@ -101,7 +101,7 @@ export class Hud {
     for (const t of map.towns) {
       g.fillStyle = '#a99268';
       g.beginPath();
-      g.arc(P(t.x), P(t.z), 32 * s, 0, Math.PI * 2);
+      g.arc(P(t.x), P(t.z), t.r * s, 0, Math.PI * 2);
       g.fill();
     }
     for (const o of map.obstacles) {

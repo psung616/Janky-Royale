@@ -8,27 +8,152 @@
   "readyCountdownSec": 3,
   "postMatchSec": 12,
   "map": {
-    "size": 800,
-    "towns": 10,
-    "buildingsPerTown": [
-      5,
-      9
-    ],
-    "townRadius": 32,
-    "scatterBuildings": 36,
-    "trees": 800,
-    "rocks": 260,
-    "crates": 140,
+    "size": 1600,
+    "towns": 24,
+    "townRadius": 36,
+    "townKinds": {
+      "village": {
+        "weight": 5,
+        "radiusScale": 1.0,
+        "buildings": [
+          7,
+          12
+        ],
+        "mix": {
+          "house": 6,
+          "shop": 2,
+          "warehouse": 1
+        }
+      },
+      "city": {
+        "weight": 3,
+        "radiusScale": 1.7,
+        "buildings": [
+          12,
+          18
+        ],
+        "mix": {
+          "apartment": 4,
+          "office": 3,
+          "shop": 3,
+          "house": 1
+        }
+      },
+      "industrial": {
+        "weight": 2,
+        "radiusScale": 1.4,
+        "buildings": [
+          6,
+          10
+        ],
+        "mix": {
+          "warehouse": 5,
+          "office": 1,
+          "shop": 1
+        }
+      }
+    },
+    "buildingKinds": {
+      "house": {
+        "width": [
+          3.5,
+          5.5
+        ],
+        "depth": [
+          3.5,
+          5
+        ],
+        "floors": [
+          1,
+          2
+        ],
+        "floorH": 3.2,
+        "margin": 3
+      },
+      "shop": {
+        "width": [
+          4.5,
+          7.5
+        ],
+        "depth": [
+          4,
+          6
+        ],
+        "floors": [
+          1,
+          2
+        ],
+        "floorH": 3.6,
+        "margin": 3
+      },
+      "warehouse": {
+        "width": [
+          9,
+          15
+        ],
+        "depth": [
+          7,
+          11
+        ],
+        "floors": [
+          1,
+          1
+        ],
+        "floorH": 7.5,
+        "margin": 5
+      },
+      "office": {
+        "width": [
+          6,
+          9
+        ],
+        "depth": [
+          6,
+          9
+        ],
+        "floors": [
+          5,
+          10
+        ],
+        "floorH": 3.6,
+        "margin": 6
+      },
+      "apartment": {
+        "width": [
+          12,
+          17
+        ],
+        "depth": [
+          5,
+          6.5
+        ],
+        "floors": [
+          12,
+          22
+        ],
+        "floorH": 3,
+        "margin": 8
+      }
+    },
+    "scatterBuildings": 90,
+    "scatterMix": {
+      "house": 6,
+      "shop": 1,
+      "warehouse": 2
+    },
+    "trees": 3200,
+    "rocks": 1000,
+    "crates": 520,
     "lootPerBuilding": [
       1,
       3
     ],
-    "lootScatter": 160,
+    "lootScatter": 640,
     "cellSize": 16
   },
   "plane": {
     "altitude": 140,
-    "speed": 30,
+    "speed": 45,
     "edgeMargin": 20
   },
   "player": {
@@ -46,36 +171,36 @@
     "muzzleOffset": 0.7
   },
   "zone": {
-    "startRadius": 570,
+    "startRadius": 1140,
     "phases": [
       {
-        "waitSec": 120,
-        "shrinkSec": 60,
-        "radius": 300,
+        "waitSec": 150,
+        "shrinkSec": 90,
+        "radius": 600,
         "dps": 1
       },
       {
-        "waitSec": 70,
-        "shrinkSec": 45,
-        "radius": 180,
+        "waitSec": 90,
+        "shrinkSec": 60,
+        "radius": 360,
         "dps": 2
       },
       {
         "waitSec": 50,
         "shrinkSec": 35,
-        "radius": 100,
+        "radius": 200,
         "dps": 4
       },
       {
         "waitSec": 40,
         "shrinkSec": 30,
-        "radius": 55,
+        "radius": 110,
         "dps": 6
       },
       {
         "waitSec": 30,
         "shrinkSec": 25,
-        "radius": 25,
+        "radius": 50,
         "dps": 10
       },
       {
