@@ -85,7 +85,10 @@ export type GameEvent =
   | { e: 'reload'; id: number }
   | { e: 'heal'; id: number; ref: string }
   | { e: 'zone'; phase: number; stage: ZoneState['stage'] }
-  | { e: 'end'; winner: number | null };
+  | { e: 'end'; winner: number | null; reason: EndReason };
+
+/** last = 최후의 1인, humansOut = 사람이 모두 탈락 */
+export type EndReason = 'last' | 'humansOut';
 
 export interface PlaneState {
   x0: number;
@@ -112,6 +115,9 @@ export interface Match {
   nextItemId: number;
   events: GameEvent[];
   winner: number | null;
+  endReason: EndReason | null;
+  /** 시작할 때 사람이 있었는가 (봇만의 시뮬레이션에서는 사람 탈락 종료를 쓰지 않는다) */
+  hadHumans: boolean;
 }
 
 export interface RosterEntry {
@@ -208,6 +214,8 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
     nextItemId: 1,
     events: [],
     winner: null,
+    endReason: null,
+    hadHumans: roster.some((r) => !r.bot),
   };
   spawnLoot(m);
   roster.forEach((r, i) => {
@@ -358,6 +366,15 @@ function startHeal(m: Match, p: Player): void {
   p.reloadLeft = 0;
   m.events.push({ e: 'heal', id: p.id, ref });
 }
+
+/** 사람이 경기 도중 나감: 그 자리에서 탈락 처리(소지품은 떨어뜨림). 이미 탈락했으면 아무것도 안 한다 */
+export function forfeitPlayer(m: Match, p: Player): void {
+  if (m.phase === 'ended' || p.life === 'dead') return;
+  killPlayer(m, p, null, LEAVE_WEAPON);
+}
+
+/** kill 이벤트의 weapon 값: 나가기로 인한 탈락 */
+export const LEAVE_WEAPON = 'leave';
 
 function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: string | null): void {
   victim.life = 'dead';
@@ -541,12 +558,15 @@ export function stepMatch(m: Match, dt: number): void {
     if ((p.life === 'ground' || p.life === 'air') && isOutsideZone(z, p.x, p.z)) applyDamage(m, p, z.dps * dt, null, null, false);
   }
 
-  if (aliveCount(m) <= 1) {
-    const winner = m.players.find((p) => p.life !== 'dead') ?? null;
-    if (winner) winner.placement = 1;
-    m.winner = winner?.id ?? null;
+  const humansOut = m.data.match.endWhenHumansOut && m.hadHumans && !m.players.some((p) => !p.bot && p.life !== 'dead');
+  if (aliveCount(m) <= 1 || humansOut) {
+    const alive = m.players.filter((p) => p.life !== 'dead');
+    // 사람이 모두 탈락해 끝나면 남은 봇은 공동 1위(생존)로 둔다
+    for (const p of alive) p.placement = 1;
+    m.winner = alive.length === 1 ? alive[0]!.id : null;
+    m.endReason = alive.length <= 1 ? 'last' : 'humansOut';
     m.phase = 'ended';
-    m.events.push({ e: 'end', winner: m.winner });
+    m.events.push({ e: 'end', winner: m.winner, reason: m.endReason });
   }
 }
 

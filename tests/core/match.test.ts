@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DATA } from '../../src/core/data.ts';
-import { createMatch, drainEvents, stepMatch, type Match } from '../../src/core/match.ts';
+import { createMatch, drainEvents, forfeitPlayer, LEAVE_WEAPON, stepMatch, type Match } from '../../src/core/match.ts';
 import { createZone, isOutsideZone, stepZone } from '../../src/core/zone.ts';
 import { createRng } from '../../src/core/rng.ts';
 import { stepBody } from '../../src/core/movement.ts';
@@ -226,5 +226,60 @@ describe('프로토콜', () => {
     const m = createMatch(4, bots(5), DATA);
     const s = buildSnapshot(m, []);
     expect(s.p.length).toBe(5 * PLAYER_FIELDS);
+  });
+});
+
+describe('플레이어 탈락·나가기로 경기 종료', () => {
+  function landed(roster: { name: string; bot: boolean }[]): Match {
+    const m = createMatch(21, roster, DATA);
+    m.players.forEach((p, i) => {
+      p.life = 'ground';
+      p.alt = 0;
+      p.x = i * 30;
+      p.z = 0;
+    });
+    m.phase = 'playing';
+    return m;
+  }
+
+  it('플레이어가 모두 탈락하면 봇이 남아 있어도 바로 끝난다', () => {
+    const m = landed([{ name: '나', bot: false }, ...bots(4)]);
+    m.players[0]!.hp = 1;
+    m.players[0]!.life = 'ground';
+    forfeitPlayer(m, m.players[0]!);
+    stepMatch(m, dt);
+    expect(m.phase).toBe('ended');
+    expect(m.endReason).toBe('humansOut');
+    expect(m.winner).toBeNull();
+    const survivors = m.players.filter((p) => p.life !== 'dead');
+    expect(survivors).toHaveLength(4);
+    expect(survivors.every((p) => p.bot && p.placement === 1)).toBe(true);
+    expect(m.players[0]!.placement).toBe(5);
+  });
+
+  it('플레이어가 한 명이라도 살아 있으면 계속한다', () => {
+    const m = landed([{ name: '나', bot: false }, { name: '친구', bot: false }, ...bots(3)]);
+    forfeitPlayer(m, m.players[0]!);
+    stepMatch(m, dt);
+    expect(m.phase).toBe('playing');
+  });
+
+  it('나가기는 소지품을 떨어뜨리고 나감(leave)으로 기록된다', () => {
+    const m = landed([{ name: '나', bot: false }, { name: '친구', bot: false }, ...bots(2)]);
+    m.items = [];
+    m.players[0]!.weapons[0] = { id: 'smg', mag: 10 };
+    forfeitPlayer(m, m.players[0]!);
+    const kill = drainEvents(m).find((e) => e.e === 'kill');
+    expect(kill).toMatchObject({ victim: 1, killer: null, weapon: LEAVE_WEAPON });
+    expect(m.items.some((it) => it.ref === 'smg')).toBe(true);
+    forfeitPlayer(m, m.players[0]!); // 두 번 나가도 아무 일 없음
+    expect(drainEvents(m)).toHaveLength(0);
+  });
+
+  it('봇만의 경기는 사람 탈락 규칙과 상관없이 최후의 1인까지 간다', () => {
+    const m = createMatch(3, bots(12), DATA);
+    runToEnd(m);
+    expect(m.endReason).toBe('last');
+    expect(m.players.filter((p) => p.life !== 'dead')).toHaveLength(1);
   });
 });

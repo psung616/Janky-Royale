@@ -48,6 +48,8 @@ export interface MatchConfig {
   snapshotRate: number;
   maxPlayers: number;
   fillWithBots: boolean;
+  /** 사람이 한 명이라도 있던 판에서 사람이 모두 탈락하면 즉시 끝낸다 */
+  endWhenHumansOut: boolean;
   lobbyCountdownSec: number;
   postMatchSec: number;
   map: {

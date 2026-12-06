@@ -65,3 +65,13 @@
 - 내용: 가제 "라스트 드롭" → **Janky Royale**. 폴더 `claude_game` → `janky_royale`, 저장소 https://github.com/psung616/Janky-Royale.
   브라우저 저장 키 `last_drop.*` → `janky_royale.*`(저장된 닉네임은 한 번 초기화됨), npm 패키지·Render 서비스 이름 `janky-royale`. 상표 검색은 남음(P6-10)
 - 영향 문서: CLAUDE.md, GDD, DECISIONS, TASKS, HANDOFF, DEPLOY, index.html, src/branding.ts, render.yaml, package.json
+
+## RC-008 플레이어·봇 구분, 플레이어 전원 탈락 시 종료, 경기 중 나가기
+- 날짜: 2026-12-06
+- 상태: 반영 (사용자 지시: "플레이어랑 봇이랑 나눠줘야 한다. 플레이어가 다 죽으면 게임을 끝내줘", "게임 중간에 끝내고 싶으면 끝낼 수 있게 해줘")
+- 내용:
+  - 구분: 머리 위 이름표(사람 `▲ 이름` 자기 색 / 봇 `[봇] 이름` 회색), 처치 기록의 봇 표시, HUD `생존 N (사람 a · 봇 b)`, 결과표 `플레이어`/`봇`
+  - 종료: 사람이 있던 판에서 살아 있는 사람이 0명이 되면 즉시 종료(`data/match.json` `endWhenHumansOut`). 남은 봇은 결과표에 `생존`(공동 1위), 우승자 없음. 봇만의 시뮬레이션은 기존대로 최후의 1인
+  - 나가기: 마우스 잠금이 풀리면(Esc) 왼쪽 위 `게임 나가기` 버튼 → 확인 창 → 탈락 처리(소지품 떨굼, 처치 기록 "나감") 후 대기실. 탈락 화면에는 `대기실로 나가기`. 프로토콜 `{t:'leave'}`, end 메시지에 `reason`
+  - 테스트용: 주소에 `?mute` 를 붙이면 소리 없음
+- 영향 문서: GDD, TASKS, HANDOFF, data/match.json

@@ -90,3 +90,11 @@ button.primary:disabled { opacity: .5; cursor: default; }
 #bigmap { position: fixed; inset: 0; display: grid; place-items: center; align-content: center; background: rgba(0,0,0,.55); z-index: 8; pointer-events: none; }
 #bigmap canvas { width: min(80vh, 90vw); height: min(80vh, 90vw); border-radius: 12px; border: 2px solid rgba(255,255,255,.4); }
 #bigmap p { margin: 8px; }
+#leave-btn { position: absolute; top: 14px; left: 16px; pointer-events: auto; cursor: pointer;
+  font: inherit; font-weight: 700; color: #fff; background: rgba(150,30,30,.85); border: 1px solid rgba(255,255,255,.4); border-radius: 8px; padding: 6px 16px; }
+#leave-btn:hover { background: rgba(190,40,40,.95); }
+#feed b.bot { color: #a9b4bf; font-weight: 600; }
+#feed b small, .results small { color: #8a96a2; font-size: 11px; margin-left: 2px; }
+.results td.survived { color: #7cc0ff; }
+.panel .row { display: flex; gap: 10px; justify-content: center; }
+.panel button.danger { background: #b33; color: #fff; }

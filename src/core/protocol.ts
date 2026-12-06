@@ -2,7 +2,7 @@
  * 서버 ↔ 클라이언트 메시지 (JSON over WebSocket).
  * 서버 권위: 클라이언트는 입력만 보내고, 서버가 상태 스냅숏과 이벤트를 보낸다.
  */
-import type { Action, GameEvent, Item, Match, Player } from './match.ts';
+import type { Action, EndReason, GameEvent, Item, Match, Player } from './match.ts';
 import { ACTIONS, aliveCount, heldId } from './match.ts';
 import type { LifeState } from './movement.ts';
 import type { AmmoType } from './data.ts';
@@ -13,6 +13,8 @@ export const PROTOCOL_VERSION = 1;
 export type ClientMsg =
   | { t: 'hello'; v: number; name: string }
   | { t: 'start' }
+  /** 경기 도중 나가기 (탈락 처리 후 대기실로) */
+  | { t: 'leave' }
   | { t: 'input'; seq: number; mx: number; mz: number; yaw: number; fire: boolean; sprint: boolean; act?: Action[] };
 
 // ---- 서버 → 클라이언트 ----
@@ -72,7 +74,7 @@ export type ServerMsg =
   | ({ t: 'lobby' } & LobbyInfo)
   | { t: 'start'; seed: number; roster: RosterInfo[]; items: Item[]; you: number | null; plane: [number, number, number, number] }
   | Snapshot
-  | { t: 'end'; winner: number | null; results: ResultRow[] };
+  | { t: 'end'; winner: number | null; reason: EndReason; results: ResultRow[] };
 
 export const PLAYER_FIELDS = 9;
 export const LIFE_CODES: readonly LifeState[] = ['plane', 'air', 'ground', 'dead'];
@@ -152,6 +154,7 @@ export function parseClientMsg(raw: string): ClientMsg | null {
     return { t: 'hello', v: typeof m.v === 'number' ? m.v : 0, name: name || '이름없음' };
   }
   if (m.t === 'start') return { t: 'start' };
+  if (m.t === 'leave') return { t: 'leave' };
   if (m.t === 'input') {
     const seq = num(m.seq, 0, Number.MAX_SAFE_INTEGER);
     const mx = num(m.mx, -1, 1);

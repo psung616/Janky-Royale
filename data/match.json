@@ -3,6 +3,7 @@
   "snapshotRate": 15,
   "maxPlayers": 32,
   "fillWithBots": true,
+  "endWhenHumansOut": true,
   "lobbyCountdownSec": 20,
   "postMatchSec": 12,
   "map": {

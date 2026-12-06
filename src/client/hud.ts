@@ -19,6 +19,8 @@ export interface HudView {
   hp: number;
   me: SelfState | null;
   alive: number;
+  /** 살아 있는 사람 수 (나머지는 봇) */
+  aliveHumans: number;
   zoneStage: number;
   zoneTimer: number;
   outside: boolean;
@@ -77,6 +79,11 @@ export class Hud {
     $('lock-hint').hidden = !visible;
   }
 
+  /** 경기 중 '나가기' 버튼 (마우스 잠금이 풀렸을 때만 보임) */
+  setLeaveButton(visible: boolean): void {
+    $('leave-btn').hidden = !visible;
+  }
+
   setMap(map: MapData): void {
     this.map = map;
     for (const el of this.feedItems) el.el.remove();
@@ -122,7 +129,7 @@ export class Hud {
 
   update(v: HudView, dt: number): void {
     const items = this.data.items;
-    $('alive').textContent = `생존 ${v.alive}${v.me ? ` · 처치 ${v.me.kills}` : ''}`;
+    $('alive').textContent = `생존 ${v.alive} (사람 ${v.aliveHumans} · 봇 ${v.alive - v.aliveHumans})${v.me ? ` · 처치 ${v.me.kills}` : ''}`;
     const zt = $('zone-info');
     zt.textContent = v.zoneStage === 0 ? `자기장 축소까지 ${fmtTime(v.zoneTimer)}` : v.zoneStage === 1 ? `자기장 축소 중 ${fmtTime(v.zoneTimer)}` : '';
     zt.classList.toggle('shrinking', v.zoneStage === 1);

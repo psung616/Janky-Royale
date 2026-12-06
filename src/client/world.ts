@@ -150,14 +150,14 @@ export class World {
   }
 
   /** 새 매치: 지도·플레이어·아이템을 다시 만든다 */
-  build(map: MapData, roster: { id: number; name: string; color: number }[], items: Item[]): void {
+  build(map: MapData, roster: { id: number; name: string; color: number; bot: boolean }[], items: Item[]): void {
     this.root.clear();
     this.players.clear();
     this.items.clear();
     this.tracers.length = 0;
     this.buildTerrain(map);
     this.buildObstacles(map.obstacles);
-    for (const r of roster) this.addPlayer(r.id, r.name, r.color);
+    for (const r of roster) this.addPlayer(r.id, r.name, r.color, r.bot);
     for (const it of items) this.addItem(it);
     this.plane = this.makePlane();
     this.root.add(this.plane);
@@ -318,28 +318,30 @@ export class World {
     return g;
   }
 
-  private makeLabel(name: string, color: number): THREE.Sprite {
+  /** 이름표: 사람은 ▲ + 자기 색, 봇은 [봇] + 회색 */
+  private makeLabel(name: string, color: number, bot: boolean): THREE.Sprite {
     const cv = document.createElement('canvas');
-    cv.width = 256;
+    cv.width = 320;
     cv.height = 64;
     const g = cv.getContext('2d')!;
-    g.font = 'bold 34px system-ui, sans-serif';
+    const text = bot ? `[봇] ${name}` : `▲ ${name}`;
+    g.font = `bold ${bot ? 28 : 34}px system-ui, sans-serif`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.lineWidth = 6;
     g.strokeStyle = 'rgba(0,0,0,0.65)';
-    g.strokeText(name, 128, 32);
-    g.fillStyle = `#${color.toString(16).padStart(6, '0')}`;
-    g.fillText(name, 128, 32);
+    g.strokeText(text, 160, 32);
+    g.fillStyle = bot ? '#a9b4bf' : `#${color.toString(16).padStart(6, '0')}`;
+    g.fillText(text, 160, 32);
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: true, transparent: true }));
-    sp.scale.set(2.4, 0.6, 1);
+    sp.scale.set(3, 0.6, 1);
     sp.position.y = 2.3;
     return sp;
   }
 
-  private addPlayer(id: number, name: string, color: number): void {
+  private addPlayer(id: number, name: string, color: number, bot: boolean): void {
     const group = new THREE.Group();
     const human = new Humanoid(id, color);
     const chute = new THREE.Mesh(
@@ -348,7 +350,7 @@ export class World {
     );
     chute.position.y = 4.6;
     chute.visible = false;
-    const label = this.makeLabel(name, color);
+    const label = this.makeLabel(name, color, bot);
     group.add(human.root, chute, label);
     group.visible = false;
     this.root.add(group);

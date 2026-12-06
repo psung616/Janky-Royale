@@ -6,7 +6,7 @@ import { randomInt } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { DATA } from '../src/core/data.ts';
 import { createBrain } from '../src/core/bots.ts';
-import { createMatch, drainEvents, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
+import { createMatch, drainEvents, forfeitPlayer, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
 import { buildSnapshot, parseClientMsg, PROTOCOL_VERSION, results, selfState, type ServerMsg } from '../src/core/protocol.ts';
 
 interface QueuedInput {
@@ -54,6 +54,11 @@ export class Room {
     if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify(msg));
   }
 
+  /** 이번 경기에 참가 중인(나가지 않은) 사람 */
+  private playing(): Client[] {
+    return [...this.clients].filter((c) => c.playerId !== null);
+  }
+
   private humans(): Client[] {
     return [...this.clients].filter((c) => c.name !== null);
   }
@@ -73,6 +78,16 @@ export class Room {
     } else if (msg.t === 'start') {
       if (this.state === 'lobby' && c.name !== null) this.countdown = Math.min(this.countdown ?? 3, 3);
       this.broadcastLobby();
+    } else if (msg.t === 'leave') {
+      if (this.match && c.playerId !== null) {
+        const p = this.match.players[c.playerId - 1];
+        if (p) forfeitPlayer(this.match, p);
+      }
+      c.playerId = null;
+      c.queue = [];
+      // 경기가 끝난 뒤 결과 화면에서 모두 나갔으면 기다리지 않고 대기실로
+      if (this.state === 'post' && this.playing().length === 0) this.toLobby();
+      else this.broadcastLobby();
     } else if (msg.t === 'input' && c.playerId !== null) {
       const { t: _t, act, ...input } = msg;
       if (input.seq <= c.ack) return;
@@ -211,11 +226,12 @@ export class Room {
       }
     }
     if (ended) {
-      const msg: ServerMsg = { t: 'end', winner: m.winner, results: results(m) };
+      const msg: ServerMsg = { t: 'end', winner: m.winner, reason: m.endReason ?? 'last', results: results(m) };
       for (const c of this.clients) this.send(c, msg);
       this.state = 'post';
       this.postTimer = DATA.match.postMatchSec;
-      console.log(`[room] 매치 종료: 우승 ${m.players[(m.winner ?? 0) - 1]?.name ?? '없음'}, ${m.time.toFixed(0)}초`);
+      if (this.playing().length === 0) this.toLobby();
+      console.log(`[room] 매치 종료(${m.endReason}): 우승 ${m.players[(m.winner ?? 0) - 1]?.name ?? '없음'}, ${m.time.toFixed(0)}초`);
     }
   }
 }

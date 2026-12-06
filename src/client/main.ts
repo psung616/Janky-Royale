@@ -10,7 +10,7 @@
 import '../style.css';
 import { DATA } from '../core/data.ts';
 import { generateMap, raycastObstacles, type MapData } from '../core/map.ts';
-import type { Item } from '../core/match.ts';
+import { LEAVE_WEAPON, type EndReason, type Item } from '../core/match.ts';
 import { stepBody, type Body } from '../core/movement.ts';
 import { LIFE_CODES, PLAYER_FIELDS, PROTOCOL_VERSION, type LobbyInfo, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
 import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
@@ -80,6 +80,8 @@ document.title = GAME_TITLE;
 const net = new Net();
 const input = new Input(canvas);
 const sound = new Sound();
+// 주소에 ?mute 를 붙이면 소리 없이 실행 (자동화 테스트용)
+if (new URLSearchParams(location.search).has('mute')) sound.volume = 0;
 const hud = new Hud(DATA);
 let world: World | null = null;
 let game: GameState | null = null;
@@ -177,12 +179,17 @@ function showDeath(): void {
       <h2>탈락 · #${placement}</h2>
       <p>처치 ${game.me?.kills ?? 0}</p>
       <p class="sub"><kbd>Space</kbd> 다른 생존자 관전</p>
+      <button id="death-leave" class="primary">대기실로 나가기</button>
     </div>`;
+  $('death-leave').onclick = () => leaveGame();
 }
 
-function showResults(winner: number | null, rows: ResultRow[]): void {
+function showResults(winner: number | null, rows: ResultRow[], reason: EndReason): void {
   if (!game) return;
   game.ended = true;
+  leaveConfirmOpen = false;
+  const humansOut = reason === 'humansOut';
+  const survivors = rows.filter((r) => r.placement === 1).length;
   const mine = rows.find((r) => r.id === game!.you);
   const won = mine && winner === mine.id;
   if (won) sound.play('win');
@@ -191,12 +198,12 @@ function showResults(winner: number | null, rows: ResultRow[]): void {
   overlay.innerHTML = `
     <div class="panel results">
       <h2 class="${won ? 'win' : ''}">${won ? '최후의 생존자!' : mine ? `#${mine.placement} / ${rows.length}` : '경기 종료'}</h2>
-      <p class="sub">우승: ${escapeHtml(winnerName)}${mine ? ` · 내 처치 ${mine.kills} · 피해량 ${mine.damage}` : ''}</p>
+      <p class="sub">${humansOut ? `플레이어가 모두 탈락해 경기를 끝냅니다 · 봇 ${survivors}명 생존` : `우승: ${escapeHtml(winnerName)}`}${mine ? ` · 내 처치 ${mine.kills} · 피해량 ${mine.damage}` : ''}</p>
       <table>
         <tr><th>순위</th><th>이름</th><th>처치</th><th>피해량</th></tr>
         ${rows
           .slice(0, 10)
-          .map((r) => `<tr class="${r.id === game!.you ? 'me' : ''}"><td>#${r.placement}</td><td>${escapeHtml(r.name)}${r.bot ? ' <small>봇</small>' : ''}</td><td>${r.kills}</td><td>${r.damage}</td></tr>`)
+          .map((r) => `<tr class="${r.id === game!.you ? 'me' : ''}">${humansOut && r.placement === 1 ? '<td class="survived">생존</td>' : `<td>#${r.placement}</td>`}<td>${escapeHtml(r.name)}${r.bot ? ' <small>봇</small>' : ' <small>플레이어</small>'}</td><td>${r.kills}</td><td>${r.damage}</td></tr>`)
           .join('')}
       </table>
       <p class="sub">${DATA.match.postMatchSec}초 뒤 대기실로 돌아갑니다</p>
@@ -263,7 +270,8 @@ function feedName(id: number | null): string {
   if (id === null || !game) return '';
   const r = game.roster.get(id);
   const me = id === game.you;
-  return `<b class="${me ? 'me' : ''}">${escapeHtml(r?.name ?? '?')}</b>`;
+  const bot = !!r?.bot;
+  return `<b class="${me ? 'me' : bot ? 'bot' : ''}">${escapeHtml(r?.name ?? '?')}${bot ? '<small>봇</small>' : ''}</b>`;
 }
 
 function distToMe(x: number, z: number): number {
@@ -319,7 +327,13 @@ function handleSnap(s: Snapshot): void {
         break;
       case 'kill': {
         const weapon = weaponName(e.weapon);
-        hud.addFeed(e.killer ? `${feedName(e.killer)} <span class="w">${weapon ?? ''}</span> ${feedName(e.victim)}` : `${feedName(e.victim)} <span class="w">자기장</span>`);
+        hud.addFeed(
+          e.weapon === LEAVE_WEAPON
+            ? `${feedName(e.victim)} <span class="w">나감</span>`
+            : e.killer
+              ? `${feedName(e.killer)} <span class="w">${weapon ?? ''}</span> ${feedName(e.victim)}`
+              : `${feedName(e.victim)} <span class="w">자기장</span>`,
+        );
         if (e.killer === g.you && e.victim !== g.you) {
           hud.hitMarker(true);
           sound.play('kill');
@@ -404,7 +418,7 @@ net.onMessage = (msg) => {
       handleSnap(msg);
       break;
     case 'end':
-      showResults(msg.winner, msg.results);
+      showResults(msg.winner, msg.results, msg.reason);
       break;
   }
 };
@@ -415,6 +429,7 @@ net.onClose = () => {
 
 input.onKey((code) => {
   if (screen !== 'game' || !game) return;
+  if (code === 'Escape') openLeaveConfirm();
   if (code === 'KeyM') hud.toggleBigMap();
   if (code === 'KeyV') {
     viewMode = viewMode === 'first' ? 'third' : 'first';
@@ -424,6 +439,51 @@ input.onKey((code) => {
   const meDead = game.you === null || game.body?.life === 'dead';
   if (code === 'Space' && meDead) cycleSpectate();
 });
+
+// ---------- 나가기 ----------
+
+let leaveConfirmOpen = false;
+
+/** 서버에 나가기를 알리고 대기실로. 살아 있었다면 서버가 탈락 처리한다 */
+function leaveGame(): void {
+  sound.play('click');
+  leaveConfirmOpen = false;
+  net.send({ t: 'leave' });
+  game = null;
+  hud.setLeaveButton(false);
+  hud.setLockHint(false);
+  if (document.pointerLockElement) document.exitPointerLock();
+  showLobby();
+}
+
+function openLeaveConfirm(): void {
+  const g = game;
+  if (!g || g.ended || leaveConfirmOpen) return;
+  const alive = g.you !== null && g.body?.life !== 'dead';
+  if (!alive) return leaveGame();
+  leaveConfirmOpen = true;
+  if (document.pointerLockElement) document.exitPointerLock();
+  overlay.hidden = false;
+  overlay.innerHTML = `
+    <div class="panel">
+      <h2>게임에서 나갈까요?</h2>
+      <p class="sub">지금 나가면 탈락 처리되고 대기실로 돌아갑니다.<br />플레이어가 모두 나가거나 탈락하면 경기가 끝납니다.</p>
+      <div class="row">
+        <button id="leave-yes" class="primary danger">나가기</button>
+        <button id="leave-no" class="primary">계속하기</button>
+      </div>
+    </div>`;
+  $('leave-yes').onclick = () => leaveGame();
+  $('leave-no').onclick = () => {
+    leaveConfirmOpen = false;
+    if (game && !game.ended && !game.deathShown) {
+      overlay.hidden = true;
+      overlay.innerHTML = '';
+    }
+  };
+}
+
+$('leave-btn').onclick = () => openLeaveConfirm();
 
 function cycleSpectate(): void {
   const g = game;
@@ -589,12 +649,15 @@ function frame(now: number): void {
   let centerMsg = '';
   if (myLife === 'plane') centerMsg = 'Space 를 눌러 뛰어내리기';
   else if (g.you === null || myLife === 'dead') centerMsg = '';
+  let aliveHumans = 0;
+  if (latest) for (const p of latest.players.values()) if (p.life !== 3 && !g.roster.get(p.id)?.bot) aliveHumans++;
   hud.update(
-    { hp: myHp, me, alive: latest?.alive ?? 0, zoneStage: zone.stage, zoneTimer: zone.timer, outside, centerMsg, prompt, progress },
+    { hp: myHp, me, alive: latest?.alive ?? 0, aliveHumans, zoneStage: zone.stage, zoneTimer: zone.timer, outside, centerMsg, prompt, progress },
     dt,
   );
   if (view) hud.drawMaps({ px: view.x, pz: view.z, yaw: view.yaw, zone, plane: { x0, z0, x1, z1, t: latest?.plane.t ?? 0 } }, g.items.values());
-  hud.setLockHint(!input.locked && !g.ended && g.you !== null && myLife !== 'dead');
+  hud.setLockHint(!input.locked && !g.ended && g.you !== null && myLife !== 'dead' && !leaveConfirmOpen);
+  hud.setLeaveButton(!input.locked && !g.ended && !leaveConfirmOpen);
 }
 
 function itemName(it: Item): string {
