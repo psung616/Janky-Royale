@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { reach } from './ik.ts';
 import { DATA, type SkinDef } from '../core/data.ts';
-import { applySurfaces, buildOutfit, fabricTexture, type Bone, type OutfitColors } from './outfit.ts';
+import { applySurfaces, buildOutfit, fabricTexture, type Bone, type Lod, type OutfitColors } from './outfit.ts';
 
 const ATTACK_TIME = 0.32;
 /** 맨손: 때린 뒤 가드를 올리고 있는 시간(초) */
@@ -133,8 +133,16 @@ export class Humanoid {
   private aiming = false;
 
   /** outfit: 상점 스킨. 없으면 기본 스킨. 스킨의 null 색은 판마다 정해지는 색(상의 = 플레이어 색) */
-  /** 팔 모양(스킨대로, 형태 캐시 공유) — 1인칭 팔이 그대로 쓴다 */
-  readonly armParts: Partial<Record<'armL' | 'armR' | 'elbowL' | 'elbowR', THREE.BufferGeometry>>;
+  /** 팔 모양(스킨대로, 가까운 판, 형태 캐시 공유) — 1인칭 팔이 그대로 쓴다 */
+  get armParts(): Partial<Record<'armL' | 'armR' | 'elbowL' | 'elbowR', THREE.BufferGeometry>> {
+    const p = buildOutfit(this.def, this.colors, 0).parts;
+    return { armL: p.armL, armR: p.armR, elbowL: p.elbowL, elbowR: p.elbowR };
+  }
+  private readonly def: SkinDef;
+  private readonly colors: OutfitColors;
+  private readonly meshes: Partial<Record<Bone, THREE.Mesh>> = {};
+  /** 지금 상세도 (0 가까이 · 1 보통 · 2 멀리) — world 가 거리로 정한다 */
+  lod: Lod = 1;
   /** 스킨·색이 같으면 같은 값 (1인칭 팔을 다시 만들지 판단) */
   readonly skinKey: string;
 
@@ -147,8 +155,9 @@ export class Humanoid {
       top: def.topColor ?? hex(color),
       bottom: def.bottomColor ?? hex(PANTS[(id * 3) % PANTS.length]!),
     };
-    const built = buildOutfit(def, colors);
-    this.armParts = { armL: built.parts.armL, armR: built.parts.armR, elbowL: built.parts.elbowL, elbowR: built.parts.elbowR };
+    this.def = def;
+    this.colors = colors;
+    const built = buildOutfit(def, colors, this.lod);
     this.skinKey = JSON.stringify([def, colors]);
     this.body = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0, map: fabricTexture() });
     applySurfaces(this.body);
@@ -181,6 +190,7 @@ export class Humanoid {
       m.castShadow = true;
       m.receiveShadow = true; // 팔·모자가 몸에 드리우는 그림자 → 입체감
       bones[bone].add(m);
+      this.meshes[bone] = m;
     }
 
     // 방어구 조끼 (주우면 보인다)
@@ -218,6 +228,17 @@ export class Humanoid {
   }
 
   /** 몸 투명도 (카메라가 아주 가까울 때 반투명) */
+  /** 상세도 바꾸기: 관절 메시의 지오메트리만 바꾼다 (같은 스킨·색은 캐시 공유, RC-029) */
+  setLod(lod: Lod): void {
+    if (lod === this.lod) return;
+    this.lod = lod;
+    const parts = buildOutfit(this.def, this.colors, lod).parts;
+    for (const [bone, m] of Object.entries(this.meshes) as [Bone, THREE.Mesh][]) {
+      const g = parts[bone];
+      if (g) m.geometry = g;
+    }
+  }
+
   setOpacity(a: number): void {
     const t = a < 0.999;
     if (this.body.transparent !== t) {

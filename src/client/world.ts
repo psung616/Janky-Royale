@@ -62,6 +62,13 @@ interface Tracer {
   life: number;
 }
 
+/** 캐릭터 거리별 상세도 (RC-029): 이 거리(m) 안 가장 가까운 LOD_NEAR_MAX 명은 고해상, LOD_FAR 너머는 가벼운 판. IN/OUT 은 들어갈 때·나갈 때 경계 */
+const LOD_NEAR_IN = 20;
+const LOD_NEAR_OUT = 23;
+const LOD_NEAR_MAX = 16;
+const LOD_FAR_OUT = 60;
+const LOD_FAR_IN = 55;
+
 export class World {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -434,6 +441,7 @@ export class World {
     if (localId !== this.localId && this.localId !== null) this.players.get(this.localId)?.human.setOpacity(1);
     this.localId = localId;
     const chuteAlt = this.data.match.player.parachuteAltitude;
+    const near: { pm: PlayerMesh; d2: number }[] = [];
     for (const rp of list) {
       const pm = this.players.get(rp.id);
       if (!pm) continue;
@@ -450,6 +458,13 @@ export class World {
       pm.lastZ = rp.z;
       pm.seen = true;
       if (!g.visible) continue;
+      // 거리별 상세도: 멀면 가벼운 판, 가까우면 고해상 후보 (경계에 여유를 둬 깜빡이지 않게)
+      const hu = pm.human;
+      const far2 = hu.lod === 2 ? LOD_FAR_IN : LOD_FAR_OUT;
+      const near2 = hu.lod === 0 ? LOD_NEAR_OUT : LOD_NEAR_IN;
+      if (d2 > far2 * far2) hu.setLod(2);
+      else if (d2 < near2 * near2) near.push({ pm, d2 });
+      else hu.setLod(1);
       g.position.set(rp.x, rp.alt, rp.z);
       g.rotation.set(0, rp.yaw, 0);
       const pose: Pose = life === 3 ? 'dead' : life === 1 ? (rp.alt < chuteAlt ? 'chute' : 'fall') : 'ground';
@@ -467,6 +482,9 @@ export class World {
       }
       pm.human.animate(dt, life === 2 ? moved : 0, pose, rp.pitch);
     }
+    // 가까운 후보 중 가장 가까운 LOD_NEAR_MAX 명만 고해상
+    near.sort((a, b) => a.d2 - b.d2);
+    near.forEach((n, i) => n.pm.human.setLod(i < LOD_NEAR_MAX ? 0 : 1));
   }
 
   /** 1인칭 손에 든 것 */

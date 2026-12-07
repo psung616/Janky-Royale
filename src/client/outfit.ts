@@ -65,6 +65,14 @@ class Parts {
   add(g: THREE.BufferGeometry, color: THREE.ColorRepresentation, p: V3 = [0, 0, 0], r: V3 = [0, 0, 0], s: V3 = [1, 1, 1], surf?: Surf): void {
     const m = new THREE.Matrix4().compose(new THREE.Vector3(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...r)), new THREE.Vector3(...s));
     g.applyMatrix4(m);
+    if (DETAIL_MIN > 0) {
+      g.computeBoundingBox();
+      const sz = g.boundingBox!.getSize(new THREE.Vector3());
+      if (Math.max(sz.x, sz.y, sz.z) < DETAIL_MIN) {
+        g.dispose();
+        return;
+      }
+    }
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
     const c = new THREE.Color(color);
     const n = g.attributes.position!.count;
@@ -88,15 +96,25 @@ class Parts {
   }
 }
 
+// ---- 거리별 상세도 (RC-029) ----
+/** 0 가까이(분할 1.3배) · 1 보통 · 2 멀리(분할 0.45배, 작은 소품 생략) */
+export type Lod = 0 | 1 | 2;
+const LOD_SEG = [1.3, 1, 0.45] as const;
+/** 멀리 판에서 생략하는 조각 크기(가장 긴 변, m) */
+const LOD_DETAIL_MIN = [0, 0, 0.045] as const;
+let SEG = 1;
+let DETAIL_MIN = 0;
+const sg = (n: number, min: number) => Math.max(min, Math.round(n * SEG));
+
 // ---- 도형 (면 수는 100명이 보여도 버틸 만큼만) ----
-const sph = (r: number, ws = 10, hs = 8, ps = 0, pl = Math.PI * 2, ts = 0, tl = Math.PI) => new THREE.SphereGeometry(r, ws, hs, ps, pl, ts, tl);
+const sph = (r: number, ws = 10, hs = 8, ps = 0, pl = Math.PI * 2, ts = 0, tl = Math.PI) => new THREE.SphereGeometry(r, sg(ws, 4), sg(hs, 3), ps, pl, ts, tl);
 /** 캡슐: 전체 길이 len (반지름 포함) */
-const cap = (r: number, len: number) => new THREE.CapsuleGeometry(r, Math.max(0.01, len - r * 2), 3, 8);
-const cyl = (rt: number, rb: number, h: number, seg = 10, open = false, ts = 0, tl = Math.PI * 2) => new THREE.CylinderGeometry(rt, rb, h, seg, 1, open, ts, tl);
+const cap = (r: number, len: number) => new THREE.CapsuleGeometry(r, Math.max(0.01, len - r * 2), sg(3, 1), sg(8, 5));
+const cyl = (rt: number, rb: number, h: number, seg = 10, open = false, ts = 0, tl = Math.PI * 2) => new THREE.CylinderGeometry(rt, rb, h, sg(seg, 5), 1, open, ts, tl);
 const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
-const torus = (r: number, t: number, arc = Math.PI * 2) => new THREE.TorusGeometry(r, t, 5, 14, arc);
+const torus = (r: number, t: number, arc = Math.PI * 2) => new THREE.TorusGeometry(r, t, sg(5, 3), sg(14, 6), arc);
 const cone = (r: number, h: number, seg = 4) => new THREE.ConeGeometry(r, h, seg);
-const lathe = (pts: [number, number][], seg = 14) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg);
+const lathe = (pts: [number, number][], seg = 14) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), sg(seg, 6));
 
 /** 색 밝기 조절 (f < 1 어둡게) */
 function shade(c: string, f: number): THREE.Color {
@@ -115,7 +133,8 @@ const longSleeve = (s: SkinDef) => ['hoodie', 'jacket', 'tactical', 'track', 'co
 
 /** 길리 슈트: 표면에 풀잎(가는 원뿔)을 아래로 늘어뜨린다 */
 function strands(P: Parts, count: number, radius: number, y0: number, y1: number, colors: THREE.ColorRepresentation[], cx = 0, cz = 0, len = 0.1): void {
-  for (let i = 0; i < count; i++) {
+  const n = SEG < 1 ? Math.ceil(count * 0.4) : count;
+  for (let i = 0; i < n; i++) {
     const a = Math.random() * Math.PI * 2;
     const y = y0 + Math.random() * (y1 - y0);
     const rr = radius * (0.95 + Math.random() * 0.15);
@@ -137,6 +156,13 @@ function buildHead(s: SkinDef, c: OutfitColors): Parts {
   P.add(sph(0.112, 16, 12), c.skin, [0, 0.008, 0], [0, 0, 0], [female ? 0.93 : 0.97, 1.12, 1.03]);
   for (const x of [-1, 1]) P.add(sph(0.026, 6, 6), shade(c.skin, 0.95), [x * 0.111, 0, -0.005], [0, 0, 0], [0.45, 1, 0.8]);
   P.add(box(0.022, 0.042, 0.03), shade(c.skin, 0.97), [0, -0.014, 0.114], [-0.15, 0, 0]);
+  // 얼굴 다듬기 (RC-029): 눈두덩, 코끝·콧방울, 귓바퀴 안쪽
+  P.add(cap(0.013, 0.1), shade(c.skin, 0.97), [0, 0.034, 0.101], [0, 0, HALF_PI], [1, 1, 0.6]);
+  P.add(sph(0.013, 8, 6), shade(c.skin, 0.97), [0, -0.03, 0.125]);
+  for (const x of [-1, 1]) {
+    P.add(sph(0.009, 6, 5), shade(c.skin, 0.95), [x * 0.012, -0.033, 0.118]);
+    P.add(sph(0.017, 6, 5), shade(c.skin, 0.75), [x * 0.119, 0, -0.002], [0, 0, 0], [0.3, 0.8, 0.6]);
+  }
   P.add(box(0.032, 0.007, 0.006), female ? '#b4626a' : shade(c.skin, 0.75), [0, -0.062, 0.104]);
   // 눈썹
   for (const x of [-1, 1]) P.add(box(0.04, 0.008, 0.01), shade(c.hair, 0.9), [x * 0.041, 0.045, 0.111], [-0.2, 0, x * -0.1]);
@@ -159,8 +185,16 @@ function buildHead(s: SkinDef, c: OutfitColors): Parts {
   // 머리카락
   const covered = s.hat === 'helmet' || s.hat === 'beanie';
   if (!covered || s.hair !== 'short') {
+    // 머리카락 (RC-029): 두피를 덮는 껍질 + 정수리·뒷머리·옆머리 덩어리 + 앞머리 결 몇 가닥
+    const hd = shade(c.hair, 0.9);
     P.add(sph(0.121, 12, 8, 0, Math.PI * 2, 0, Math.PI / 1.85), c.hair, [0, 0.026, -0.012], [-0.25, 0, 0]);
     P.add(sph(0.112, 10, 8, Math.PI, Math.PI, Math.PI * 0.3, Math.PI * 0.4), c.hair, [0, 0.0, -0.012], [0, 0, 0], [1.04, 1.05, 1.04]);
+    P.add(sph(0.1, 10, 8), hd, [0, 0.02, -0.052], [0.2, 0, 0], [1.08, 0.95, 0.78]);
+    for (const x of [-1, 1]) P.add(sph(0.05, 8, 6), hd, [x * 0.103, 0.035, -0.022], [0, 0, x * 0.15], [0.42, 1, 1.25]);
+    if (s.hat === 'none') {
+      P.add(sph(0.09, 10, 8), c.hair, [0, 0.098, -0.02], [-0.15, 0, 0], [1.2, 0.55, 1.28]);
+      for (const x of [-0.045, 0, 0.045]) P.add(cap(0.02, 0.075), x === 0 ? c.hair : hd, [x, 0.098, 0.082], [1.15, 0, x * -4], [1.1, 1, 0.7]);
+    }
   }
   if (s.hair === 'ponytail') {
     P.add(cap(0.032, 0.17), c.hair, [0, -0.04, -0.15], [0.45, 0, 0]);
@@ -337,6 +371,8 @@ function buildHips(s: SkinDef, c: OutfitColors): Parts {
       P.add(box(big ? 0.079 : 0.049, 0.022, 0.039), shade(pc, 0.8), [px, 0.068, pz], [0, a, 0]);
     }
   }
+  // 바지 뒷주머니 (RC-029)
+  if (s.bottom === 'jeans' || s.bottom === 'cargo') for (const x of [-1, 1]) P.add(box(0.062, 0.066, 0.008), shade(c.bottom, 0.88), [x * 0.07, -0.055, -w * 0.68 - 0.004], [0, x * 0.25, 0]);
   if (s.bottom === 'ghillie') strands(P, 26, 0.16, -0.08, 0.06, ghillieColors(s, c.bottom), 0, 0, 0.1);
   return P;
 }
@@ -351,6 +387,7 @@ function buildUpperArm(s: SkinDef, c: OutfitColors, side: number): Parts {
   else if (s.top === 'tee') {
     P.add(cap(0.05, 0.3), c.skin, [0, -0.15, 0]);
     P.add(cyl(0.064, 0.06, 0.13, 10), sleeve, [0, -0.06, 0]);
+    P.add(torus(0.06, 0.007), shade(sleeve, 0.85), [0, -0.123, 0], [HALF_PI, 0, 0]);
   } else {
     P.add(cap(r, 0.3), sleeve, [0, -0.15, 0]);
     if (s.top === 'shirt') P.add(torus(0.054, 0.012), shade(sleeve, 0.88), [0, -0.29, 0], [HALF_PI, 0, 0]);
@@ -373,11 +410,14 @@ function buildForearm(s: SkinDef, c: OutfitColors, side: number): Parts {
   if (s.top === 'shirt') P.add(cyl(0.054, 0.05, 0.06, 10), shade(sleeve, 0.92), [0, -0.025, 0]);
   if (s.top === 'track') P.add(box(0.012, 0.24, 0.014), s.accent, [side * 0.045, -0.12, 0]);
   if (s.top === 'ghillie') strands(P, 16, 0.05, -0.24, 0, ghillieColors(s, c.top), 0, 0, 0.08);
-  // 손 (장갑)
+  // 손 (RC-029): 손바닥 + 가볍게 쥔 네 손가락(두 마디 묶음) + 엄지. 장갑이면 손목 밴드
   const hand = s.gloves ? GLOVE : c.skin;
-  P.add(sph(0.045, 8, 6), hand, [0, -0.295, 0.005], [0, 0, 0], [0.82, 1.15, 0.56]);
-  P.add(cap(0.014, 0.055), hand, [side * -0.028, -0.285, 0.022], [0.3, 0, side * -0.5]);
-  if (s.gloves) P.add(sph(0.03, 8, 6), c.skin, [0, -0.335, 0.008], [0, 0, 0], [1.1, 0.8, 0.7]);
+  const knuckle = s.gloves ? GLOVE : shade(c.skin, 0.97);
+  P.add(sph(0.04, 10, 8), hand, [0, -0.288, 0.004], [0, 0, 0], [0.95, 1.08, 0.52]);
+  P.add(cap(0.017, 0.074), knuckle, [0, -0.327, 0.012], [0, 0, HALF_PI]);
+  P.add(cap(0.015, 0.066), hand, [0, -0.318, 0.032], [0, 0, HALF_PI]);
+  P.add(cap(0.0135, 0.052), hand, [side * -0.032, -0.292, 0.024], [0.45, 0, side * -0.6]);
+  if (s.gloves) P.add(torus(0.041, 0.009), shade(GLOVE, 1.5), [0, -0.257, 0.004], [HALF_PI, 0, 0], [1, 0.6, 1]);
   return P;
 }
 
@@ -413,7 +453,7 @@ function buildThigh(s: SkinDef, c: OutfitColors, side: number): Parts {
 function buildShin(s: SkinDef, c: OutfitColors, side: number): Parts {
   const P = new Parts(s, c);
   const bare = s.bottom === 'shorts';
-  P.add(sph(bare ? 0.056 : 0.064, 10, 8), bare ? c.skin : c.bottom, [0, 0, 0]);
+  P.add(sph(bare ? 0.06 : 0.072, 10, 8), bare ? c.skin : c.bottom, [0, 0, 0]);
   P.add(cap(bare ? 0.056 : 0.064, 0.44), bare ? c.skin : c.bottom, [0, -0.2, 0]);
   if (s.bottom === 'track') P.add(box(0.012, 0.3, 0.014), s.accent, [side * 0.062, -0.16, 0]);
   if (s.kneePads) {
@@ -433,16 +473,21 @@ function buildShin(s: SkinDef, c: OutfitColors, side: number): Parts {
   P.add(box(0.105, 0.075, 0.2), b, [0, -0.445, 0.04]);
   P.add(sph(0.054, 8, 6), b, [0, -0.452, 0.135], [0, 0, 0], [0.98, 0.66, 1]);
   P.add(box(0.112, 0.024, 0.255), sneaker ? '#e9e7e2' : shade(b, 0.55), [0, -0.488, 0.06]);
+  // 바지 밑단·신발 끈 (RC-029)
+  if (sneaker && !bare && !s.tallBoots) P.add(torus(0.066, 0.01), shade(c.bottom, 0.82), [0, -0.37, 0], [HALF_PI, 0, 0]);
+  if (sneaker) P.add(box(0.05, 0.008, 0.075), '#f4f2ee', [0, -0.405, 0.085], [-0.45, 0, 0]);
   return P;
 }
 
 const cache = new Map<string, BuiltOutfit>();
 
 /** 스킨 + 실제 색으로 관절별 지오메트리를 만든다 (같은 조합은 캐시) */
-export function buildOutfit(s: SkinDef, c: OutfitColors): BuiltOutfit {
-  const key = JSON.stringify([s, c]);
+export function buildOutfit(s: SkinDef, c: OutfitColors, lod: Lod = 1): BuiltOutfit {
+  const key = JSON.stringify([s, c, lod]);
   const hit = cache.get(key);
   if (hit) return hit;
+  SEG = LOD_SEG[lod];
+  DETAIL_MIN = LOD_DETAIL_MIN[lod];
   const female = s.body === 'female';
   const out: BuiltOutfit = {
     parts: {
@@ -462,6 +507,8 @@ export function buildOutfit(s: SkinDef, c: OutfitColors): BuiltOutfit {
     legX: female ? 0.09 : 0.095,
     headScale: female ? 0.95 : 1,
   };
+  SEG = 1;
+  DETAIL_MIN = 0;
   cache.set(key, out);
   return out;
 }

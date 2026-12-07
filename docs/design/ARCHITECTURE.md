@@ -33,7 +33,7 @@ src/client/      브라우저
   post.ts        높음 전용 후처리: EffectComposer + GTAO + OutputPass (동적 import)
   perf_overlay.ts FPS·드로우콜·삼각형 표시 (?fps)
   lighting.ts    렌더링 설정: sRGB·ACES 톤매핑, 코드로 만든 하늘 환경맵(PMREM), 품질 프로필(고화질/저사양), 상점 스튜디오 조명
-  outfit.ts      스킨 → 관절별 합친 지오메트리(정점 색, 캐시): 얼굴·머리 모양·옷 10+5종·모자·소품, 옷감 텍스처 · 표면 종류(SURF, 정점 속성 surf → applySurfaces 셰이더, RC-029)
+  outfit.ts      스킨 → 관절별 합친 지오메트리(정점 색, 캐시): 얼굴·머리 모양·옷 10+5종·모자·소품, 옷감 텍스처 · 표면 종류(SURF, 정점 속성 surf → applySurfaces 셰이더, RC-029) · 거리별 상세도 Lod 0/1/2(world 가 거리로 setLod)
   hud.ts         DOM HUD, 미니맵·전체 지도(건물 발자국), 대기실 화면, deviceIcon(🖥️/📱)
   input.ts       키보드·마우스·포인터 잠금 (yaw, pitch = 조준 각) + 터치 값(touchMove·touchFire·touchSprint), press(키 코드)
   touch.ts       모바일 터치 조작: 조이스틱·시점 끌기·버튼 (버튼 → Input.press 로 키보드와 같은 길)
