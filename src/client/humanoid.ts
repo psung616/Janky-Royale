@@ -69,10 +69,10 @@ export function makeMeleeModels(): Map<string, THREE.Group> {
 }
 
 /** 무기 모델: 몸체 + 총열 + 개머리 + 색 띠 */
-export function makeGun(color: THREE.ColorRepresentation): { group: THREE.Group; accent: THREE.MeshLambertMaterial } {
+export function makeGun(color: THREE.ColorRepresentation): { group: THREE.Group; accent: THREE.MeshStandardMaterial } {
   const g = new THREE.Group();
-  const dark = new THREE.MeshLambertMaterial({ color: 0x2a2c2f });
-  const accent = new THREE.MeshLambertMaterial({ color });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x2a2c2f, metalness: 0.55, roughness: 0.45 });
+  const accent = new THREE.MeshStandardMaterial({ color, metalness: 0.2, roughness: 0.6 });
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.42), dark);
   const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.34, 6), dark);
   barrel.rotation.x = Math.PI / 2;
@@ -92,7 +92,7 @@ export function makeGun(color: THREE.ColorRepresentation): { group: THREE.Group;
   sight.position.set(0, 0.095, -0.02);
   const lens = new THREE.Mesh(new THREE.CircleGeometry(0.016, 8), new THREE.MeshBasicMaterial({ color: 0xc0201a }));
   lens.position.set(0, 0.095, 0.011);
-  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.065, 0.2), new THREE.MeshLambertMaterial({ color: 0x1f2124 }));
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.065, 0.2), new THREE.MeshStandardMaterial({ color: 0x1f2124, metalness: 0.3, roughness: 0.7 }));
   guard.position.set(0, 0.01, 0.29);
   const brake = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.06, 6), dark);
   brake.rotation.x = Math.PI / 2;
@@ -122,7 +122,7 @@ export class Humanoid {
   readonly body: THREE.MeshStandardMaterial;
   private readonly vest: THREE.Mesh;
   private readonly gun: THREE.Group;
-  private readonly gunAccent: THREE.MeshLambertMaterial;
+  private readonly gunAccent: THREE.MeshStandardMaterial;
   private readonly meleeModels = makeMeleeModels();
   private readonly meleeHolder = new THREE.Group();
   private held: HeldKind = null;
@@ -175,6 +175,7 @@ export class Humanoid {
     for (const [bone, geo] of Object.entries(built.parts) as [Bone, THREE.BufferGeometry][]) {
       const m = new THREE.Mesh(geo, this.body);
       m.castShadow = true;
+      m.receiveShadow = true; // 팔·모자가 몸에 드리우는 그림자 → 입체감
       bones[bone].add(m);
     }
 

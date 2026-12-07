@@ -374,3 +374,11 @@ button.primary.shop-btn { background: linear-gradient(180deg, #7ad3ff, #3a8dff);
   .home-pane .shop-msg { margin-top: 4px; font-size: 12px; }
   .home-pane .shop-preview canvas { min-height: 70px; }
 }
+
+/* 그래픽 품질 선택 (RC-025) */
+.gfx { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 10px; font-size: 14px; }
+.gfx-label { color: #e8edf1; font-weight: 700; }
+.gfx-opts { display: inline-flex; border: 1px solid rgba(255,255,255,.25); border-radius: 999px; overflow: hidden; }
+.gfx-opt { font: inherit; font-size: 13px; padding: 5px 14px; border: 0; background: rgba(0,0,0,.3); color: #c9d2da; cursor: pointer; }
+.gfx-opt.on { background: #ffc531; color: #2a1a00; font-weight: 700; }
+.home-pane .gfx { justify-content: flex-start; }

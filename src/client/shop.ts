@@ -9,6 +9,9 @@ import type { AccountProfile } from '../core/account.ts';
 import { authProfile, shopAction } from './auth.ts';
 import { escapeHtml } from './hud.ts';
 import { Humanoid } from './humanoid.ts';
+import { applyQuality, qualityProfile, setupRenderer, studioLights } from './lighting.ts';
+import { isTouch } from './platform.ts';
+import { gfxQuality } from './settings.ts';
 
 const ECO = DATA.economy;
 const RARITY: Record<SkinRarity, string> = { common: '일반', rare: '희귀', epic: '영웅', legendary: '전설' };
@@ -39,11 +42,13 @@ function skinThumbs(): Map<string, string> {
     return thumbs;
   }
   r.setSize(W, H, false);
+  setupRenderer(r);
+  // 카드는 한 번만 찍으니 저사양에서도 고화질로
+  const prof = qualityProfile('high', false);
+  applyQuality(r, prof);
+  r.setPixelRatio(1);
   const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xfff4e0, 0x5a626c, 2.0));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.9);
-  sun.position.set(1.5, 3, 3);
-  scene.add(sun);
+  studioLights(scene, r, prof);
   const cam = new THREE.PerspectiveCamera(19.5, W / H, 0.1, 20);
   cam.position.set(0, 1.0, 5.2);
   cam.lookAt(0, 0.9, 0);
@@ -78,15 +83,12 @@ class Preview {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.scene.add(new THREE.HemisphereLight(0xfff4e0, 0x5a626c, 2.0));
-    const sun = new THREE.DirectionalLight(0xffffff, 2.0);
-    sun.position.set(2, 4, 3);
-    this.scene.add(sun);
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(0.75, 40), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 }));
-    floor.rotation.x = -Math.PI / 2;
-    this.scene.add(floor, this.turntable);
+    const prof = qualityProfile(gfxQuality(), isTouch);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: gfxQuality() === 'high', alpha: true });
+    setupRenderer(this.renderer);
+    applyQuality(this.renderer, prof);
+    studioLights(this.scene, this.renderer, prof);
+    this.scene.add(this.turntable);
     this.camera.position.set(0, 1.05, 4.6);
     this.camera.lookAt(0, 0.92, 0);
     canvas.addEventListener('pointerdown', (e) => {

@@ -1,7 +1,8 @@
 /**
- * 사용자 설정 (브라우저에 저장): 마우스 감도·터치 감도 배율.
+ * 사용자 설정 (브라우저에 저장): 마우스 감도·터치 감도 배율, 그래픽 품질.
  * 실제 회전량 = 기본값(input.ts / touch.ts) × 배율.
  */
+import { isTouch } from './platform.ts';
 const KEYS = { mouse: 'janky_royale.mouse_sens', touch: 'janky_royale.touch_sens' } as const;
 export type SensKind = keyof typeof KEYS;
 
@@ -52,6 +53,59 @@ export function bindSensControls(root: HTMLElement): void {
     root.querySelector<HTMLButtonElement>(`.sens-reset[data-kind="${kind}"]`)?.addEventListener('click', () => {
       setSens(kind, 1);
       show();
+    });
+  }
+}
+
+// ---- 그래픽 품질 (RC-025) ----
+/** high = 부드러운 그림자·환경맵·높은 해상도 / low = 저사양 PC·휴대폰용(그림자·환경맵 끔, 해상도 1배) */
+export type GfxQuality = 'high' | 'low';
+const GFX_KEY = 'janky_royale.gfx';
+const GFX_LABEL: Record<GfxQuality, string> = { high: '고화질', low: '저사양' };
+
+function loadGfx(): GfxQuality {
+  const v = localStorage.getItem(GFX_KEY);
+  if (v === 'high' || v === 'low') return v;
+  return isTouch ? 'low' : 'high'; // 처음엔 휴대폰 = 저사양, PC = 고화질
+}
+
+let gfx: GfxQuality = loadGfx();
+const gfxListeners = new Set<(q: GfxQuality) => void>();
+
+export const gfxQuality = (): GfxQuality => gfx;
+
+export function setGfxQuality(q: GfxQuality): void {
+  if (q === gfx) return;
+  gfx = q;
+  localStorage.setItem(GFX_KEY, q);
+  for (const f of gfxListeners) f(q);
+}
+
+/** 품질이 바뀌면 부른다. 돌려주는 함수로 해제 */
+export function onGfxChange(f: (q: GfxQuality) => void): () => void {
+  gfxListeners.add(f);
+  return () => gfxListeners.delete(f);
+}
+
+/** 그래픽 품질 선택 HTML. 화면에 넣은 뒤 bindGfxControls 로 연결한다 */
+export function gfxControlsHtml(): string {
+  const btn = (q: GfxQuality) => `<button type="button" class="gfx-opt${gfx === q ? ' on' : ''}" data-gfx="${q}" aria-pressed="${gfx === q}">${GFX_LABEL[q]}</button>`;
+  return `
+    <div class="gfx">
+      <span class="gfx-label">그래픽</span>
+      <div class="gfx-opts" role="group" aria-label="그래픽 품질">${btn('high')}${btn('low')}</div>
+    </div>`;
+}
+
+export function bindGfxControls(root: HTMLElement): void {
+  const btns = root.querySelectorAll<HTMLButtonElement>('.gfx-opt');
+  for (const b of btns) {
+    b.addEventListener('click', () => {
+      setGfxQuality(b.dataset.gfx as GfxQuality);
+      for (const x of btns) {
+        x.classList.toggle('on', x.dataset.gfx === gfx);
+        x.setAttribute('aria-pressed', String(x.dataset.gfx === gfx));
+      }
     });
   }
 }

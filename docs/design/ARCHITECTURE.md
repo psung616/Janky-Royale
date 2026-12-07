@@ -24,6 +24,7 @@ src/client/      브라우저
   world.ts       three.js 장면(지형·플레이어·아이템·자기장·궤적), 3인칭(어깨 너머, 3D 충돌)·1인칭 카메라, 1인칭 손·총
   buildings.ts   core 건물 조각을 종류별 외벽 텍스처 + 정점색 메시로 합쳐 그림, 박공 지붕·차양·굴뚝 장식
   humanoid.ts    관절 사람 모델(뼈대) + 자세 애니메이션, 조준 상하 각(applyAim: 상체 40%·머리 60%·팔과 총)
+  lighting.ts    렌더링 설정: sRGB·ACES 톤매핑, 코드로 만든 하늘 환경맵(PMREM), 품질 프로필(고화질/저사양), 상점 스튜디오 조명
   outfit.ts      스킨 → 관절별 합친 지오메트리(정점 색, 캐시): 얼굴·머리 모양·옷 10+5종·모자·소품, 옷감 텍스처
   hud.ts         DOM HUD, 미니맵·전체 지도(건물 발자국), 대기실 화면, deviceIcon(🖥️/📱)
   input.ts       키보드·마우스·포인터 잠금 (yaw, pitch = 조준 각) + 터치 값(touchMove·touchFire·touchSprint), press(키 코드)

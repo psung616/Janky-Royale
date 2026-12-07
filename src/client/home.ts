@@ -6,7 +6,7 @@
 import { DATA } from '../core/data.ts';
 import { authProfile, logout } from './auth.ts';
 import { escapeHtml } from './hud.ts';
-import { bindSensControls, sensControlsHtml } from './settings.ts';
+import { bindGfxControls, bindSensControls, gfxControlsHtml, sensControlsHtml } from './settings.ts';
 import { coinText, earnHelp, mountShop } from './shop.ts';
 import { GAME_TITLE } from '../branding.ts';
 
@@ -90,11 +90,17 @@ function renderSettings(pane: HTMLElement, opts: HomeOptions): void {
         <p class="note">값은 이 기기 브라우저에 저장됩니다. 경기 중에도 Esc 메뉴에서 바꿀 수 있어요.</p>
       </section>
       <section class="card">
+        <h3>그래픽</h3>
+        ${gfxControlsHtml()}
+        <p class="note">고화질: 부드러운 그림자·하늘 반사·선명한 해상도. 저사양: 그림자와 반사를 끄고 해상도를 낮춰 느린 PC·휴대폰에서도 부드럽게. 바로 적용되고, 가장자리 매끄럽게(안티앨리어싱)는 새로고침 뒤 반영돼요.</p>
+      </section>
+      <section class="card">
         <h3>조작법</h3>
         ${opts.controlsHtml}
       </section>
     </div>`;
   bindSensControls(pane);
+  bindGfxControls(pane);
 }
 
 function renderAccount(pane: HTMLElement, opts: HomeOptions): void {

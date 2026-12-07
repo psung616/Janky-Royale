@@ -10,6 +10,8 @@ import { createRng } from '../core/rng.ts';
 import { DATA, type GameData, type SkinDef } from '../core/data.ts';
 import { isTouch } from './platform.ts';
 import { Humanoid, makeGun, makeMeleeModels, type HeldKind, type Pose } from './humanoid.ts';
+import { applyQuality, qualityProfile, refreshMaterials, setupRenderer, skyEnvironment, tuneShadow } from './lighting.ts';
+import { gfxQuality, onGfxChange, type GfxQuality } from './settings.ts';
 
 export interface RenderPlayer {
   id: number;
@@ -26,6 +28,7 @@ export interface RenderPlayer {
 }
 
 const ITEM_HEIGHT = 0.35;
+const FILL_UP = new THREE.Vector3(0, 6, 0);
 const ITEM_DRAW_DIST2 = 120 * 120;
 
 interface PlayerMesh {
@@ -56,7 +59,11 @@ export class World {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(70, 1, 0.1, 1200);
+  /** 메인 조명(해, 그림자) */
   private readonly sun: THREE.DirectionalLight;
+  /** 보조 조명: 카메라 쪽 위에서 옅은 하늘색 → 해를 등진 캐릭터도 새까맣지 않게 (매 프레임 카메라를 따라감) */
+  private readonly fill: THREE.DirectionalLight;
+  private readonly fillDir = new THREE.Vector3();
   private readonly root = new THREE.Group();
   private readonly players = new Map<number, PlayerMesh>();
   private readonly items = new Map<number, THREE.Object3D>();
@@ -81,17 +88,19 @@ export class World {
 
   constructor(canvas: HTMLCanvasElement, data: GameData) {
     this.data = data;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch });
-    // 모바일은 GPU 가 약하고 화면 배율이 3 까지 가므로 해상도를 낮춘다
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouch ? 1.5 : 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // 안티앨리어싱은 렌더러를 만들 때만 정할 수 있다 → 품질을 바꾸면 다음 접속(새로고침)부터
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch && gfxQuality() === 'high' });
+    setupRenderer(this.renderer); // sRGB + ACES 톤매핑 (RC-025)
     this.scene.background = new THREE.Color(0x9fd3f0);
     this.scene.fog = new THREE.Fog(0x9fd3f0, 160, 620);
-    this.scene.add(new THREE.HemisphereLight(0xdff2ff, 0x5a7a3a, 1.4));
-    this.sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
+    // 환경맵은 Standard 재질(캐릭터·총)만 받는다. 땅·건물(Lambert)은 반구광이 밝기를 맡는다
+    this.scene.environmentIntensity = 1.0;
+    this.scene.add(new THREE.HemisphereLight(0xdff2ff, 0x5a7a3a, 1.5));
+    this.sun = new THREE.DirectionalLight(0xfff1d6, 2.6);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(isTouch ? 1024 : 2048, isTouch ? 1024 : 2048);
+    tuneShadow(this.sun);
+    this.fill = new THREE.DirectionalLight(0xc4d6ff, 0.9);
+    this.scene.add(this.fill, this.fill.target);
     const sc = this.sun.shadow.camera;
     sc.left = -70;
     sc.right = 70;
@@ -142,8 +151,24 @@ export class World {
     this.fpMelee.position.set(0.25, -0.25, -0.4);
     this.fpMelee.visible = false;
     this.camera.add(this.fpMelee);
-    this.resize();
+    this.applyGfx(gfxQuality());
+    onGfxChange((q) => this.applyGfx(q));
     window.addEventListener('resize', () => this.resize());
+  }
+
+  /** 그래픽 품질 적용: 해상도 배율·그림자(끔/부드럽게, 크기)·환경맵 (경기 중에도 바로 바뀐다) */
+  private applyGfx(q: GfxQuality): void {
+    const p = qualityProfile(q, isTouch);
+    const changed = applyQuality(this.renderer, p);
+    this.sun.castShadow = p.shadows;
+    if (this.sun.shadow.mapSize.x !== p.shadowSize) {
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+      this.sun.shadow.mapSize.set(p.shadowSize, p.shadowSize);
+    }
+    this.scene.environment = p.environment ? skyEnvironment(this.renderer) : null;
+    if (changed) refreshMaterials(this.scene);
+    this.resize();
   }
 
   resize(): void {
@@ -483,7 +508,7 @@ export class World {
   private camDist = 6;
   private readonly viewModel = new THREE.Group();
   private readonly viewGun: THREE.Group;
-  private readonly viewGunAccent: THREE.MeshLambertMaterial;
+  private readonly viewGunAccent: THREE.MeshStandardMaterial;
   private recoil = 0;
   private readonly fpFists = new THREE.Group();
   private readonly fpMelee = new THREE.Group();
@@ -574,6 +599,10 @@ export class World {
   }
 
   render(): void {
+    // 보조 조명: 카메라 뒤 위쪽에서 카메라가 보는 쪽으로
+    this.camera.getWorldDirection(this.fillDir);
+    this.fill.position.copy(this.camera.position).addScaledVector(this.fillDir, -4).add(FILL_UP);
+    this.fill.target.position.copy(this.camera.position).addScaledVector(this.fillDir, 10);
     this.renderer.render(this.scene, this.camera);
   }
 }

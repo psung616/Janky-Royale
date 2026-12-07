@@ -18,7 +18,7 @@ import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
 import { clientInfo, enterMobileFullscreen, isTouch, registerServiceWorker } from './platform.ts';
 import { TouchControls } from './touch.ts';
-import { bindSensControls, sensControlsHtml } from './settings.ts';
+import { bindGfxControls, bindSensControls, gfxControlsHtml, sensControlsHtml } from './settings.ts';
 import { Splash } from './splash.ts';
 import { authProfile, authToken, patchProfile, refreshProfile, showAuthScreen, type AuthMode } from './auth.ts';
 import { coinText } from './shop.ts';
@@ -244,9 +244,11 @@ function showTitle(error = ''): void {
       ${error ? `<p class="error">${escapeHtml(error)}</p>` : ''}
       ${isTouch ? TOUCH_HELP : PC_HELP}
       ${sensControlsHtml(isTouch ? 'touch' : 'mouse')}
+      ${gfxControlsHtml()}
     </div>`;
   const nameEl = $('name') as HTMLInputElement;
   bindSensControls(overlay);
+  bindGfxControls(overlay);
   if (!isTouch) nameEl.focus(); // 모바일은 화면 키보드가 바로 뜨지 않게
   for (const b of overlay.querySelectorAll<HTMLButtonElement>('[data-auth]')) {
     b.onclick = () => {
@@ -689,9 +691,10 @@ function openLeaveConfirm(): void {
         <button id="leave-yes" class="primary danger">나가기</button>
         <button id="leave-no" class="primary">계속하기</button>
       </div>
-      <div class="settings-box">${sensControlsHtml(isTouch ? 'touch' : 'mouse')}</div>
+      <div class="settings-box">${sensControlsHtml(isTouch ? 'touch' : 'mouse')}${gfxControlsHtml()}</div>
     </div>`;
   bindSensControls(overlay);
+  bindGfxControls(overlay);
   $('leave-yes').onclick = () => leaveGame();
   $('leave-no').onclick = () => {
     leaveConfirmOpen = false;
