@@ -45,4 +45,4 @@ npm run sim        # 봇만으로 한 판 시뮬레이션 (밸런스 측정): np
 node scripts/smoke.ts [포트]   # 실행 중인 서버에 접속해 착지·점프까지 확인
 ```
 
-배포: Render 무료 플랜 (`render.yaml`, 절차는 `docs/process/DEPLOY.md`) — 아직 사람이 연결 안 함
+배포: Render 무료 플랜 (`render.yaml`, 절차는 `docs/process/DEPLOY.md`) — **https://janky-royale.onrender.com** (2026-12-08 연결, `main` push 마다 자동 재배포)
