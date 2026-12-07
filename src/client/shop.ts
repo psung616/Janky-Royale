@@ -26,24 +26,51 @@ export function earnHelp(): string {
   return `${nb(`경기 참가 +${r.participation}`)} · ${nb(`처치 1명당 +${r.perKill}`)} (최대 ${r.maxKills}명) · 순위 보너스 ${bonus} · ${nb(`${r.minSurviveSec}초 이상 버텨야 지급`)}`;
 }
 
-/** 목록 카드의 작은 그림: 모자·셔츠·바지 색 */
-function swatch(s: SkinDef): string {
-  const shirt = s.shirt ?? 'linear-gradient(135deg,#e05a5a,#e0b05a,#5ab0e0,#8a5ae0)';
-  const pants = s.pants ?? '#3d4450';
-  const hat = s.hat === 'none' ? '' : `<i class="sw-hat sw-${s.hat}" style="background:${s.hatColor}"></i>`;
-  return `<span class="swatch">${hat}<i class="sw-head"></i><i class="sw-shirt" style="background:${shirt}"></i><i class="sw-pants" style="background:${pants}"></i></span>`;
+/** 카드 그림: 스킨마다 3D 모델을 한 번 찍어 둔 이미지 (화면 밖 렌더러 하나로 찍고 바로 해제) */
+const thumbs = new Map<string, string>();
+function skinThumbs(): Map<string, string> {
+  if (thumbs.size > 0) return thumbs;
+  const W = 240;
+  const H = 400;
+  let r: THREE.WebGLRenderer;
+  try {
+    r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  } catch {
+    return thumbs;
+  }
+  r.setSize(W, H, false);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xfff4e0, 0x5a626c, 2.0));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.9);
+  sun.position.set(1.5, 3, 3);
+  scene.add(sun);
+  const cam = new THREE.PerspectiveCamera(19.5, W / H, 0.1, 20);
+  cam.position.set(0, 1.0, 5.2);
+  cam.lookAt(0, 0.9, 0);
+  for (const [id, s] of Object.entries(ECO.skins)) {
+    const h = new Humanoid(0, PREVIEW_COLOR, s);
+    h.animate(0.016, 0, 'ground');
+    h.root.rotation.y = -0.3;
+    scene.add(h.root);
+    r.render(scene, cam);
+    thumbs.set(id, r.domElement.toDataURL('image/png'));
+    scene.remove(h.root);
+  }
+  r.dispose();
+  r.forceContextLoss();
+  return thumbs;
 }
 
 /** 3D 미리보기: 사람 모델을 천천히 돌린다(끌어서 돌릴 수도 있다) */
 class Preview {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(32, 1, 0.1, 20);
+  private readonly camera = new THREE.PerspectiveCamera(24, 1, 0.1, 20);
   private readonly turntable = new THREE.Group();
   private human: Humanoid | null = null;
   private raf = 0;
   private last = performance.now();
-  private spin = 0.6;
+  private spin = 0.35;
   private drag: { x: number } | null = null;
   private readonly canvas: HTMLCanvasElement;
 
@@ -51,15 +78,15 @@ class Preview {
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.scene.add(new THREE.HemisphereLight(0xfff4e0, 0x404a55, 1.6));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+    this.scene.add(new THREE.HemisphereLight(0xfff4e0, 0x5a626c, 2.0));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.0);
     sun.position.set(2, 4, 3);
     this.scene.add(sun);
     const floor = new THREE.Mesh(new THREE.CircleGeometry(0.75, 40), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 }));
     floor.rotation.x = -Math.PI / 2;
     this.scene.add(floor, this.turntable);
-    this.camera.position.set(0, 1.25, 4.2);
-    this.camera.lookAt(0, 0.95, 0);
+    this.camera.position.set(0, 1.05, 4.6);
+    this.camera.lookAt(0, 0.92, 0);
     canvas.addEventListener('pointerdown', (e) => {
       this.drag = { x: e.clientX };
       canvas.setPointerCapture(e.pointerId);
@@ -97,7 +124,9 @@ class Preview {
 
   show(skin: SkinDef): void {
     if (this.human) this.turntable.remove(this.human.root);
-    this.human = new Humanoid(3, PREVIEW_COLOR, skin);
+    this.human = new Humanoid(0, PREVIEW_COLOR, skin);
+    // 고를 때마다 앞쪽(살짝 비스듬히)부터 보여 준다
+    this.turntable.rotation.y = -0.35;
     this.turntable.add(this.human.root);
   }
 
@@ -149,14 +178,17 @@ export function mountShop(root: HTMLElement): () => void {
     $('shop-msg').classList.toggle('ok', ok);
   };
 
+  const pics = skinThumbs();
+  const owned0 = (p: AccountProfile) => p.skins.includes(selected);
   const render = (p: AccountProfile) => {
     $('shop-wallet').innerHTML = `${coinText(p.coins)} <small>${ECO.currency.name}</small>`;
     $('shop-grid').innerHTML = Object.entries(ECO.skins)
       .map(([id, s]) => {
         const owned = p.skins.includes(id);
-        const state = p.skin === id ? '<b class="tag on">장착 중</b>' : owned ? '<b class="tag">보유</b>' : `<b class="price${p.coins < s.price ? ' short' : ''}">${coinText(s.price)}</b>`;
-        return `<button type="button" class="skin-card r-${s.rarity}${id === selected ? ' sel' : ''}" data-skin="${id}">
-          ${swatch(s)}<span class="sk-name">${escapeHtml(s.name)}</span><span class="sk-rarity">${RARITY[s.rarity]}</span>${state}</button>`;
+        const state = p.skin === id ? '<b class="sk-state on">장착 중</b>' : owned ? '<b class="sk-state">보유</b>' : `<b class="sk-state price${p.coins < s.price ? ' short' : ''}">${coinText(s.price)}</b>`;
+        const img = pics.get(id);
+        return `<button type="button" class="skin-card r-${s.rarity}${id === selected ? ' sel' : ''}" data-skin="${id}" title="${escapeHtml(s.name)} · ${RARITY[s.rarity]}">
+          ${img ? `<img src="${img}" alt="">` : ''}${state}<span class="sk-name">${escapeHtml(s.name)}</span></button>`;
       })
       .join('');
     for (const b of root.querySelectorAll<HTMLButtonElement>('.skin-card')) {
@@ -173,6 +205,7 @@ export function mountShop(root: HTMLElement): () => void {
     }
     $('pv-rarity').textContent = RARITY[s.rarity];
     $('pv-rarity').className = `pv-rarity r-${s.rarity}`;
+    $('pv-rarity').textContent = `${RARITY[s.rarity]}${owned0(p) ? '' : ` · ${coinText(s.price)}`}`;
     $('pv-name').textContent = s.name;
     $('pv-desc').textContent = s.desc;
     const act = $('pv-action') as HTMLButtonElement;

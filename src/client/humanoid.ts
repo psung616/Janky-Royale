@@ -1,11 +1,12 @@
 /**
- * 관절이 있는 사람 모델 (기본 도형으로 직접 만든 오리지널 로우폴리).
+ * 관절이 있는 사람 모델 (기본 도형으로 직접 만든 오리지널 모델). 옷차림·얼굴·머리는 outfit.ts 가 스킨대로 만든다(RC-023).
  * 골반 → 몸통 → 머리·팔(어깨·팔꿈치), 골반 → 다리(엉덩이·무릎). 걷기·달리기·낙하·낙하산·쓰러짐 자세를 움직인다.
  *
  * 회전 규칙: 아래로 늘어진 팔다리에서 rotation.x 음수 = 앞(+z)으로 든다, 양수 = 뒤로.
  */
 import * as THREE from 'three';
-import type { HatKind, SkinDef } from '../core/data.ts';
+import { DATA, type SkinDef } from '../core/data.ts';
+import { buildOutfit, fabricTexture, type Bone, type OutfitColors } from './outfit.ts';
 
 const ATTACK_TIME = 0.32;
 const SKIN = [0xf1c9a5, 0xe0ac83, 0xc68863, 0x8d5a3b, 0xf6d7bd];
@@ -50,13 +51,6 @@ export function makeMeleeModels(): Map<string, THREE.Group> {
   return out;
 }
 
-function limb(len: number, radius: number, mat: THREE.Material): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.CapsuleGeometry(radius, Math.max(0.01, len - radius * 2), 3, 8), mat);
-  m.position.y = -len / 2;
-  m.castShadow = true;
-  return m;
-}
-
 /** 무기 모델: 몸체 + 총열 + 개머리 + 색 띠 */
 export function makeGun(color: THREE.ColorRepresentation): { group: THREE.Group; accent: THREE.MeshLambertMaterial } {
   const g = new THREE.Group();
@@ -77,56 +71,6 @@ export function makeGun(color: THREE.ColorRepresentation): { group: THREE.Group;
   return { group: g, accent };
 }
 
-/** 스킨 모자 (머리 중심 기준, 앞 = +z) */
-export function makeHat(kind: HatKind, color: string): THREE.Group {
-  const g = new THREE.Group();
-  const mat = new THREE.MeshLambertMaterial({ color });
-  const dark = new THREE.MeshLambertMaterial({ color: new THREE.Color(color).multiplyScalar(0.7) });
-  if (kind === 'helmet') {
-    // 둥근 철모 + 둘레 챙
-    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat);
-    dome.position.y = 0.02;
-    dome.scale.set(1, 0.9, 1.05);
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.17, 0.025, 18), dark);
-    rim.position.y = 0.02;
-    g.add(dome, rim);
-  } else if (kind === 'cap') {
-    // 챙 모자
-    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.128, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat);
-    crown.position.y = 0.04;
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.014, 0.1), dark);
-    visor.position.set(0, 0.045, 0.14);
-    visor.rotation.x = 0.12;
-    g.add(crown, visor);
-  } else if (kind === 'beret') {
-    // 한쪽으로 기운 납작한 베레모
-    const top = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 8), mat);
-    top.scale.set(1.05, 0.32, 1);
-    top.position.set(0.03, 0.1, -0.01);
-    top.rotation.z = -0.25;
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.118, 0.014, 6, 18), dark);
-    band.rotation.x = Math.PI / 2;
-    band.position.y = 0.06;
-    g.add(top, band);
-  } else if (kind === 'bandana') {
-    // 이마 두건 + 뒤 매듭
-    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.122, 0.122, 0.05, 18, 1, true), mat);
-    band.position.y = 0.04;
-    (band.material as THREE.MeshLambertMaterial).side = THREE.DoubleSide;
-    const knot = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.04), mat);
-    knot.position.set(0, 0.04, -0.13);
-    for (const s of [-1, 1]) {
-      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.12, 0.012), mat);
-      tail.position.set(0.025 * s, -0.02, -0.14);
-      tail.rotation.z = 0.25 * s;
-      g.add(tail);
-    }
-    g.add(band, knot);
-  }
-  g.traverse((o) => (o.castShadow = true));
-  return g;
-}
-
 export class Humanoid {
   readonly root = new THREE.Group();
   private readonly hips = new THREE.Group();
@@ -140,7 +84,8 @@ export class Humanoid {
   private readonly legR = new THREE.Group();
   private readonly kneeL = new THREE.Group();
   private readonly kneeR = new THREE.Group();
-  readonly shirt: THREE.MeshLambertMaterial;
+  /** 몸 전체 재질(정점 색). 쓰러지면 world 가 회색으로 바랜다 */
+  readonly body: THREE.MeshStandardMaterial;
   private readonly vest: THREE.Mesh;
   private readonly gun: THREE.Group;
   private readonly gunAccent: THREE.MeshLambertMaterial;
@@ -155,86 +100,54 @@ export class Humanoid {
   /** 이번 프레임에 무기를 겨눈 자세인가 (조준 각을 팔·총에도 입힌다) */
   private aiming = false;
 
-  /** outfit: 상점 스킨 (옷 색·모자). 없거나 색이 null 이면 판마다 정해지는 기본 색 */
+  /** outfit: 상점 스킨. 없으면 기본 스킨. 스킨의 null 색은 판마다 정해지는 색(상의 = 플레이어 색) */
   constructor(id: number, color: number, outfit?: SkinDef) {
-    const skin = new THREE.MeshLambertMaterial({ color: SKIN[id % SKIN.length] });
-    const hair = new THREE.MeshLambertMaterial({ color: HAIR[(id * 7) % HAIR.length] });
-    const pants = new THREE.MeshLambertMaterial({ color: outfit?.pants ?? PANTS[(id * 3) % PANTS.length] });
-    const shoe = new THREE.MeshLambertMaterial({ color: 0x1e1a17 });
-    this.shirt = new THREE.MeshLambertMaterial({ color: outfit?.shirt ?? color });
+    const def = outfit ?? DATA.economy.skins[DATA.economy.defaultSkin]!;
+    const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
+    const colors: OutfitColors = {
+      skin: hex(SKIN[id % SKIN.length]!),
+      hair: def.hairColor ?? hex(HAIR[(id * 7) % HAIR.length]!),
+      top: def.topColor ?? hex(color),
+      bottom: def.bottomColor ?? hex(PANTS[(id * 3) % PANTS.length]!),
+    };
+    const built = buildOutfit(def, colors);
+    this.body = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0, map: fabricTexture() });
 
-    // 골반
+    // 뼈대
     this.hips.position.y = 0.95;
-    const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.16, 0.2), pants);
-    pelvis.castShadow = true;
-    this.hips.add(pelvis);
+    this.legL.position.set(built.legX, -0.04, 0);
+    this.legR.position.set(-built.legX, -0.04, 0);
+    this.kneeL.position.y = this.kneeR.position.y = -0.46;
+    this.torso.position.y = 0.06;
+    this.head.position.y = 0.66;
+    this.head.scale.setScalar(built.headScale);
+    this.armL.position.set(built.armX, 0.44, 0);
+    this.armR.position.set(-built.armX, 0.44, 0);
+    this.elbowL.position.y = this.elbowR.position.y = -0.3;
+    this.legL.add(this.kneeL);
+    this.legR.add(this.kneeR);
+    this.armL.add(this.elbowL);
+    this.armR.add(this.elbowR);
+    this.hips.add(this.legL, this.legR);
+    this.torso.add(this.head, this.armL, this.armR);
 
-    // 다리
-    for (const [leg, knee, x] of [
-      [this.legL, this.kneeL, 0.095],
-      [this.legR, this.kneeR, -0.095],
-    ] as const) {
-      leg.position.set(x, -0.04, 0);
-      leg.add(limb(0.46, 0.075, pants));
-      knee.position.y = -0.46;
-      knee.add(limb(0.44, 0.065, pants));
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.25), shoe);
-      foot.position.set(0, -0.45, 0.05);
-      foot.castShadow = true;
-      knee.add(foot);
-      leg.add(knee);
-      this.hips.add(leg);
+    // 관절마다 합친 메시 하나
+    const bones: Record<Bone, THREE.Group> = {
+      hips: this.hips, torso: this.torso, head: this.head, armL: this.armL, armR: this.armR,
+      elbowL: this.elbowL, elbowR: this.elbowR, legL: this.legL, legR: this.legR, kneeL: this.kneeL, kneeR: this.kneeR,
+    };
+    for (const [bone, geo] of Object.entries(built.parts) as [Bone, THREE.BufferGeometry][]) {
+      const m = new THREE.Mesh(geo, this.body);
+      m.castShadow = true;
+      bones[bone].add(m);
     }
 
-    // 몸통
-    this.torso.position.y = 0.06;
-    const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.16, 0.3, 4, 10), this.shirt);
-    chest.position.y = 0.26;
-    chest.scale.set(1.15, 1, 0.8);
-    chest.castShadow = true;
-    this.vest = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.36, 0.3), new THREE.MeshLambertMaterial({ color: 0x3e5a40 }));
-    this.vest.position.y = 0.27;
+    // 방어구 조끼 (주우면 보인다)
+    this.vest = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.34, 0.3), new THREE.MeshStandardMaterial({ color: 0x3e5a40, roughness: 0.9 }));
+    this.vest.position.y = 0.29;
     this.vest.visible = false;
     this.vest.castShadow = true;
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.1, 8), skin);
-    neck.position.y = 0.53;
-    this.torso.add(chest, this.vest, neck);
-
-    // 머리: 얼굴·머리카락·눈·코
-    this.head.position.y = 0.66;
-    const face = new THREE.Mesh(new THREE.SphereGeometry(0.115, 14, 12), skin);
-    face.scale.set(1, 1.12, 1.02);
-    face.castShadow = true;
-    const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.125, 14, 10, 0, Math.PI * 2, 0, Math.PI / 1.9), hair);
-    hairCap.position.set(0, 0.025, -0.012);
-    hairCap.rotation.x = -0.25;
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x1a1a1a });
-    for (const ex of [-0.04, 0.04]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 6), eyeMat);
-      eye.position.set(ex, 0.015, 0.108);
-      this.head.add(eye);
-    }
-    const nose = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.04, 0.03), skin);
-    nose.position.set(0, -0.015, 0.118);
-    this.head.add(face, hairCap, nose);
-    if (outfit && outfit.hat !== 'none') this.head.add(makeHat(outfit.hat, outfit.hatColor));
-    this.torso.add(this.head);
-
-    // 팔
-    for (const [arm, elbow, x] of [
-      [this.armL, this.elbowL, 0.215],
-      [this.armR, this.elbowR, -0.215],
-    ] as const) {
-      arm.position.set(x, 0.44, 0);
-      arm.add(limb(0.3, 0.055, this.shirt));
-      elbow.position.y = -0.3;
-      elbow.add(limb(0.27, 0.045, skin));
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), skin);
-      hand.position.y = -0.29;
-      elbow.add(hand);
-      arm.add(elbow);
-      this.torso.add(arm);
-    }
+    this.torso.add(this.vest);
 
     // 근접 무기: 오른손에 쥔다
     this.meleeHolder.position.y = -0.29;

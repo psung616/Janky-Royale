@@ -135,19 +135,44 @@ export interface BotsConfig {
   namePrefix: string;
 }
 
-export type HatKind = 'none' | 'helmet' | 'cap' | 'beret' | 'bandana';
+export const HAT_KINDS = ['none', 'beret', 'cap', 'helmet', 'beanie'] as const;
+export const TOP_KINDS = ['tee', 'hoodie', 'shirt', 'tank', 'jacket', 'tactical', 'ghillie', 'track', 'coat', 'puffer'] as const;
+export const BOTTOM_KINDS = ['jeans', 'cargo', 'shorts', 'track', 'ghillie'] as const;
+export const HAIR_KINDS = ['short', 'ponytail', 'bob'] as const;
+export type HatKind = (typeof HAT_KINDS)[number];
+export type TopKind = (typeof TOP_KINDS)[number];
+export type BottomKind = (typeof BOTTOM_KINDS)[number];
+export type HairKind = (typeof HAIR_KINDS)[number];
 export type SkinRarity = 'common' | 'rare' | 'epic' | 'legendary';
 
-/** 스킨: 옷 색(null = 판마다 정해지는 기본 색)과 모자 */
+/**
+ * 스킨(캐릭터 옷차림, RC-023): 몸·머리·상의·하의·신발·모자·소품. 색이 null 이면 판마다 정해지는 색.
+ * 모양은 클라이언트 outfit.ts 가 기본 도형으로 만든다. 꾸미기 전용(능력치 없음)
+ */
 export interface SkinDef {
   name: string;
   price: number;
   rarity: SkinRarity;
-  shirt: string | null;
-  pants: string | null;
+  desc: string;
+  body: 'male' | 'female';
+  hair: HairKind;
+  hairColor: string | null;
+  top: TopKind;
+  /** null = 경기에서 정해지는 플레이어 색 */
+  topColor: string | null;
+  /** 보조 색: 줄무늬·안쪽 옷·털 깃·넥타이·복면 */
+  accent: string;
+  bottom: BottomKind;
+  bottomColor: string | null;
+  boots: string;
   hat: HatKind;
   hatColor: string;
-  desc: string;
+  glasses: boolean;
+  mask: boolean;
+  gloves: boolean;
+  tie: boolean;
+  kneePads: boolean;
+  belt: boolean;
 }
 
 /** 게임 재화(경기마다 얻는 코인)와 스킨 상점 */
@@ -212,8 +237,12 @@ export function validateData(d: GameData): string[] {
   for (const [id, s] of Object.entries(eco.skins)) {
     if (!/^[a-z][a-z0-9_]*$/.test(id)) errors.push(`skin ${id}: id 는 영문 소문자`);
     if (!Number.isInteger(s.price) || s.price < 0) errors.push(`skin ${id}: 가격 오류`);
-    if (!['none', 'helmet', 'cap', 'beret', 'bandana'].includes(s.hat)) errors.push(`skin ${id}: 모자 ${s.hat} 모름`);
-    for (const c of [s.shirt, s.pants, s.hatColor]) if (c !== null && !hex.test(c)) errors.push(`skin ${id}: 색 ${c} 오류`);
+    if (!HAT_KINDS.includes(s.hat)) errors.push(`skin ${id}: 모자 ${s.hat} 모름`);
+    if (!TOP_KINDS.includes(s.top)) errors.push(`skin ${id}: 상의 ${s.top} 모름`);
+    if (!BOTTOM_KINDS.includes(s.bottom)) errors.push(`skin ${id}: 하의 ${s.bottom} 모름`);
+    if (!HAIR_KINDS.includes(s.hair)) errors.push(`skin ${id}: 머리 ${s.hair} 모름`);
+    if (s.body !== 'male' && s.body !== 'female') errors.push(`skin ${id}: 몸 ${s.body} 모름`);
+    for (const c of [s.hairColor, s.topColor, s.accent, s.bottomColor, s.boots, s.hatColor]) if (c !== null && !hex.test(c)) errors.push(`skin ${id}: 색 ${c} 오류`);
   }
   const tops = eco.rewards.placementBonus.map((b) => b.top);
   if (tops.some((t, i) => i > 0 && t <= tops[i - 1]!)) errors.push('placementBonus 의 top 은 오름차순');

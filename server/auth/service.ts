@@ -100,9 +100,11 @@ export async function verifyPassword(pw: string, stored: string): Promise<boolea
 /** 없는 계정으로 로그인할 때도 시간이 비슷하게 걸리도록 쓰는 가짜 해시 */
 const DUMMY_HASH = `scrypt$${'00'.repeat(16)}$${'00'.repeat(32)}`;
 
-/** 가진 스킨 (기본 스킨은 항상 포함, 목록에서 빠진 스킨은 뺀다) */
+/** 가진 스킨 (기본 스킨·무료 스킨은 항상 포함, 목록에서 빠진 스킨은 뺀다) */
 export function ownedSkins(a: Account, eco: EconomyConfig = DATA.economy): string[] {
-  return [eco.defaultSkin, ...a.skins.filter((s) => s !== eco.defaultSkin && eco.skins[s])];
+  const free = Object.entries(eco.skins).filter(([id, s]) => s.price === 0 && id !== eco.defaultSkin).map(([id]) => id);
+  const bought = a.skins.filter((s) => s !== eco.defaultSkin && eco.skins[s] && !free.includes(s));
+  return [eco.defaultSkin, ...free, ...bought];
 }
 
 /** 장착 스킨 (없거나 못 쓰는 스킨이면 기본) */

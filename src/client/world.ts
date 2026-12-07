@@ -406,7 +406,7 @@ export class World {
       if (life === 3) {
         g.rotation.set(-Math.PI / 2, rp.yaw, 0, 'YXZ');
         g.position.y = rp.alt + 0.15;
-        pm.human.shirt.color.lerp(new THREE.Color(0x777777), 0.02);
+        pm.human.body.color.lerp(new THREE.Color(0x777777), 0.02);
       } else if (pose === 'fall') {
         g.rotation.set(Math.PI / 2.3, rp.yaw, 0, 'YXZ');
       }
