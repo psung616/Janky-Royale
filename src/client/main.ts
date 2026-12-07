@@ -455,8 +455,8 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
   overlay.innerHTML = '';
   useSplash(false);
   screen = 'game';
-  if (msg.you === null) hud.addFeed('<i>관전 중 · 다음 판에 참가합니다</i>');
-  else hud.addFeed(`<i>수송기 탑승 · ${isTouch ? '<b>점프</b> 버튼으로' : '<kbd>Space</kbd> 로'} 뛰어내리세요</i>`);
+  if (msg.you === null) hud.showNotice('관전 중 · 다음 판에 참가합니다');
+  else hud.showNotice(`수송기 탑승 · ${isTouch ? '<b>점프</b> 버튼으로' : '<kbd>Space</kbd> 로'} 뛰어내리세요`);
 }
 
 function feedName(id: number | null): string {
@@ -479,7 +479,7 @@ function handleSnap(s: Snapshot): void {
   const ps = parseSnap(s);
   const before = g.snaps.at(-1)?.zone;
   if (before && before.toR >= before.r - 0.5 && ps.zone.toR < ps.zone.r - 0.5 && ps.zone.stage === 0) {
-    hud.addFeed('<i class="zone">첫 안전 구역이 표시되었습니다 (지도 M)</i>');
+    hud.showNotice('<i class="zone">첫 안전 구역이 표시되었습니다 (지도 M)</i>');
   }
   g.snaps.push(ps);
   if (g.snaps.length > 40) g.snaps.shift();
@@ -524,13 +524,14 @@ function handleSnap(s: Snapshot): void {
         break;
       case 'kill': {
         const weapon = weaponName(e.weapon);
-        hud.addFeed(
-          e.weapon === LEAVE_WEAPON
-            ? `${feedName(e.victim)} <span class="w">나감</span>`
-            : e.killer
-              ? `${feedName(e.killer)} <span class="w">${weapon ?? ''}</span> ${feedName(e.victim)}`
-              : `${feedName(e.victim)} <span class="w">자기장</span>`,
-        );
+        const leave = e.weapon === LEAVE_WEAPON;
+        hud.addKill({
+          killer: e.killer && !leave ? feedName(e.killer) : null,
+          victim: feedName(e.victim),
+          weaponId: leave ? LEAVE_WEAPON : e.killer ? e.weapon : null,
+          weaponName: leave ? '나감' : e.killer ? (weapon ?? '') : '자기장',
+          mine: e.killer === g.you && e.victim !== g.you ? 'kill' : e.victim === g.you ? 'death' : null,
+        });
         if (e.killer === g.you && e.victim !== g.you) {
           hud.hitMarker(true);
           sound.play('kill');
@@ -555,9 +556,9 @@ function handleSnap(s: Snapshot): void {
         break;
       case 'zone':
         if (e.stage === 'shrink') {
-          hud.addFeed('<i class="zone">자기장이 줄어듭니다!</i>');
+          hud.showNotice('<i class="zone">자기장이 줄어듭니다!</i>');
           sound.play('warn');
-        } else if (e.stage === 'wait') hud.addFeed('<i class="zone">새 안전 구역이 표시되었습니다</i>');
+        } else if (e.stage === 'wait') hud.showNotice('<i class="zone">새 안전 구역이 표시되었습니다</i>');
         break;
       case 'end':
         break;
@@ -664,12 +665,12 @@ input.onKey((code) => {
   if (code === 'KeyM') hud.toggleBigMap();
   if (world && (code === cameraSettings.shoulderKey || code === cameraSettings.shoulderRightKey || code === SHOULDER_TOGGLE)) {
     const changed = code === SHOULDER_TOGGLE ? (world.toggleShoulder(), true) : world.setShoulder(code === cameraSettings.shoulderKey);
-    if (changed) hud.addFeed(`<i>${world.shoulderIsLeft ? '왼쪽' : '오른쪽'} 어깨 시점</i>`);
+    if (changed) hud.showNotice(`${world.shoulderIsLeft ? '왼쪽' : '오른쪽'} 어깨 시점`);
   }
   if (code === 'KeyV') {
     viewMode = viewMode === 'first' ? 'third' : 'first';
     localStorage.setItem(VIEW_KEY, viewMode);
-    hud.addFeed(`<i>${viewMode === 'first' ? '1인칭' : '3인칭'} 시점</i>`);
+    hud.showNotice(`${viewMode === 'first' ? '1인칭' : '3인칭'} 시점`);
   }
   const meDead = game.you === null || game.body?.life === 'dead';
   if (code === 'Space' && meDead) cycleSpectate();

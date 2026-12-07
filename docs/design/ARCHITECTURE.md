@@ -34,7 +34,8 @@ src/client/      브라우저
   perf_overlay.ts FPS·드로우콜·삼각형 표시 (?fps)
   lighting.ts    렌더링 설정: sRGB·ACES 톤매핑, 코드로 만든 하늘 환경맵(PMREM), 품질 프로필(고화질/저사양), 상점 스튜디오 조명
   outfit.ts      스킨 → 관절별 합친 지오메트리(정점 색, 캐시): 얼굴·머리 모양·옷 10+5종·모자·소품, 옷감 텍스처 · 표면 종류(SURF, 정점 속성 surf → applySurfaces 셰이더, RC-029) · 거리별 상세도 Lod 0/1/2(world 가 거리로 setLod)
-  hud.ts         DOM HUD, 미니맵·전체 지도(건물 발자국), 대기실 화면, deviceIcon(🖥️/📱)
+  hud.ts         DOM HUD, 미니맵(화면 배율·가까운 지역 이름)·전체 지도(건물 발자국), 킬로그(4줄·아이콘)·가운데 안내 줄, deviceIcon(🖥️/📱)
+  hud_icons.ts   킬로그 무기 아이콘(인라인 SVG, RC-030)
   input.ts       키보드·마우스·포인터 잠금 (yaw, pitch = 조준 각) + 터치 값(touchMove·touchFire·touchSprint), press(키 코드)
   touch.ts       모바일 터치 조작: 조이스틱·시점 끌기·버튼 (버튼 → Input.press 로 키보드와 같은 길)
   splash.ts      첫 화면 배경: public/images/splash_battle.webp 를 꽉 차게 + 천천히 줌·섬광(FLASH_SPOTS)·먼지 효과. 타이틀·대기실 배경, 경기 중엔 멈춤

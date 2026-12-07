@@ -5,6 +5,36 @@ import type { GameData } from '../core/data.ts';
 import type { Item } from '../core/match.ts';
 import type { MapData } from '../core/map.ts';
 import type { ClientInfo, SelfState } from '../core/protocol.ts';
+import { weaponIcon } from './hud_icons.ts';
+
+/** 킬로그 (RC-030): 최대 줄 수 · 보이는 시간 · 사라지는 시간(초) */
+export const FEED_MAX = 4;
+export const FEED_LIFE = 5;
+export const FEED_FADE = 0.6;
+/** 가운데 안내 한 줄이 보이는 시간(초) */
+export const NOTICE_LIFE = 2;
+/** 미니맵에 쓰는 지역 이름 최대 개수 */
+export const MINI_LABELS = 3;
+
+/** 미니맵(가운데 cx·cz, 반 폭 half) 안에 있는 지역 중 가까운 것 max 개 (RC-030) */
+export function nearTowns<T extends { x: number; z: number }>(towns: readonly T[], cx: number, cz: number, half: number, max = MINI_LABELS): T[] {
+  return towns
+    .filter((t) => Math.abs(t.x - cx) < half && Math.abs(t.z - cz) < half)
+    .map((t) => ({ t, d: (t.x - cx) ** 2 + (t.z - cz) ** 2 }))
+    .sort((a, b) => a.d - b.d)
+    .slice(0, max)
+    .map((v) => v.t);
+}
+
+/** 킬로그 한 줄 내용 */
+export interface KillLine {
+  killer: string | null;
+  victim: string;
+  weaponId: string | null;
+  weaponName: string;
+  /** 내가 처치(kill)·내가 당함(death) — 눈에 띄게 */
+  mine: 'kill' | 'death' | null;
+}
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -59,6 +89,8 @@ export class Hud {
   private hitTimer = 0;
   private flashTimer = 0;
   private readonly feedItems: { el: HTMLElement; life: number }[] = [];
+  private readonly notice = $('notice');
+  private noticeLife = 0;
   private readonly lastHtml = new Map<HTMLElement, string>();
 
   /** 내용이 바뀐 경우에만 DOM 을 고친다 (매 프레임 innerHTML 재작성 방지) */
@@ -129,15 +161,7 @@ export class Hud {
         g.fill();
       }
     }
-    g.font = 'bold 15px system-ui, sans-serif';
-    g.textAlign = 'center';
-    g.lineWidth = 4;
-    g.strokeStyle = 'rgba(0,0,0,0.6)';
-    g.fillStyle = '#fff';
-    for (const t of map.towns) {
-      g.strokeText(t.name, P(t.x), P(t.z) - 36 * s);
-      g.fillText(t.name, P(t.x), P(t.z) - 36 * s);
-    }
+    // 지역 이름은 지도 그림에 새기지 않는다 (미니맵에서 확대되면 크고 흐려졌다) → 그릴 때마다 선명한 크기로 (RC-030)
     this.mapImage = cv;
   }
 
@@ -193,10 +217,15 @@ export class Hud {
     this.hit.style.opacity = this.hitTimer > 0 ? '1' : '0';
     this.flashTimer -= dt;
     this.flash.style.opacity = String(Math.max(0, this.flashTimer) * 2);
+    if (this.noticeLife > 0) {
+      this.noticeLife -= dt;
+      this.notice.style.opacity = String(Math.max(0, Math.min(1, this.noticeLife / 0.4)));
+      if (this.noticeLife <= 0) this.notice.hidden = true;
+    }
     for (let i = this.feedItems.length - 1; i >= 0; i--) {
       const f = this.feedItems[i]!;
       f.life -= dt;
-      if (f.life < 1) f.el.style.opacity = String(Math.max(0, f.life));
+      if (f.life < FEED_FADE) f.el.style.opacity = String(Math.max(0, f.life / FEED_FADE));
       if (f.life <= 0) {
         f.el.remove();
         this.feedItems.splice(i, 1);
@@ -218,12 +247,27 @@ export class Hud {
     this.flashTimer = 0.35;
   }
 
-  addFeed(html: string): void {
+  /** 킬로그 한 줄 (처치 소식만). 무기는 작은 아이콘, 내가 처치·당함이면 강조 (RC-030) */
+  addKill(k: KillLine): void {
+    const icon = weaponIcon(k.weaponId, k.weaponName) || `<span class="w">${escapeHtml(k.weaponName)}</span>`;
+    this.addFeed(k.killer ? `${k.killer} ${icon} ${k.victim}` : `${icon} ${k.victim}`, k.mine);
+  }
+
+  addFeed(html: string, mine: 'kill' | 'death' | null = null): void {
     const el = document.createElement('div');
     el.innerHTML = html;
+    if (mine) el.classList.add(mine === 'kill' ? 'mine-kill' : 'mine-death');
     this.feed.prepend(el);
-    this.feedItems.push({ el, life: 7 });
-    while (this.feedItems.length > 6) this.feedItems.shift()!.el.remove();
+    this.feedItems.push({ el, life: FEED_LIFE });
+    while (this.feedItems.length > FEED_MAX) this.feedItems.shift()!.el.remove();
+  }
+
+  /** 화면 가운데 아래 한 줄 안내 (시점·어깨·자기장·수송기). 새 안내가 오면 바꿔치기 (RC-030) */
+  showNotice(html: string): void {
+    this.notice.innerHTML = html;
+    this.notice.hidden = false;
+    this.notice.style.opacity = '1';
+    this.noticeLife = NOTICE_LIFE;
   }
 
   drawMaps(d: MapDraw, items: Iterable<Item>): void {
@@ -274,6 +318,10 @@ export class Hud {
 
   private drawMini(d: MapDraw): void {
     const map = this.map!;
+    // 화면 배율만큼 크게 그려 선명하게 (CSS 크기 × devicePixelRatio, RC-030)
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const want = Math.round((this.mini.clientWidth || 180) * dpr);
+    if (this.mini.width !== want) this.mini.width = this.mini.height = want;
     const g = this.mini.getContext('2d')!;
     const W = this.mini.width;
     const view = 160; // 미니맵이 보여 주는 폭(m)
@@ -304,7 +352,22 @@ export class Hud {
       g.stroke();
       g.setLineDash([]);
     }
-    this.drawArrow(g, W / 2, W / 2, d.yaw, 7);
+    // 지역 이름: 보이는 것 중 가까운 몇 개만, 작은 고정 크기
+    g.font = `700 ${Math.round(11 * dpr)}px Pretendard, 'Malgun Gothic', system-ui, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineWidth = 3 * dpr;
+    g.strokeStyle = 'rgba(0,0,0,0.55)';
+    g.fillStyle = 'rgba(255,255,255,0.92)';
+    for (const t of nearTowns(map.towns, d.px, d.pz, view / 2 - 8)) {
+      // 가장자리에서 잘리지 않게 안쪽으로 밀어 넣는다
+      const half = g.measureText(t.name).width / 2 + 4 * dpr;
+      const x = Math.max(half, Math.min(W - half, W / 2 + (t.x - d.px) * s));
+      const y = Math.max(10 * dpr, Math.min(W - 10 * dpr, W / 2 + (t.z - d.pz) * s));
+      g.strokeText(t.name, x, y);
+      g.fillText(t.name, x, y);
+    }
+    this.drawArrow(g, W / 2, W / 2, d.yaw, 7 * dpr);
     g.restore();
   }
 
@@ -333,6 +396,16 @@ export class Hud {
       g.beginPath();
       g.arc(P(px), P(pz), 5, 0, Math.PI * 2);
       g.fill();
+    }
+    g.font = "700 13px Pretendard, 'Malgun Gothic', system-ui, sans-serif";
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineWidth = 3;
+    g.strokeStyle = 'rgba(0,0,0,0.55)';
+    g.fillStyle = '#fff';
+    for (const t of map.towns) {
+      g.strokeText(t.name, P(t.x), P(t.z) - 30 * s);
+      g.fillText(t.name, P(t.x), P(t.z) - 30 * s);
     }
     this.drawArrow(g, P(d.px), P(d.pz), d.yaw, 9);
   }

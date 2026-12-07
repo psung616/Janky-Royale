@@ -1,4 +1,26 @@
 * { box-sizing: border-box; }
+/* HUD 공통 규칙 (RC-030): 색·투명도·모서리·글자 크기는 여기 한 곳에서 */
+:root {
+  --hud-bg: rgba(10, 16, 22, .46);
+  --hud-bg-soft: rgba(10, 16, 22, .3);
+  --hud-line: rgba(255, 255, 255, .28);
+  --hud-radius: 8px;
+  --hud-radius-sm: 6px;
+  --hud-pill: 999px;
+  --hud-text: #f2f2f2;
+  --hud-dim: #b9c4ce;
+  --hud-accent: #ffd166;
+  --hud-danger: #ff5a5a;
+  --hud-info: #7cc0ff;
+  --hud-fs: 13px;
+  --hud-fs-sm: 11px;
+  --hud-edge: 14px;
+  --mini: 180px;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+}
 html, body { margin: 0; height: 100%; overflow: hidden; background: #14202b; color: #f2f2f2;
   font-family: 'Pretendard', 'Malgun Gothic', system-ui, sans-serif; user-select: none; }
 #view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
@@ -35,17 +57,29 @@ button.primary:disabled { opacity: .5; cursor: default; }
 
 /* ---- HUD ---- */
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; text-shadow: 0 1px 2px rgba(0,0,0,.8); }
-#zone-info { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); font-weight: 700; font-size: 16px;
+#zone-info { position: absolute; top: calc(var(--hud-edge) + var(--safe-t)); left: 50%; transform: translateX(-50%); font-weight: 700; font-size: 16px;
   background: rgba(0,0,0,.35); padding: 4px 14px; border-radius: 99px; }
 #zone-info:empty { display: none; }
 #zone-info.shrinking { color: #7cc0ff; }
 #outside-warn { position: absolute; top: 50px; left: 50%; transform: translateX(-50%); color: #fff; font-weight: 800;
   background: rgba(40,110,255,.7); padding: 6px 16px; border-radius: 8px; animation: pulse 1s infinite; }
 @keyframes pulse { 50% { opacity: .6; } }
-#top-right { position: absolute; top: 14px; right: 16px; text-align: right; }
-#alive { font-size: 18px; font-weight: 800; background: rgba(0,0,0,.35); display: inline-block; padding: 4px 12px; border-radius: 8px; }
-#feed { margin-top: 8px; display: flex; flex-direction: column; gap: 3px; font-size: 14px; }
-#feed > div { background: rgba(0,0,0,.35); padding: 3px 10px; border-radius: 6px; align-self: flex-end; }
+/* 오른쪽 위: 생존 수 → 미니맵, 그 아래 킬로그 (RC-030) */
+#top-right { position: absolute; top: calc(var(--hud-edge) + var(--safe-t)); right: calc(var(--hud-edge) + var(--safe-r));
+  display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+#alive { font-size: 15px; font-weight: 800; background: var(--hud-bg); padding: 3px 10px; border-radius: var(--hud-radius); }
+#feed { position: absolute; top: calc(var(--hud-edge) + var(--safe-t) + 34px + var(--mini) + 10px); right: calc(var(--hud-edge) + var(--safe-r));
+  display: flex; flex-direction: column; gap: 3px; font-size: var(--hud-fs); align-items: flex-end; max-width: 46vw; }
+#feed > div { background: var(--hud-bg-soft); padding: 2px 9px; border-radius: var(--hud-radius-sm); display: flex; align-items: center; gap: 6px;
+  white-space: nowrap; border: 1px solid transparent; }
+#feed > div.mine-kill { border-color: var(--hud-accent); background: rgba(70, 52, 8, .55); }
+#feed > div.mine-death { border-color: var(--hud-danger); background: rgba(80, 14, 14, .55); }
+#feed .wicon { width: 30px; height: 11px; color: #d9e3ec; flex: none; }
+/* 가운데 아래 한 줄 안내 (시점·어깨·자기장·수송기, RC-030) */
+#notice { position: absolute; bottom: calc(126px + var(--safe-b)); left: 50%; transform: translateX(-50%); background: var(--hud-bg);
+  padding: 4px 14px; border-radius: var(--hud-pill); font-size: var(--hud-fs); font-weight: 700; white-space: nowrap; }
+#notice i { font-style: normal; }
+#notice i.zone { color: var(--hud-info); }
 #feed b.me { color: #ffd166; }
 #feed .w { color: #c8d2db; font-size: 12px; margin: 0 4px; }
 #feed i { font-style: normal; color: #d9e3ec; }
@@ -67,32 +101,35 @@ button.primary:disabled { opacity: .5; cursor: default; }
   background: rgba(0,0,0,.5); border-radius: 9px; overflow: hidden; }
 #progress i { position: absolute; inset: 0 auto 0 0; background: #ffd166; }
 #progress span { position: relative; display: block; text-align: center; font-size: 12px; line-height: 18px; font-weight: 700; color: #000; text-shadow: none; }
-#bottom { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
-#slots { display: flex; gap: 8px; }
-.slot { min-width: 150px; background: rgba(0,0,0,.45); border: 2px solid transparent; border-radius: 8px; padding: 6px 10px;
+/* 아래 가장자리에 붙인 작은 핫바·얇은 체력바 (RC-030: 캐릭터 다리와 덜 겹치게) */
+#bottom { position: absolute; bottom: calc(10px + var(--safe-b)); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 5px; }
+#slots { display: flex; gap: 6px; }
+.slot { min-width: 104px; background: var(--hud-bg); border: 1.5px solid transparent; border-radius: var(--hud-radius-sm); padding: 3px 8px; font-size: 12px;
   display: flex; gap: 8px; align-items: center; }
-.slot.on { border-color: #ffd166; }
-.slot.melee { min-width: 110px; }
+.slot.on { border-color: var(--hud-accent); }
+.slot.melee { min-width: 78px; }
 .slot b { color: #8899a8; }
 .slot span { font-weight: 700; flex: 1; text-align: left; }
 .slot .empty { color: #6b7a88; font-weight: 400; }
-.slot em { font-style: normal; font-size: 20px; font-weight: 800; }
-.slot small { font-size: 13px; color: #b9c4ce; }
-#hpbar { position: relative; width: 340px; height: 16px; background: rgba(0,0,0,.5); border-radius: 8px; overflow: hidden; border: 1px solid rgba(255,255,255,.25); }
-#hpbar i { position: absolute; inset: 0 auto 0 0; background: #f2f2f2; transition: width .15s; }
-#hpbar.low i { background: #ff5a5a; }
-#hpbar span { position: relative; display: block; text-align: center; font-size: 11px; line-height: 16px; font-weight: 800; color: #222; text-shadow: none; }
-#inv { display: flex; gap: 14px; font-size: 13px; color: #d9e3ec; }
-#minimap { position: absolute; right: 16px; bottom: 16px; width: 200px; height: 200px; border-radius: 10px; border: 2px solid rgba(255,255,255,.35); }
+.slot em { font-style: normal; font-size: 15px; font-weight: 800; }
+.slot small { font-size: var(--hud-fs-sm); color: var(--hud-dim); }
+/* 체력: 6px 막대 + 오른쪽에 숫자 */
+#hpbar { position: relative; width: 300px; height: 6px; background: rgba(0,0,0,.5); border-radius: var(--hud-pill); border: 1px solid var(--hud-line); }
+#hpbar i { position: absolute; inset: 0 auto 0 0; background: #f2f2f2; transition: width .15s; border-radius: var(--hud-pill); }
+#hpbar.low i { background: var(--hud-danger); }
+#hpbar span { position: absolute; left: calc(100% + 8px); top: 50%; transform: translateY(-50%); font-size: 12px; font-weight: 800; }
+#inv { display: flex; gap: 12px; font-size: var(--hud-fs-sm); color: var(--hud-dim); }
+#inv kbd { font-size: 10px; padding: 0 4px; }
+#minimap { width: var(--mini); height: var(--mini); border-radius: var(--hud-radius); border: 1.5px solid var(--hud-line); }
 #damage-flash { position: absolute; inset: 0; opacity: 0; box-shadow: inset 0 0 160px 40px rgba(220,0,0,.8); }
 /* 조준점을 가리지 않게 핫바 위로, 작게. 3초 뒤 옅어진다 (RC-028) */
-#lock-hint { position: absolute; bottom: 132px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.38);
+#lock-hint { position: absolute; bottom: calc(96px + var(--safe-b)); left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.38);
   padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; animation: lock-hint-fade .8s ease 3s forwards; }
 @keyframes lock-hint-fade { to { opacity: .5; } }
 #bigmap { position: fixed; inset: 0; display: grid; place-items: center; align-content: center; background: rgba(0,0,0,.55); z-index: 8; pointer-events: none; }
 #bigmap canvas { width: min(80vh, 90vw); height: min(80vh, 90vw); border-radius: 12px; border: 2px solid rgba(255,255,255,.4); }
 #bigmap p { margin: 8px; }
-#leave-btn { position: absolute; top: 14px; left: 16px; pointer-events: auto; cursor: pointer;
+#leave-btn { position: absolute; top: calc(var(--hud-edge) + var(--safe-t)); left: calc(var(--hud-edge) + var(--safe-l)); pointer-events: auto; cursor: pointer;
   font: inherit; font-weight: 700; color: #fff; background: rgba(150,30,30,.85); border: 1px solid rgba(255,255,255,.4); border-radius: 8px; padding: 6px 16px; }
 #leave-btn:hover { background: rgba(190,40,40,.95); }
 #feed b.bot { color: #a9b4bf; font-weight: 600; }
@@ -129,27 +166,29 @@ body.touch { touch-action: none; -webkit-touch-callout: none; -webkit-user-selec
 #touch .tbtns { position: absolute; right: calc(14px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom));
   width: 250px; height: 250px; pointer-events: none; }
 .tbtn { position: absolute; pointer-events: auto; width: 56px; height: 56px; border-radius: 50%; touch-action: none;
-  border: 2px solid rgba(255,255,255,.5); background: rgba(0,0,0,.35); color: #fff; font: 700 13px system-ui, sans-serif;
-  -webkit-tap-highlight-color: transparent; }
-.tbtn.down { background: rgba(255,209,102,.6); color: #2b1d05; }
-.tbtn.t-fire { right: 0; bottom: 0; width: 92px; height: 92px; font-size: 17px; background: rgba(200,40,40,.45); }
+  border: 2px solid rgba(255,255,255,.45); background: var(--hud-bg-soft); color: #fff; font: 700 13px system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent; transition: transform .06s; }
+.tbtn.down { background: rgba(255,209,102,.6); color: #2b1d05; transform: scale(.92); }
+/* 오른쪽 아래(엄지 범위): 사격(가장 큼)·조준·점프·장전·줍기만 (RC-030) */
+.tbtn.t-fire { right: 0; bottom: 0; width: 92px; height: 92px; font-size: 17px; background: rgba(200,40,40,.42); }
 .tbtn.t-fire.down { background: rgba(255,80,80,.75); color: #fff; }
-.tbtn.t-jump { right: 108px; bottom: 4px; }
-.tbtn.t-pickup { right: 96px; bottom: 74px; }
-.tbtn.t-reload { right: 30px; bottom: 106px; }
-.tbtn.t-heal { right: 0; bottom: 178px; width: 46px; height: 46px; font-size: 12px; }
-.tbtn.t-swap { right: 56px; bottom: 178px; width: 46px; height: 46px; font-size: 12px; }
-.tbtn.t-aim { right: 166px; bottom: 60px; }
+.tbtn.t-jump { right: 108px; bottom: 2px; }
+.tbtn.t-pickup { right: 100px; bottom: 74px; }
+.tbtn.t-reload { right: 22px; bottom: 108px; }
+.tbtn.t-aim { right: 172px; bottom: 44px; }
 .tbtn.t-aim.on { background: rgba(255,197,49,.75); color: #2a1a00; }
-.tbtn.t-shoulder { right: 224px; bottom: 178px; width: 46px; height: 46px; font-size: 12px; }
-.tbtn.t-map { right: 112px; bottom: 178px; width: 46px; height: 46px; font-size: 12px; }
-.tbtn.t-view { right: 168px; bottom: 178px; width: 46px; height: 46px; font-size: 12px; }
-/* 터치 버튼과 겹치지 않게 HUD 를 작게·옮긴다 */
-body.touch #minimap { right: auto; bottom: auto; left: calc(12px + env(safe-area-inset-left)); top: 56px; width: 110px; height: 110px; }
+/* 자주 안 쓰는 버튼: 위 가장자리에 작은 알약 한 줄 (나가기 옆) */
+#touch .tbtns-top { position: absolute; top: calc(8px + var(--safe-t)); left: calc(124px + var(--safe-l)); display: flex; gap: 6px; pointer-events: none; }
+#touch .tbtns-top .tbtn { position: static; width: auto; height: 30px; padding: 0 12px; border-radius: var(--hud-pill); font-size: 12px; border-width: 1.5px; }
+/* 휴대폰: 미니맵 작게 오른쪽 위, 킬로그는 왼쪽 위(위 버튼 줄 아래), 자기장 안내는 그 아래 가운데 */
+body.touch { --mini: 116px; --hud-edge: 8px; }
 body.touch #leave-btn { padding: 4px 12px; font-size: 13px; }
-body.touch #bottom { bottom: 8px; transform: translateX(-50%) scale(.72); transform-origin: bottom center; }
-body.touch #top-right { transform: scale(.85); transform-origin: top right; right: calc(12px + env(safe-area-inset-right)); top: 8px; }
-body.touch #feed { font-size: 12px; }
+body.touch #bottom { transform: translateX(-50%) scale(.85); transform-origin: bottom center; bottom: calc(6px + var(--safe-b)); }
+body.touch #alive { font-size: 12px; }
+body.touch #feed { top: calc(48px + var(--safe-t)); left: calc(var(--hud-edge) + var(--safe-l)); right: auto; align-items: flex-start; font-size: 12px; max-width: 40vw; }
+body.touch #zone-info { top: calc(46px + var(--safe-t)); font-size: 13px; }
+body.touch #notice { bottom: calc(96px + var(--safe-b)); font-size: 12px; }
+body.touch #lock-hint { display: none; }
 body.touch #center-msg { font-size: 18px; }
 body.touch .panel { padding: 18px 20px; min-width: 0; }
 body.touch .panel h1 { font-size: 34px; }

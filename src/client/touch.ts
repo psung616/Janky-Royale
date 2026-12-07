@@ -32,6 +32,10 @@ const BUTTONS: ButtonDef[] = [
   { id: 'shoulder', label: '어깨' },
 ];
 
+/** 자주 안 쓰는 버튼 → 위 가장자리 한 줄 (RC-030). 나머지는 오른쪽 아래 엄지 범위 */
+const TOP_IDS = new Set(['shoulder', 'view', 'map', 'swap', 'heal']);
+const btnHtml = (b: ButtonDef) => `<button type="button" class="tbtn t-${b.id}" data-id="${b.id}">${b.label}</button>`;
+
 type Role = { kind: 'stick'; ox: number; oy: number } | { kind: 'look' | 'fire'; lx: number; ly: number };
 
 export class TouchControls {
@@ -50,7 +54,8 @@ export class TouchControls {
     root.hidden = true;
     root.innerHTML = `
       <div class="stick-base" hidden><div class="stick-knob"></div></div>
-      <div class="tbtns">${BUTTONS.map((b) => `<button type="button" class="tbtn t-${b.id}" data-id="${b.id}">${b.label}</button>`).join('')}</div>`;
+      <div class="tbtns">${BUTTONS.filter((b) => !TOP_IDS.has(b.id)).map(btnHtml).join('')}</div>
+      <div class="tbtns-top">${BUTTONS.filter((b) => TOP_IDS.has(b.id)).map(btnHtml).join('')}</div>`;
     document.body.appendChild(root);
     this.root = root;
     this.base = root.querySelector<HTMLElement>('.stick-base')!;
