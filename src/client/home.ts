@@ -1,6 +1,6 @@
 /**
  * 로그인한 회원의 메인 화면 (전체 화면, RC-022).
- * 왼쪽 사이드바: 맨 위 GAME START(노란색 강조) · 가운데 상점 · 맨 아래 설정·내 계정.
+ * 맨 위 가로 막대: 왼쪽에 게임 이름. 그 아래 왼쪽 사이드바: 맨 위 GAME START(노란색 강조) · 가운데 상점 · 맨 아래 설정·내 계정.
  * 오른쪽 칸에 고른 탭(상점·설정·내 계정)을 그린다. 처음엔 상점.
  */
 import { DATA } from '../core/data.ts';
@@ -43,11 +43,9 @@ export function showHome(root: HTMLElement, opts: HomeOptions): void {
   clearPane();
   root.innerHTML = `
     <div class="screen home">
+      <header class="home-top"><span class="home-logo">${escapeHtml(GAME_TITLE)}</span></header>
       <aside class="sidebar">
-        <button type="button" class="game-start" id="home-start">
-          <span class="gs-text">GAME START</span>
-          <span class="gs-sub">${escapeHtml(GAME_TITLE)}</span>
-        </button>
+        <button type="button" class="game-start" id="home-start"><span class="gs-text">GAME START</span></button>
         ${opts.error ? `<p class="error side-error">${escapeHtml(opts.error)}</p>` : ''}
         <nav class="side-mid">
           <button type="button" class="side-tab" data-tab="shop"><i>🛒</i><span>상점</span></button>

@@ -30,7 +30,7 @@ src/client/      브라우저
   splash.ts      첫 화면 배경: public/images/splash_battle.webp 를 꽉 차게 + 천천히 줌·섬광(FLASH_SPOTS)·먼지 효과. 타이틀·대기실 배경, 경기 중엔 멈춤
   settings.ts    감도 설정(마우스·터치 배율, localStorage)과 슬라이더 UI
   auth.ts        회원 화면(전체 화면: 로그인·가입·아이디 찾기·비밀번호 찾기), 토큰·프로필 localStorage, shopAction
-  home.ts        회원 메인 화면(전체 화면): 왼쪽 사이드바(GAME START·상점·설정·내 계정) + 오른쪽 탭 칸
+  home.ts        회원 메인 화면(전체 화면): 맨 위 가로 막대(왼쪽 게임 이름) + 왼쪽 사이드바(GAME START·상점·설정·내 계정) + 오른쪽 탭 칸
   shop.ts        상점 칸(mountShop → 정리 함수): 3D 미리보기(Humanoid + 별도 WebGL, 정리 때 dispose)·스킨 카드·구매/장착, coinText·earnHelp
   platform.ts    접속 환경 판별(웹/앱 = display-mode, PC/모바일 = pointer), 서비스 워커 등록, 모바일 전체 화면
 public/          그대로 dist/ 로 복사: manifest.webmanifest, sw.js(캐시 없음), icons/(scripts/make_icons.ts 로 생성), images/splash_battle.webp(첫 화면 그림, 사용자 제공)
