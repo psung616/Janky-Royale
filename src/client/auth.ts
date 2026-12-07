@@ -199,7 +199,9 @@ export function showAuthScreen(root: HTMLElement, mode: AuthMode, done: () => vo
       `<p class="sub"><b>${escapeHtml(st.email)}</b> 로 보낸 ${CODE_LENGTH}자리 인증번호를 입력하세요.<br/>메일이 안 보이면 스팸함도 확인하세요.</p>
       ${st.devCode ? `<p class="dev-code">테스트 모드 (실제 메일 발송 전) — 인증번호 <b>${st.devCode}</b></p>` : ''}
       <form>
-        <label><span>인증번호</span><input id="a-code" inputmode="numeric" autocomplete="one-time-code" maxlength="${CODE_LENGTH}" pattern="[0-9]*" placeholder="${'0'.repeat(CODE_LENGTH)}" /></label>
+        <div class="code-boxes" role="group" aria-label="인증번호 ${CODE_LENGTH}자리">
+          ${Array.from({ length: CODE_LENGTH }, (_, i) => `<input class="code-box" inputmode="numeric" pattern="[0-9]*" maxlength="${i === 0 ? CODE_LENGTH : 1}" aria-label="${i + 1}번째 숫자" autocomplete="${i === 0 ? 'one-time-code' : 'off'}" />`).join('')}
+        </div>
         <p class="auth-timer"></p>
         <div class="row">
           <button type="submit" class="primary">확인</button>
@@ -231,14 +233,60 @@ export function showAuthScreen(root: HTMLElement, mode: AuthMode, done: () => vo
     };
     root.querySelector<HTMLButtonElement>('#a-change')!.onclick = () => emailStep(purpose);
     // 숫자 말고는 지운다 (붙여넣기 포함)
-    const codeEl = field('a-code');
-    codeEl.addEventListener('input', () => (codeEl.value = codeEl.value.replace(/\D/g, '').slice(0, CODE_LENGTH)));
+    const boxes = [...root.querySelectorAll<HTMLInputElement>('.code-box')];
+    const form = root.querySelector('form')!;
+    const readCode = () => boxes.map((b) => b.value).join('');
+    /** i 번째 칸부터 숫자들을 차례로 채운다 (붙여넣기·휴대폰 자동 입력은 여러 자리가 한꺼번에 온다). 다 차면 바로 확인 */
+    const fillFrom = (i: number, digits: string) => {
+      let k = i;
+      for (const d of digits) {
+        if (k >= boxes.length) break;
+        boxes[k]!.value = d;
+        k++;
+      }
+      const filled = boxes.every((b) => b.value !== '');
+      boxes[filled ? boxes.length - 1 : Math.min(k, boxes.length - 1)]!.focus();
+      if (filled) form.requestSubmit();
+    };
+    boxes.forEach((box, i) => {
+      box.addEventListener('focus', () => box.select());
+      box.addEventListener('input', () => {
+        const digits = box.value.replace(/\D/g, '');
+        box.value = '';
+        if (digits) fillFrom(i, digits);
+      });
+      box.addEventListener('paste', (e) => {
+        e.preventDefault();
+        const digits = (e.clipboardData?.getData('text') ?? '').replace(/\D/g, '').slice(0, CODE_LENGTH);
+        if (!digits) return;
+        // 6자리를 통째로 붙이면 첫 칸부터, 일부만이면 지금 칸부터
+        fillFrom(digits.length >= CODE_LENGTH ? 0 : i, digits);
+      });
+      box.addEventListener('keydown', (e) => {
+        if (e.key === 'Backspace' && box.value === '' && i > 0) {
+          e.preventDefault();
+          boxes[i - 1]!.value = '';
+          boxes[i - 1]!.focus();
+        } else if (e.key === 'ArrowLeft' && i > 0) {
+          e.preventDefault();
+          boxes[i - 1]!.focus();
+        } else if (e.key === 'ArrowRight' && i < boxes.length - 1) {
+          e.preventDefault();
+          boxes[i + 1]!.focus();
+        }
+      });
+    });
     onSubmit(async () => {
-      const code = codeEl.value.trim();
+      const code = readCode();
       const bad = checkCode(code);
       if (bad) return say(bad);
       const r = await api('verify', { email: st.email, purpose, code });
-      if (!r.ok) return say(r.error);
+      if (!r.ok) {
+        // 틀리면 칸을 비우고 첫 칸부터 다시
+        for (const b of boxes) b.value = '';
+        boxes[0]!.focus();
+        return say(r.error);
+      }
       st.ticket = String(r.ticket ?? '');
       if (purpose === 'signup') signupStep();
       else if (purpose === 'reset-pw') resetStep();

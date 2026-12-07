@@ -212,6 +212,9 @@ body.touch #overlay { overflow-y: auto; }
 .panel.auth .sub { font-size: 14px; line-height: 1.5; }
 .panel.auth .auth-msg { min-height: 1.3em; margin: 10px 0 4px; font-size: 14px; }
 .panel.auth .auth-msg.ok { color: #7ee08f; }
+.code-boxes { display: flex; gap: 8px; justify-content: center; margin: 10px 0 2px; }
+.panel.auth input.code-box { width: 46px; height: 56px; padding: 0; text-align: center; font-size: 26px; font-weight: 700; border-radius: 10px; caret-color: #ffd166; }
+.panel.auth input.code-box:focus { outline: none; border-color: #ffd166; box-shadow: 0 0 0 2px rgba(255,209,102,.35); }
 .panel.auth .auth-timer { margin: 4px 0 0; font-size: 13px; color: #ffd166; min-height: 1.2em; }
 .panel.auth .dev-code { margin: 6px auto; padding: 6px 10px; border: 1px dashed #ffd166; border-radius: 8px; font-size: 13px; color: #ffe2a0; display: inline-block; }
 .panel.auth .found-id { font-size: 26px; font-weight: 700; color: #ffd166; margin: 10px 0 16px; letter-spacing: 1px; }
@@ -230,4 +233,5 @@ button.link:hover { color: #cfe3ff; }
   .panel.auth h2 { font-size: 20px; }
   .panel.auth input { padding: 5px 10px; font-size: 15px; }
   .panel.auth .auth-msg { margin: 4px 0 2px; }
+  .panel.auth input.code-box { width: 38px; height: 44px; font-size: 22px; padding: 0; }
 }
