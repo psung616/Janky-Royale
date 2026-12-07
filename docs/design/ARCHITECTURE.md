@@ -39,6 +39,11 @@ src/client/      브라우저
   feedback.ts    손맛 순수 함수: 머리 명중 추정·맞은 방향·땅 종류·걸음 간격·흔들림 (RC-031)
   fx.ts          맞은 곳 조각(InstancedMesh)·총구 화염 (RC-031)
   fx_settings.ts 소리·손맛 설정 값 검사 (RC-031)
+  environment.ts 판정 없는 장식 배치(길·풀 금지 격자·소품·나무 모양) — 지도 시드로, 순수 함수 (RC-032)
+  terrain.ts     땅 텍스처(캔버스) (RC-032)
+  trees.ts       나무 4종·칸별 InstancedMesh·잎 반투명 (RC-032)
+  foliage.ts     카메라 주변 풀숲·덤불 (RC-032)
+  props.ts       울타리·전봇대·드럼통·상자 (RC-032)
   input.ts       키보드·마우스·포인터 잠금 (yaw, pitch = 조준 각) + 터치 값(touchMove·touchFire·touchSprint), press(키 코드)
   touch.ts       모바일 터치 조작: 조이스틱·시점 끌기·버튼 (버튼 → Input.press 로 키보드와 같은 길)
   splash.ts      첫 화면 배경: public/images/splash_battle.webp 를 꽉 차게 + 천천히 줌·섬광(FLASH_SPOTS)·먼지 효과. 타이틀·대기실 배경, 경기 중엔 멈춤

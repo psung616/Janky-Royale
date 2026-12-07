@@ -6,9 +6,11 @@ import * as THREE from 'three';
 import type { Item } from '../core/match.ts';
 import { raycast, type MapData } from '../core/map.ts';
 import { buildBuildingMeshes } from './buildings.ts';
-import { GroundMask, roadPaths } from './environment.ts';
+import { GroundMask, planProps, roadPaths } from './environment.ts';
 import { groundTexture } from './terrain.ts';
 import { Trees } from './trees.ts';
+import { Foliage } from './foliage.ts';
+import { buildProps } from './props.ts';
 import { createRng } from '../core/rng.ts';
 import { DATA, type GameData, type SkinDef } from '../core/data.ts';
 import { isTouch } from './platform.ts';
@@ -163,6 +165,7 @@ export class World {
     fog.far = p.viewDistance;
     fog.near = p.viewDistance * 0.28;
     this.sky.setCloudCount(p.clouds);
+    this.foliage?.setDensity(p.foliage);
     this.scene.environment = p.environment ? skyEnvironment(this.renderer) : null;
     if (changed) refreshMaterials(this.scene);
     this.perf.setVisible(s.fps);
@@ -289,6 +292,10 @@ export class World {
     this.root.add(rock, crate);
 
     this.root.add(...buildBuildingMeshes(map));
+    // 판정 없는 장식: 소품(섬 전체 한 번)·풀숲·덤불(카메라 주변) — RC-032
+    this.root.add(...buildProps(planProps(map, this.roads, this.profile.props)));
+    this.foliage = new Foliage(map.seed, this.groundMask!, this.profile.foliage);
+    this.root.add(this.foliage.root);
   }
 
   private makePlane(): THREE.Group {
@@ -567,6 +574,7 @@ export class World {
   private readonly sunUp = new THREE.Vector3().crossVectors(SUN_DIR, this.sunRight).normalize();
   private readonly sunTmp = new THREE.Vector3();
   private trees: Trees | null = null;
+  private foliage: Foliage | null = null;
   private groundMask: GroundMask | null = null;
   private roads: { x: number; z: number }[][] = [];
   /** 1인칭 손 (first_person.ts) */
@@ -723,6 +731,7 @@ export class World {
     const dt = Math.min(0.25, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     this.sky.update(dt, this.camera.position);
+    this.foliage?.update(this.camera.position.x, this.camera.position.z);
     this.renderer.info.reset();
     if (this.post) this.post.render();
     else this.renderer.render(this.scene, this.camera);
