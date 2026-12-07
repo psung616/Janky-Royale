@@ -12,8 +12,7 @@ const SPIKE_PX = 400;
 
 const ACTION_KEYS: Record<string, Action> = {
   Space: 'jump',
-  KeyF: 'jump',
-  KeyE: 'pickup',
+  KeyF: 'pickup',
   KeyR: 'reload',
   KeyH: 'heal',
   Digit4: 'heal',

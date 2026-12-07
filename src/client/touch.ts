@@ -4,7 +4,7 @@
  * 버튼은 키 코드로 Input.press 를 부르므로 키보드와 같은 길로 처리된다.
  */
 import type { Input } from './input.ts';
-import { cameraSettings, settings } from './settings.ts';
+import { SHOULDER_TOGGLE, settings } from './settings.ts';
 
 /** 시점 회전: 화면 1px 당 라디안 (설정의 터치 감도 배율을 곱한다) */
 const LOOK_SENS = 0.0055;
@@ -22,7 +22,7 @@ interface ButtonDef {
 const BUTTONS: ButtonDef[] = [
   { id: 'fire', label: '사격' },
   { id: 'jump', label: '점프', key: 'Space' },
-  { id: 'pickup', label: '줍기', key: 'KeyE' },
+  { id: 'pickup', label: '줍기', key: 'KeyF' },
   { id: 'reload', label: '장전', key: 'KeyR' },
   { id: 'heal', label: '회복', key: 'KeyH' },
   { id: 'swap', label: '무기' },
@@ -99,7 +99,7 @@ export class TouchControls {
         this.input.touchAim = !this.input.touchAim;
         btn.classList.toggle('on', this.input.touchAim);
         return;
-      } else if (id === 'shoulder') this.input.press(cameraSettings.shoulderKey);
+      } else if (id === 'shoulder') this.input.press(SHOULDER_TOGGLE);
       else {
         const key = BUTTONS.find((b) => b.id === id)?.key;
         if (key) this.input.press(key);

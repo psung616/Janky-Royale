@@ -60,6 +60,7 @@ export const CAMERA = {
     shoulder: [0.3, 0.9],
     lift: [0, 0.5],
   },
-  /** 어깨 좌우 전환 기본 키 */
+  /** 왼쪽·오른쪽 어깨 시점 기본 키 (RC-029: Q 왼쪽, E 오른쪽) */
   shoulderKey: 'KeyQ',
+  shoulderRightKey: 'KeyE',
 } as const;

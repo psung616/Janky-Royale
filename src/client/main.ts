@@ -18,7 +18,7 @@ import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
 import { clientInfo, enterMobileFullscreen, isTouch, registerServiceWorker } from './platform.ts';
 import { TouchControls } from './touch.ts';
-import { bindCameraControls, bindGfxControls, bindSensControls, cameraControlsHtml, cameraSettings, gfxControlsHtml, keyLabel, sensControlsHtml } from './settings.ts';
+import { bindCameraControls, bindGfxControls, bindSensControls, cameraControlsHtml, cameraSettings, gfxControlsHtml, keyLabel, sensControlsHtml, SHOULDER_TOGGLE } from './settings.ts';
 import { CAMERA } from './camera_config.ts';
 import { aimAt } from './camera_rig.ts';
 import { Splash } from './splash.ts';
@@ -83,6 +83,8 @@ interface GameState {
   lastZoneKey: string;
   smoothX: number;
   smoothZ: number;
+  /** 마지막 입력 틱 직전 내 위치 — 틱(30Hz) 사이를 화면 프레임마다 이어 그린다 (RC-029, 낙하·이동 끊김 방지) */
+  prevPos: { x: number; z: number; alt: number } | null;
 }
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -199,8 +201,8 @@ const pcHelp = () => `
       <div class="help">
         <div><kbd>W A S D</kbd> 이동 · <kbd>Shift</kbd> 달리기 · <kbd>마우스</kbd> 시점</div>
         <div><kbd>클릭</kbd> 사격·주먹질 · <kbd>R</kbd> 장전 · <kbd>1</kbd><kbd>2</kbd> 총 · <kbd>3</kbd> 근접 무기·주먹</div>
-        <div><kbd>E</kbd> 줍기 · <kbd>H</kbd> 회복 · <kbd>M</kbd> 지도 · <kbd>Space</kbd> 점프·낙하</div>
-        <div><kbd>V</kbd> 1인칭 / 3인칭 전환 · <kbd>우클릭</kbd> 조준(확대) · <kbd>${keyLabel(cameraSettings.shoulderKey)}</kbd> 어깨 좌우</div>
+        <div><kbd>F</kbd> 줍기 · <kbd>H</kbd> 회복 · <kbd>M</kbd> 지도 · <kbd>Space</kbd> 점프·낙하</div>
+        <div><kbd>V</kbd> 1인칭 / 3인칭 전환 · <kbd>우클릭</kbd> 조준(확대) · <kbd>${keyLabel(cameraSettings.shoulderKey)}</kbd> / <kbd>${keyLabel(cameraSettings.shoulderRightKey)}</kbd> 왼쪽 / 오른쪽 어깨 시점</div>
       </div>`;
 
 /** 서버에 접속해 대기실로. 회원은 토큰을 실어 보내 계정 닉네임·스킨으로 들어간다 */
@@ -440,6 +442,7 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
     deathShown: false,
     lastZoneKey: '',
     smoothX: 0,
+    prevPos: null,
     smoothZ: 0,
   };
   const [x0, z0, x1, z1] = msg.plane;
@@ -582,6 +585,12 @@ function handleSnap(s: Snapshot): void {
           g.smoothZ += ez;
         }
       }
+      // 보정으로 옮겨진 만큼 직전 위치도 옮겨 틱 사이 보간이 튀지 않게 (가로 오차는 위 smooth 가 흡수)
+      if (prev && g.prevPos && prev.life === body.life) {
+        g.prevPos.x += body.x - prev.x;
+        g.prevPos.z += body.z - prev.z;
+        g.prevPos.alt += body.alt - prev.alt;
+      } else g.prevPos = null;
       g.body = body;
       if (life === 'dead' && !g.deathShown && !g.ended) {
         g.deathShown = true;
@@ -653,9 +662,9 @@ input.onKey((code) => {
   if (screen !== 'game' || !game) return;
   if (code === 'Escape') openLeaveConfirm();
   if (code === 'KeyM') hud.toggleBigMap();
-  if (code === cameraSettings.shoulderKey && world) {
-    world.toggleShoulder();
-    hud.addFeed(`<i>${world.shoulderIsLeft ? '왼쪽' : '오른쪽'} 어깨 시점</i>`);
+  if (world && (code === cameraSettings.shoulderKey || code === cameraSettings.shoulderRightKey || code === SHOULDER_TOGGLE)) {
+    const changed = code === SHOULDER_TOGGLE ? (world.toggleShoulder(), true) : world.setShoulder(code === cameraSettings.shoulderKey);
+    if (changed) hud.addFeed(`<i>${world.shoulderIsLeft ? '왼쪽' : '오른쪽'} 어깨 시점</i>`);
   }
   if (code === 'KeyV') {
     viewMode = viewMode === 'first' ? 'third' : 'first';
@@ -781,6 +790,7 @@ function sendInput(g: GameState): void {
   const b = g.body;
   if (b && (b.life === 'ground' || b.life === 'air')) {
     const p: Pending = { seq, mx, mz, sprint: input.sprint, healing: (g.me?.heal ?? 0) > 0, jump: act.includes('jump') };
+    g.prevPos = { x: b.x, z: b.z, alt: b.alt };
     stepBody(b, p, g.map, DATA.match.player, dt);
     g.pending.push(p);
     if (g.pending.length > 120) g.pending.shift();
@@ -803,6 +813,8 @@ function interpolated(g: GameState): Map<number, Omit<RenderPlayer, 'color'> & {
   }
   if (!a || !b) return new Map();
   const k = b.time > a.time ? Math.min(1, Math.max(0, (rt - a.time) / (b.time - a.time))) : 0;
+  // 수송기도 보간 (RC-029: 15Hz 스냅숏 그대로 쓰면 비행기·카메라가 끊겨 보였다)
+  lastPlane = { x: a.plane.x + (b.plane.x - a.plane.x) * k, z: a.plane.z + (b.plane.z - a.plane.z) * k, t: b.plane.t };
   const out = new Map<number, Omit<RenderPlayer, 'color'> & { hp: number }>();
   for (const [id, pb] of b.players) {
     const pa = a.players.get(id) ?? pb;
@@ -813,6 +825,7 @@ function interpolated(g: GameState): Map<number, Omit<RenderPlayer, 'color'> & {
   return out;
 }
 
+let lastPlane: { x: number; z: number; t: number } | null = null;
 let lastInterp: Map<number, Omit<RenderPlayer, 'color'> & { hp: number }> = new Map();
 
 function viewTarget(): { x: number; z: number; alt: number; yaw: number; life: number } | null {
@@ -823,9 +836,15 @@ function viewTarget(): { x: number; z: number; alt: number; yaw: number; life: n
     const b = g.body!;
     if (b.life === 'plane') {
       const s = g.snaps.at(-1);
-      return { x: s?.plane.x ?? 0, z: s?.plane.z ?? 0, alt: DATA.match.plane.altitude, yaw: input.yaw, life: 0 };
+      return { x: lastPlane?.x ?? s?.plane.x ?? 0, z: lastPlane?.z ?? s?.plane.z ?? 0, alt: DATA.match.plane.altitude, yaw: input.yaw, life: 0 };
     }
-    return { x: b.x + g.smoothX, z: b.z + g.smoothZ, alt: b.alt, yaw: input.yaw, life: LIFE_CODES.indexOf(b.life) };
+    // 틱 사이 비율만큼 직전 위치 → 지금 위치로 (한 틱 = 33ms 늦게 보이는 대신 매 프레임 부드럽게)
+    const pp = g.prevPos;
+    const k = Math.min(1, g.acc * DATA.match.tickRate);
+    const lx = pp ? pp.x + (b.x - pp.x) * k : b.x;
+    const lz = pp ? pp.z + (b.z - pp.z) * k : b.z;
+    const la = pp ? pp.alt + (b.alt - pp.alt) * k : b.alt;
+    return { x: lx + g.smoothX, z: lz + g.smoothZ, alt: la, yaw: input.yaw, life: LIFE_CODES.indexOf(b.life) };
   }
   let target = g.spectate !== null ? lastInterp.get(g.spectate) : undefined;
   if (!target || target.life === 3) {
@@ -838,7 +857,7 @@ function viewTarget(): { x: number; z: number; alt: number; yaw: number; life: n
   if (!target) return null;
   if (target.life === 0) {
     const s = g.snaps.at(-1);
-    return { x: s?.plane.x ?? 0, z: s?.plane.z ?? 0, alt: DATA.match.plane.altitude, yaw: target.yaw, life: 0 };
+    return { x: lastPlane?.x ?? s?.plane.x ?? 0, z: lastPlane?.z ?? s?.plane.z ?? 0, alt: DATA.match.plane.altitude, yaw: target.yaw, life: 0 };
   }
   return target;
 }
@@ -890,7 +909,7 @@ function frame(now: number): void {
 
   const [x0, z0, x1, z1] = g.planePath;
   const zone = latest?.zone ?? { x: 0, z: 0, r: DATA.match.zone.startRadius, toX: 0, toZ: 0, toR: DATA.match.zone.startRadius, stage: 0, timer: 0, phase: 0 };
-  w.updateWorld(dt, { x: latest?.plane.x ?? x0, z: latest?.plane.z ?? z0, t: latest?.plane.t ?? 0, yaw: Math.atan2(x1 - x0, z1 - z0) }, zone);
+  w.updateWorld(dt, { x: lastPlane?.x ?? latest?.plane.x ?? x0, z: lastPlane?.z ?? latest?.plane.z ?? z0, t: lastPlane?.t ?? latest?.plane.t ?? 0, yaw: Math.atan2(x1 - x0, z1 - z0) }, zone);
   if (view) {
     const mode = view.life === 0 ? 'plane' : view.life === 1 ? 'air' : 'ground';
     const meAlive = g.you !== null && g.body?.life !== 'dead';
@@ -924,7 +943,7 @@ function frame(now: number): void {
         bestD = d;
       }
     }
-    if (best) prompt = isTouch ? `${itemName(best)} — 줍기 버튼` : `[E] ${itemName(best)} 줍기`;
+    if (best) prompt = isTouch ? `${itemName(best)} — 줍기 버튼` : `[F] ${itemName(best)} 줍기`;
     const wpn = me.slot < 2 ? me.weapons[me.slot] : null;
     if (me.reload > 0 && wpn) progress = { label: '장전 중', k: 1 - me.reload / DATA.items.weapons[wpn.id]!.reload };
     if (me.heal > 0) progress = { label: '회복 중', k: 0.5 };

@@ -591,9 +591,17 @@ export class World {
   /** 카메라에 가까워 반투명하게 만든 나무 잎 (인스턴스 번호) */
   private fadedLeaves = new Set<number>();
 
-  /** 어깨 좌우 전환 (키·터치 버튼) */
+  /** 어깨 좌우 전환 (터치 버튼) */
   toggleShoulder(): void {
     this.shoulderSide = -this.shoulderSide;
+  }
+
+  /** 왼쪽(Q)·오른쪽(E) 어깨 시점으로 (RC-029). 이미 그쪽이면 false */
+  setShoulder(left: boolean): boolean {
+    const side = left ? -1 : 1;
+    if (this.shoulderSide === side) return false;
+    this.shoulderSide = side;
+    return true;
   }
 
   get shoulderIsLeft(): boolean {
