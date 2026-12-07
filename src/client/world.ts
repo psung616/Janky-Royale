@@ -9,7 +9,7 @@ import { buildBuildingMeshes } from './buildings.ts';
 import { createRng } from '../core/rng.ts';
 import { DATA, type GameData, type SkinDef } from '../core/data.ts';
 import { isTouch } from './platform.ts';
-import { Humanoid, makeGun, makeMeleeModels, type HeldKind, type Pose } from './humanoid.ts';
+import { Humanoid, makeGun, makeMeleeModels, type HeldKind, type Pose, DEATH_KNEEL, DEATH_TIME } from './humanoid.ts';
 import { applyQuality, qualityProfile, refreshMaterials, setupRenderer, skyEnvironment, SUN_DIR, tuneShadow, type QualityProfile } from './lighting.ts';
 import { cameraSettings, canvasMsaa, gfxSettings, onGfxChange } from './settings.ts';
 import type { GfxSettings } from './gfx_presets.ts';
@@ -46,6 +46,8 @@ interface PlayerMesh {
   lastX: number;
   lastZ: number;
   seen: boolean;
+  /** 지난 프레임 상태(0 수송기 · 1 낙하 · 2 땅 · 3 쓰러짐) — 쓰러지는 순간을 알아챈다 */
+  prevLife?: number;
 }
 
 export type ViewMode = 'first' | 'third';
@@ -453,6 +455,9 @@ export class World {
       const viewFar = Math.min(400, this.profile.viewDistance);
       const far = life === 3 ? d2 > 150 * 150 : life === 2 && d2 > viewFar * viewFar;
       g.visible = life !== 0 && !hideSelf && !far;
+      // 쓰러진 시간: 살아 있다가 쓰러지면 0 부터, 처음 볼 때 이미 쓰러져 있으면 다 끝난 것으로 (RC-029)
+      if (life === 3) pm.human.deathT = pm.prevLife === 3 ? pm.human.deathT + dt : pm.prevLife === undefined ? 99 : 0;
+      pm.prevLife = life;
       const moved = pm.seen ? Math.hypot(rp.x - pm.lastX, rp.z - pm.lastZ) : 0;
       pm.lastX = rp.x;
       pm.lastZ = rp.z;
@@ -474,8 +479,11 @@ export class World {
       const h = life === 2 ? held[rp.weapon] : undefined;
       pm.human.setHeld((h?.kind ?? null) as HeldKind, h?.id ?? null, h?.color ?? null);
       if (life === 3) {
-        g.rotation.set(-Math.PI / 2, rp.yaw, 0, 'YXZ');
-        g.position.y = rp.alt + 0.15;
+        // 주저앉은 뒤(DEATH_KNEEL) 옆으로 기울며 눕는다 — 가속하듯 (DEATH_TIME 에 끝)
+        const t = Math.max(0, Math.min(1, (pm.human.deathT - DEATH_KNEEL) / (DEATH_TIME - DEATH_KNEEL)));
+        const e = t * t;
+        g.rotation.set(-Math.PI / 2 * e, rp.yaw, 0.5 * e * (1 - e) * 4 * 0.25, 'YXZ');
+        g.position.y = rp.alt + 0.15 * e;
         pm.human.body.color.lerp(new THREE.Color(0x777777), 0.02);
       } else if (pose === 'fall') {
         g.rotation.set(Math.PI / 2.3, rp.yaw, 0, 'YXZ');

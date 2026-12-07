@@ -12,6 +12,24 @@ import { applySurfaces, buildOutfit, fabricTexture, type Bone, type Lod, type Ou
 const ATTACK_TIME = 0.32;
 /** 맨손: 때린 뒤 가드를 올리고 있는 시간(초) */
 const GUARD_HOLD = 1.5;
+/** 자세 전환 따라가는 빠르기(1/초) — 클수록 빠르게 */
+const POSE_BLEND = 18;
+/** 쓰러질 때: 주저앉는 시간 · 전체 시간(초) */
+export const DEATH_KNEEL = 0.3;
+export const DEATH_TIME = 0.8;
+/** 다리 길이(엉덩이~발바닥, 무릎이 조금 굽은 걸 감안) */
+const LEG_LEN = 0.9;
+
+/**
+ * 걸음새 (RC-029): 속도 → 다리 흔드는 크기(amp, rad)와 각속도(omega, rad/s).
+ * 디딘 발이 미끄러지지 않게 발 속도(다리 길이 × amp × omega)가 이동 속도와 같도록 omega 를 정한다.
+ */
+export function gait(sp: number): { amp: number; omega: number; run: number } {
+  const run = Math.max(0, Math.min(1, (sp - 5) / 3));
+  const amp = Math.min(1, sp / 4.5) * (0.55 + run * 0.4);
+  const omega = sp > 0.3 ? Math.min(13, sp / (LEG_LEN * Math.max(amp, 0.2))) : 0;
+  return { amp, omega, run };
+}
 const SKIN = [0xf1c9a5, 0xe0ac83, 0xc68863, 0x8d5a3b, 0xf6d7bd];
 const HAIR = [0x2b1d14, 0x4a3020, 0x6b4a2a, 0x111111, 0xb08850, 0x7a3b20];
 const PANTS = [0x2f3b4c, 0x3d3a33, 0x4a4f3a, 0x262626, 0x5a4636];
@@ -268,8 +286,36 @@ export class Humanoid {
     this.punchRight = !this.punchRight;
   }
 
-  /** movedDist: 이번 프레임에 이동한 거리, aimPitch: 조준 상하 각(위 +) — 머리·상체·팔·총이 따라간다 */
+  /** 쓰러진 뒤 지난 시간(초) — world 가 정한다 (처음 보는 쓰러진 몸은 큰 값 → 동작 없이 누운 채) */
+  deathT = 99;
+  private readonly blendJoints: THREE.Object3D[] = [];
+  private readonly prevRot: number[] = [];
+  private prevHipsY = 0.95;
+
+  /**
+   * movedDist: 이번 프레임에 이동한 거리, aimPitch: 조준 상하 각(위 +) — 머리·상체·팔·총이 따라간다.
+   * RC-029: 목표 자세를 계산한 뒤 관절마다 지난 프레임 자세에서 부드럽게 따라간다(서기·걷기·조준·주먹 전환이 툭 끊기지 않게)
+   */
   animate(dt: number, movedDist: number, pose: Pose, aimPitch = 0): void {
+    const J = this.blendJoints;
+    if (J.length === 0) J.push(this.legL, this.legR, this.armL, this.armR, this.kneeL, this.kneeR, this.elbowL, this.elbowR, this.torso, this.head, this.hips);
+    for (let i = 0; i < J.length; i++) {
+      const r = J[i]!.rotation;
+      this.prevRot[i * 3] = r.x;
+      this.prevRot[i * 3 + 1] = r.y;
+      this.prevRot[i * 3 + 2] = r.z;
+    }
+    this.prevHipsY = this.hips.position.y;
+    this.targetPose(dt, movedDist, pose, aimPitch);
+    const k = 1 - Math.exp(-POSE_BLEND * dt);
+    for (let i = 0; i < J.length; i++) {
+      const r = J[i]!.rotation;
+      r.set(this.prevRot[i * 3]! + (r.x - this.prevRot[i * 3]!) * k, this.prevRot[i * 3 + 1]! + (r.y - this.prevRot[i * 3 + 1]!) * k, this.prevRot[i * 3 + 2]! + (r.z - this.prevRot[i * 3 + 2]!) * k);
+    }
+    this.hips.position.y = this.prevHipsY + (this.hips.position.y - this.prevHipsY) * k;
+  }
+
+  private targetPose(dt: number, movedDist: number, pose: Pose, aimPitch: number): void {
     const instSpeed = dt > 0 ? movedDist / dt : 0;
     this.speed += (Math.min(instSpeed, 12) - this.speed) * Math.min(1, dt * 10);
     this.breath += dt;
@@ -314,6 +360,21 @@ export class Humanoid {
       this.kneeR.rotation.x = 0.2;
       return;
     }
+    if (pose === 'dead' && this.deathT < DEATH_KNEEL) {
+      // 쓰러지는 첫 동작: 무릎이 꺾이며 주저앉고 손을 앞으로 짚는다 (몸 전체 기울기는 world)
+      this.hips.position.y = 0.95 - 0.3;
+      L.x = -1.1;
+      R.x = -0.7;
+      this.kneeL.rotation.x = 1.9;
+      this.kneeR.rotation.x = 1.4;
+      AL.x = -0.9;
+      AR.x = -0.7;
+      this.elbowL.rotation.x = -0.2;
+      this.elbowR.rotation.x = -0.3;
+      this.torso.rotation.x = 0.35;
+      this.head.rotation.x = 0.3;
+      return;
+    }
     if (pose === 'dead') {
       AL.z = 0.9;
       AR.z = -0.4;
@@ -356,10 +417,9 @@ export class Humanoid {
     const AL = this.armL.rotation;
     const AR = this.armR.rotation;
     const sp = this.speed;
-    const run = Math.max(0, Math.min(1, (sp - 5) / 3)); // 0 걷기 ~ 1 전력 질주
-    const amp = Math.min(1, sp / 4.5) * (0.55 + run * 0.4);
-    // 보폭: 빠를수록 다리가 빨리 돈다
-    this.phase += dt * (sp * 1.7 + (sp > 0.3 ? 2 : 0));
+    // 0 걷기 ~ 1 전력 질주. 발이 미끄러지지 않는 빠르기로 다리를 흔든다 (gait)
+    const { amp, omega, run } = gait(sp);
+    this.phase += dt * omega;
     const s = Math.sin(this.phase);
     const c = Math.cos(this.phase);
 
@@ -371,6 +431,9 @@ export class Humanoid {
       this.hips.position.y = 0.95 + Math.abs(s) * 0.04 * amp - run * 0.03;
       this.hips.rotation.y = s * 0.08 * amp;
       this.torso.rotation.y = -s * 0.12 * amp;
+      // 무게 이동: 디딘 다리 쪽으로 골반이 기울고 상체는 반대로 균형
+      this.hips.rotation.z = -s * 0.06 * amp;
+      this.torso.rotation.z = s * 0.04 * amp;
       this.torso.rotation.x = 0.06 + run * 0.22; // 달릴 때 앞으로 숙인다
     } else {
       // 숨쉬기
