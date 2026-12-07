@@ -1,0 +1,41 @@
+/**
+ * FPS 표시 (RC-027, 디버그): FPS(0.5초 평균)·프레임 시간·드로우콜·삼각형 수.
+ * 설정의 'FPS 표시' 또는 주소의 ?fps 로 켠다. 8단계 성능 측정에도 쓴다.
+ */
+import type * as THREE from 'three';
+
+export class PerfOverlay {
+  private el: HTMLElement | null = null;
+  private frames = 0;
+  private acc = 0;
+  private worst = 0;
+  private on = false;
+
+  setVisible(v: boolean): void {
+    this.on = v;
+    if (v && !this.el) {
+      this.el = document.createElement('div');
+      this.el.id = 'perf';
+      this.el.textContent = 'FPS …';
+      document.body.appendChild(this.el);
+    }
+    if (this.el) this.el.hidden = !v;
+  }
+
+  /** 매 프레임 렌더 뒤에 부른다 (dt = 지난 프레임 간격, 초) */
+  frame(dt: number, info: THREE.WebGLInfo): void {
+    if (!this.on || !this.el) return;
+    // 화면 전환이 body 를 다시 그리면 떨어져 나간다 → 다시 붙인다
+    if (!this.el.isConnected) document.body.appendChild(this.el);
+    this.frames++;
+    this.acc += dt;
+    this.worst = Math.max(this.worst, dt);
+    if (this.acc < 0.5) return;
+    const fps = this.frames / this.acc;
+    const ms = (this.acc / this.frames) * 1000;
+    this.el.textContent = `${fps.toFixed(0)} FPS · ${ms.toFixed(1)}ms (최대 ${(this.worst * 1000).toFixed(0)}) · 드로우 ${info.render.calls} · 삼각형 ${(info.render.triangles / 1000).toFixed(0)}k`;
+    this.frames = 0;
+    this.acc = 0;
+    this.worst = 0;
+  }
+}

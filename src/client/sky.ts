@@ -1,0 +1,107 @@
+/**
+ * 하늘 (RC-027): 위아래 그라데이션 하늘 돔 + 코드로 만든 로우폴리 구름(천천히 흐름). 외부 파일 없음(D-005).
+ * 돔·구름은 카메라를 따라다녀 항상 같은 거리에 보이고, 안개를 받지 않는다. 드로우콜 2개.
+ * 지평선 색 = 안개 색(HORIZON) → 먼 곳이 하늘로 자연스럽게 사라진다.
+ */
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+/** 하늘 꼭대기·지평선 색. 안개와 환경맵이 같은 값을 쓴다 */
+export const ZENITH = new THREE.Color(0x4f8fd6);
+export const HORIZON = new THREE.Color(0xcfe4f2);
+/** 지평선 아래(바다 끝 너머)도 안개 색과 같게 → 경계선이 안 보인다 */
+const BELOW = HORIZON.clone();
+
+const DOME_R = 1000;
+const MAX_CLOUDS = 14;
+/** 구름이 흩어진 반경·높이, 바람(m/s) */
+const CLOUD_SPREAD = 900;
+const WIND = new THREE.Vector2(2.2, 0.9);
+
+export class Sky {
+  readonly group = new THREE.Group();
+  private readonly clouds: THREE.InstancedMesh;
+  private readonly base: { x: number; z: number; y: number; s: number; r: number }[] = [];
+  private readonly m = new THREE.Matrix4();
+  private readonly q = new THREE.Quaternion();
+  private readonly v = new THREE.Vector3();
+  private readonly sc = new THREE.Vector3();
+  private t = 0;
+
+  constructor() {
+    const dome = new THREE.Mesh(
+      new THREE.SphereGeometry(DOME_R, 32, 16),
+      new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false,
+        // 안개는 톤매핑 뒤에 섞이므로 하늘도 톤매핑하지 않아야 지평선에서 안개와 같은 색이 된다
+        toneMapped: false,
+        uniforms: { zenith: { value: ZENITH.clone() }, horizon: { value: HORIZON.clone() }, below: { value: BELOW.clone() } },
+        vertexShader: /* glsl */ `
+          varying float vH;
+          void main() {
+            vH = normalize(position).y;
+            vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            gl_Position = p.xyww; // 항상 가장 먼 깊이
+          }`,
+        fragmentShader: /* glsl */ `
+          uniform vec3 zenith; uniform vec3 horizon; uniform vec3 below;
+          varying float vH;
+          void main() {
+            vec3 c = vH >= 0.0 ? mix(horizon, zenith, pow(clamp(vH, 0.0, 1.0), 0.55)) : mix(horizon, below, clamp(-vH * 6.0, 0.0, 1.0));
+            gl_FragColor = vec4(c, 1.0);
+            #include <colorspace_fragment>
+          }`,
+      }),
+    );
+    dome.renderOrder = -10;
+    dome.frustumCulled = false;
+    this.group.add(dome);
+
+    // 구름 한 덩어리 = 납작한 로우폴리 구 5개 (모든 구름이 같은 모양을 크기·회전만 달리 쓴다)
+    const lumps: THREE.BufferGeometry[] = [];
+    const parts: [number, number, number, number][] = [[0, 0, 0, 1], [1.1, -0.15, 0.2, 0.75], [-1.05, -0.2, -0.1, 0.7], [0.4, 0.35, -0.3, 0.65], [-0.5, 0.25, 0.35, 0.6]];
+    for (const [x, y, z, r] of parts) {
+      const g = new THREE.IcosahedronGeometry(r, 1);
+      g.scale(1, 0.62, 1);
+      g.translate(x, y, z);
+      lumps.push(g);
+    }
+    const geo = mergeGeometries(lumps)!;
+    for (const g of lumps) g.dispose();
+    this.clouds = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xc9d6e2, emissiveIntensity: 0.55, flatShading: true, fog: false }), MAX_CLOUDS);
+    this.clouds.frustumCulled = false;
+    // 고정 시드(보기용)로 흩어 놓는다 — 게임 로직이 아니라 Math.random 금지 규칙과 무관하지만 매번 같은 하늘이 되게
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < MAX_CLOUDS; i++) {
+      this.base.push({ x: (rnd() * 2 - 1) * CLOUD_SPREAD, z: (rnd() * 2 - 1) * CLOUD_SPREAD, y: 190 + rnd() * 80, s: 22 + rnd() * 26, r: rnd() * Math.PI });
+    }
+    this.group.add(this.clouds);
+  }
+
+  /** 보이는 구름 개수 (화질) */
+  setCloudCount(n: number): void {
+    this.clouds.count = Math.max(0, Math.min(MAX_CLOUDS, n));
+  }
+
+  /** 매 프레임: 카메라를 따라가고 구름을 바람 방향으로 흘린다(범위를 넘으면 반대편에서 다시 나온다) */
+  update(dt: number, cam: THREE.Vector3): void {
+    this.t += dt;
+    this.group.position.set(cam.x, 0, cam.z);
+    this.group.children[0]!.position.y = cam.y;
+    const span = CLOUD_SPREAD * 2;
+    const wrap = (v: number) => ((((v + CLOUD_SPREAD) % span) + span) % span) - CLOUD_SPREAD;
+    for (let i = 0; i < this.clouds.count; i++) {
+      const b = this.base[i]!;
+      // 세계 좌표로 흐르게: 카메라가 움직여도 구름은 제자리에서 바람만큼만 움직인다
+      const x = wrap(b.x + WIND.x * this.t - cam.x);
+      const z = wrap(b.z + WIND.y * this.t - cam.z);
+      this.q.setFromAxisAngle(this.v.set(0, 1, 0), b.r);
+      this.m.compose(this.v.set(x, b.y, z), this.q, this.sc.set(b.s, b.s, b.s));
+      this.clouds.setMatrixAt(i, this.m);
+    }
+    this.clouds.instanceMatrix.needsUpdate = true;
+  }
+}

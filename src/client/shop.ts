@@ -11,7 +11,8 @@ import { escapeHtml } from './hud.ts';
 import { Humanoid } from './humanoid.ts';
 import { applyQuality, qualityProfile, setupRenderer, studioLights } from './lighting.ts';
 import { isTouch } from './platform.ts';
-import { gfxQuality } from './settings.ts';
+import { canvasMsaa, gfxSettings } from './settings.ts';
+import { presetSettings } from './gfx_presets.ts';
 
 const ECO = DATA.economy;
 const RARITY: Record<SkinRarity, string> = { common: '일반', rare: '희귀', epic: '영웅', legendary: '전설' };
@@ -44,7 +45,7 @@ function skinThumbs(): Map<string, string> {
   r.setSize(W, H, false);
   setupRenderer(r);
   // 카드는 한 번만 찍으니 저사양에서도 고화질로
-  const prof = qualityProfile('high', false);
+  const prof = qualityProfile(presetSettings('high'), false, 1);
   applyQuality(r, prof);
   r.setPixelRatio(1);
   const scene = new THREE.Scene();
@@ -83,8 +84,8 @@ class Preview {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
-    const prof = qualityProfile(gfxQuality(), isTouch);
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: gfxQuality() === 'high', alpha: true });
+    const prof = qualityProfile(gfxSettings(), isTouch, window.devicePixelRatio);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: canvasMsaa(), alpha: true });
     setupRenderer(this.renderer);
     applyQuality(this.renderer, prof);
     studioLights(this.scene, this.renderer, prof);

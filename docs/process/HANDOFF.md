@@ -4,13 +4,13 @@
 
 ## 새 PC 에서 이어 하기
 1. Node 24 설치 → `git clone https://github.com/psung616/Janky-Royale.git janky_royale` → `cd janky_royale` → `npm ci`
-2. `npm run check` — 타입 3종 + 테스트 58개 통과 확인
+2. `npm run check` — 타입 3종 + 테스트 72개 통과 확인
 3. `npm run dev` → http://localhost:5173/?mute 로 한 판 (자동 테스트는 항상 `?mute`)
 4. 이 문서의 "다음 할 일" 부터. Claude Code 는 `CLAUDE.md` 의 **사용자 작업 규칙**을 따른다
 - 이전 PC 의 Claude 메모리는 따라오지 않는다 — 필요한 규칙은 모두 `CLAUDE.md` 에 옮겨 두었다
 - 이전 게임 백업 `../claude_game_bungbung/` 은 원래 PC 에만 있다 (저장소에 없음, 이 게임과 무관)
 
-## 현재 상태 (2026-12-07, v0.5, 마지막 변경 RC-026)
+## 현재 상태 (2026-12-07, v0.5, 마지막 변경 RC-027)
 | 영역 | 상태 |
 |---|---|
 | 첫 화면 | 로딩 화면(index.html 인라인 CSS) → 전장 인트로(사용자가 준 실사풍 그림 `public/images/splash_battle.webp` + 천천히 줌·섬광·먼지, 약 3초·누르면 넘어감) → 이름 입력. 타이틀·대기실은 전장 위 반투명 패널 |
@@ -24,7 +24,7 @@
 | 봇 | 문으로 건물 1층 출입, 3D 시야, 위아래 조준, 바깥 땅에 착지. 계단은 못 오름 |
 | 웹·앱 | 웹 브라우저 + 홈 화면 앱(PWA: manifest·sw.js·아이콘). 모바일은 터치 조작(조이스틱·시점 끌기·버튼), 세로면 가로 안내. 서버 로그에 접속 환경 `(웹·PC)`/`(앱·모바일)`, 화면(대기실·처치 알림·결과)에 🖥️/📱 |
 | 조준·시점 | 마우스 = 화면 회전(FPS/TPS). 캐릭터 머리·상체·팔·총이 조준 상하 각을 따라감, 몸 방향 = 실제 총알 방향. 마우스 원본 입력(unadjustedMovement)·튀는 값 무시. 감도 슬라이더(마우스·터치, 타이틀·Esc 메뉴) |
-| 렌더링 | ACES 톤매핑·sRGB·코드로 만든 하늘 환경맵·해(그림자)+카메라 쪽 보조 조명 (`lighting.ts`). 그래픽 고화질/저사양 설정(바로 적용, 안티앨리어싱은 새로고침 뒤) |
+| 렌더링 | ACES 톤매핑·sRGB·하늘 돔+구름(`sky.ts`, 안개 색 = 지평선 색)·코드로 만든 하늘 환경맵·해(플레이어 주변 그림자, 1칸 맞춤)+반구광+옅은 보조광 (`lighting.ts`). 화질 낮음/중간/높음 + 개별 옵션(`gfx_presets.ts`), 높음은 주변광 차폐 후처리(`post.ts`). FPS 표시 `?fps`(`perf_overlay.ts`) |
 | 회원 | 이메일 인증번호 가입·로그인(아이디/이메일)·아이디 찾기·비밀번호 재설정 (`/api/auth/*`, D-013). 게스트도 가능. **임시**: 계정은 `.data/accounts.json`, 메일은 서버 콘솔(개발 중엔 화면에도 인증번호). DB·메일 서비스는 나중에 |
 | 상점 | 로그인 → 메인 화면(home.ts, 사이드바 오른쪽 맨 위 가로 막대에 게임 이름, 위아래 끝까지 이어진 왼쪽 사이드바: 맨 위 GAME START · 가운데 🛒 상점 · 아래 ⚙️ 설정·👤 내 계정). 경기 보상 코인(참가·처치·순위, 90초 전 이탈 0, `data/economy.json`) → 스킨 11종(모두 기본 캐릭터로 시작, 체형·얼굴·머리·옷 종류·모자·하네스·탄입대·권총집 등 — `outfit.ts`) 구매·장착, 캐릭터 카드 + 3D 미리보기. 장착 스킨은 경기에서 다른 사람에게도 보인다 (D-014) |
 | 네트워크 | 프로토콜 v9 (roster.skin, reward 메시지, hello.token = 회원 토큰, snap 에 조준 상하 각, hello.client = 웹/앱·PC/모바일, lobby·roster 에 client, input.pitch, SelfState.vy). 30Hz 틱 / 15Hz 스냅숏, 예측·보정·보간. 큰 메시지만 압축 |
@@ -37,6 +37,9 @@
 - 앱 설치는 HTTPS 필요 → Render 배포 후 휴대폰으로 '홈 화면에 추가' 해서 `(앱·모바일)` 로그가 찍히는지 확인
 
 ## 다음 할 일
+- **개선 계획 진행 중**: `docs/design/quality_plan.md` (사용자 작성, 1~13단계 + 기획 결정 모음 + 부록 A 장비 이름). 규칙: 한 번에 한 단계, 계획 → 사용자 승인 → 구현 → 같은 위치 전/후 캡처 비교 → 단계별 커밋. 진행: 1단계 완료(RC-027) → **다음은 2단계(카메라 다듬기 + 1인칭 손) 계획부터**. 2단계 카메라 항목 대부분은 RC-026 에서 이미 함(남은 것: 다리·핫바 겹침, 안내 문구 위치, 1인칭 손)
+  - 기획 결정 모음(항상 지킴): 병맛은 무기 이름·성능으로만, 그래픽·캐릭터는 진지하게(D-005 기본 도형, 비율 사실적). 9~13단계(지형·부위 판정·접두사 무기·신발·인벤토리)는 서버 수정 → 바꿀 서버 파일을 계획에 쓰고 승인
+  - GLB 캐릭터 안(D-015 초안·glb_skin_plan)은 이 계획의 'D-005 유지'에 따라 폐기(커밋 안 하고 지움)
 - ⏸ DB(오라클 프리티어 검토 중 — 사람이 확인 후 결정)·👤 메일 발송 서비스 선택(P6-13b)
 0. 👤 배포: Render Blueprint 연결 (`docs/process/DEPLOY.md`, 서비스 이름 `janky-royale`) — 사람이 가입·연결
 1. P6-07b 휴대폰 플레이테스트 (같은 와이파이: `npm start` 후 `http://<PC IP>:8787`) — 터치 감도 `touch.ts` LOOK_SENS, 버튼 위치 `style.css` `.tbtn.t-*`
@@ -68,7 +71,7 @@
 - 회원: 계정 저장을 DB 로 바꿀 땐 `server/auth/store.ts` 의 `AccountStore` 를 구현해 `server/index.ts` 에서 바꿔 끼운다. 메일은 `Mailer` 구현(`real = true`)을 끼우면 화면의 테스트 모드 상자가 사라진다. 배포(`NODE_ENV=production`)에서 메일 없이는 가입이 안 된다(일부러)
 - 스킨 추가는 `data/economy.json` 만 고치면 된다(카드 그림은 자동으로 찍힘). 옷·모자 종류를 늘리면 `src/core/data.ts` 의 *_KINDS + `outfit.ts` 의 build* 함수. 캐릭터 모양은 관절별로 합쳐지니 조각은 그 관절 좌표로 놓을 것. 도형끼리 표면이 거의 겹치면 얼룩지니(z-fighting) 확실히 안쪽이나 바깥에. 계정 필드를 더하면 `store.ts` 로드 때 기본값도 넣을 것(옛 파일 호환)
 - 메인 화면 탭을 떠날 땐(탭 전환·GAME START·로그아웃) home.ts 의 clearPane 으로 상점 3D 미리보기(WebGL)를 해제한다 — 새 탭에 3D 를 넣으면 정리 함수를 돌려줄 것
-- 렌더링 품질은 `settings.ts` gfxQuality + `lighting.ts` qualityProfile. 그림자 설정이 바뀌면 재질을 다시 컴파일해야 해서 refreshMaterials. 환경맵은 Standard 재질만 받는다(땅·건물은 Lambert → 반구광이 밝기)
+- 화질은 `settings.ts` gfxSettings/setGfx(저장 `janky_royale.gfx2`) + `gfx_presets.ts` qualityProfile(실제 값). 하늘 돔은 toneMapped:false 여야 안개와 지평선 색이 맞는다. 캔버스 MSAA 는 페이지를 열 때만 정해짐(canvasMsaa). 그림자 설정이 바뀌면 재질을 다시 컴파일해야 해서 refreshMaterials. 환경맵은 Standard 재질만 받는다(땅·건물은 Lambert → 반구광이 밝기)
 - 총 든 자세는 `humanoid.ts` reach(두 관절 IK)로 손을 총의 GRIP·FOREGRIP 에 맞춘다 — 총 모양·위치를 바꾸면 이 두 점도 같이
 - 보상은 `room.giveRewards` 가 end 직후 지급. 판정 시각은 core `Player.outAt`
 - 회원 API 는 Vite 개발 서버(5173)에서 `/api` 프록시로 8787 에 간다. `tests/server/` 는 `tsconfig.server.json` 으로 타입 검사(Node 타입 필요)

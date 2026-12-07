@@ -4,6 +4,7 @@
  */
 import { isTouch } from './platform.ts';
 import { CAMERA } from './camera_config.ts';
+import { GFX_LIMITS, matchPreset, parseGfx, presetSettings, type GfxPreset, type GfxSettings, type ShadowMode } from './gfx_presets.ts';
 const KEYS = { mouse: 'janky_royale.mouse_sens', touch: 'janky_royale.touch_sens' } as const;
 export type SensKind = keyof typeof KEYS;
 
@@ -58,58 +59,104 @@ export function bindSensControls(root: HTMLElement): void {
   }
 }
 
-// ---- 그래픽 품질 (RC-025) ----
-/** high = 부드러운 그림자·환경맵·높은 해상도 / low = 저사양 PC·휴대폰용(그림자·환경맵 끔, 해상도 1배) */
-export type GfxQuality = 'high' | 'low';
-const GFX_KEY = 'janky_royale.gfx';
-const GFX_LABEL: Record<GfxQuality, string> = { high: '고화질', low: '저사양' };
+// ---- 화질 (RC-025 → RC-027 낮음/중간/높음 + 개별 옵션) ----
+const GFX_KEY = 'janky_royale.gfx2';
+/** RC-025 의 'high'/'low' 저장값 — 처음 한 번 이어받는다 */
+const GFX_LEGACY_KEY = 'janky_royale.gfx';
+const PRESET_LABEL: Record<GfxPreset, string> = { low: '낮음', medium: '중간', high: '높음' };
+const SHADOW_LABEL: Record<ShadowMode, string> = { off: '끔', on: '켬', soft: '부드럽게' };
 
-function loadGfx(): GfxQuality {
-  const v = localStorage.getItem(GFX_KEY);
-  if (v === 'high' || v === 'low') return v;
-  return isTouch ? 'low' : 'high'; // 처음엔 휴대폰 = 저사양, PC = 고화질
+let gfx: GfxSettings = parseGfx(localStorage.getItem(GFX_KEY), localStorage.getItem(GFX_LEGACY_KEY), isTouch);
+if (new URLSearchParams(location.search).has('fps')) gfx.fps = true;
+const gfxListeners = new Set<(s: GfxSettings) => void>();
+
+/** 지금 화질 설정 (읽기 전용으로 쓴다) */
+export const gfxSettings = (): GfxSettings => gfx;
+
+export function setGfx(patch: Partial<GfxSettings>): void {
+  const next = { ...gfx, ...patch };
+  if (patch.preset === undefined) next.preset = matchPreset(next);
+  gfx = next;
+  localStorage.setItem(GFX_KEY, JSON.stringify(gfx));
+  for (const f of gfxListeners) f(gfx);
 }
 
-let gfx: GfxQuality = loadGfx();
-const gfxListeners = new Set<(q: GfxQuality) => void>();
-
-export const gfxQuality = (): GfxQuality => gfx;
-
-export function setGfxQuality(q: GfxQuality): void {
-  if (q === gfx) return;
-  gfx = q;
-  localStorage.setItem(GFX_KEY, q);
-  for (const f of gfxListeners) f(q);
+export function setGfxPreset(p: GfxPreset): void {
+  setGfx({ ...presetSettings(p), exposure: gfx.exposure, fps: gfx.fps });
 }
 
-/** 품질이 바뀌면 부른다. 돌려주는 함수로 해제 */
-export function onGfxChange(f: (q: GfxQuality) => void): () => void {
+/** 화질이 바뀌면 부른다. 돌려주는 함수로 해제 */
+export function onGfxChange(f: (s: GfxSettings) => void): () => void {
   gfxListeners.add(f);
   return () => gfxListeners.delete(f);
 }
 
-/** 그래픽 품질 선택 HTML. 화면에 넣은 뒤 bindGfxControls 로 연결한다 */
+/** 화질 설정 HTML (프리셋 버튼 + '자세히' 펼침: 그림자·해상도·시야 거리·주변광 차폐·노출·FPS). bindGfxControls 로 연결 */
 export function gfxControlsHtml(): string {
-  const btn = (q: GfxQuality) => `<button type="button" class="gfx-opt${gfx === q ? ' on' : ''}" data-gfx="${q}" aria-pressed="${gfx === q}">${GFX_LABEL[q]}</button>`;
+  const btn = (p: GfxPreset) => `<button type="button" class="gfx-opt" data-gfx="${p}">${PRESET_LABEL[p]}</button>`;
+  const sh = (m: ShadowMode) => `<button type="button" class="gfx-opt gfx-sh" data-sh="${m}">${SHADOW_LABEL[m]}</button>`;
+  const [rs0, rs1] = GFX_LIMITS.renderScale;
+  const [vd0, vd1] = GFX_LIMITS.viewDistance;
+  const [ex0, ex1] = GFX_LIMITS.exposure;
   return `
     <div class="gfx">
-      <span class="gfx-label">그래픽</span>
-      <div class="gfx-opts" role="group" aria-label="그래픽 품질">${btn('high')}${btn('low')}</div>
-    </div>`;
+      <span class="gfx-label">화질</span>
+      <div class="gfx-opts" role="group" aria-label="화질 프리셋">${btn('low')}${btn('medium')}${btn('high')}</div>
+      <span class="gfx-custom" hidden>사용자 지정</span>
+    </div>
+    <details class="gfx-more">
+      <summary>화질 자세히</summary>
+      <div class="gfx-row"><span>그림자</span><div class="gfx-opts" role="group" aria-label="그림자">${sh('off')}${sh('on')}${sh('soft')}</div></div>
+      <div class="sens"><label for="gfx-scale">렌더 해상도</label><input type="range" id="gfx-scale" min="${rs0}" max="${rs1}" step="0.05" /><output id="gfx-scale-out"></output></div>
+      <div class="sens"><label for="gfx-view">시야 거리</label><input type="range" id="gfx-view" min="${vd0}" max="${vd1}" step="25" /><output id="gfx-view-out"></output></div>
+      <div class="sens"><label for="gfx-exp">밝기(노출)</label><input type="range" id="gfx-exp" min="${ex0}" max="${ex1}" step="0.05" /><output id="gfx-exp-out"></output></div>
+      <label class="cam-check"><input type="checkbox" id="gfx-ao" /> 주변광 차폐 (높음 전용 후처리, 무거움)</label>
+      <label class="cam-check"><input type="checkbox" id="gfx-fps" /> FPS 표시 (디버그)</label>
+      <p class="gfx-note" hidden>안티에일리어싱 변경은 새로고침 후 적용돼요</p>
+    </details>`;
 }
 
 export function bindGfxControls(root: HTMLElement): void {
-  const btns = root.querySelectorAll<HTMLButtonElement>('.gfx-opt');
-  for (const b of btns) {
-    b.addEventListener('click', () => {
-      setGfxQuality(b.dataset.gfx as GfxQuality);
-      for (const x of btns) {
-        x.classList.toggle('on', x.dataset.gfx === gfx);
-        x.setAttribute('aria-pressed', String(x.dataset.gfx === gfx));
-      }
-    });
-  }
+  const box = root.querySelector<HTMLElement>('.gfx')?.parentElement;
+  if (!box) return;
+  const q = <T extends Element>(sel: string) => box.querySelector<T>(sel)!;
+  const scale = q<HTMLInputElement>('#gfx-scale');
+  const view = q<HTMLInputElement>('#gfx-view');
+  const exp = q<HTMLInputElement>('#gfx-exp');
+  const ao = q<HTMLInputElement>('#gfx-ao');
+  const fps = q<HTMLInputElement>('#gfx-fps');
+  const show = () => {
+    for (const b of box.querySelectorAll<HTMLButtonElement>('[data-gfx]')) {
+      const on = b.dataset.gfx === gfx.preset;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    for (const b of box.querySelectorAll<HTMLButtonElement>('[data-sh]')) b.classList.toggle('on', b.dataset.sh === gfx.shadows);
+    q<HTMLElement>('.gfx-custom').hidden = gfx.preset !== 'custom';
+    scale.value = String(gfx.renderScale);
+    q<HTMLOutputElement>('#gfx-scale-out').textContent = `${Math.round(gfx.renderScale * 100)}%`;
+    view.value = String(gfx.viewDistance);
+    q<HTMLOutputElement>('#gfx-view-out').textContent = `${gfx.viewDistance}m`;
+    exp.value = String(gfx.exposure);
+    q<HTMLOutputElement>('#gfx-exp-out').textContent = gfx.exposure.toFixed(2);
+    ao.checked = gfx.ao;
+    fps.checked = gfx.fps;
+    q<HTMLElement>('.gfx-note').hidden = gfx.shadows === 'off' && !gfx.ao ? !msaaAtStart : msaaAtStart;
+  };
+  box.addEventListener('keydown', (e) => e.stopPropagation());
+  for (const b of box.querySelectorAll<HTMLButtonElement>('[data-gfx]')) b.addEventListener('click', () => (setGfxPreset(b.dataset.gfx as GfxPreset), show()));
+  for (const b of box.querySelectorAll<HTMLButtonElement>('[data-sh]')) b.addEventListener('click', () => (setGfx({ shadows: b.dataset.sh as ShadowMode }), show()));
+  scale.addEventListener('input', () => (setGfx({ renderScale: Number(scale.value) }), show()));
+  view.addEventListener('input', () => (setGfx({ viewDistance: Number(view.value) }), show()));
+  exp.addEventListener('input', () => (setGfx({ exposure: Number(exp.value) }), show()));
+  ao.addEventListener('change', () => (setGfx({ ao: ao.checked }), show()));
+  fps.addEventListener('change', () => (setGfx({ fps: fps.checked }), show()));
+  show();
 }
+
+/** 페이지를 열 때 캔버스 안티에일리어싱을 켰는지 (낮음이 아니면 켬) — 바뀌면 새로고침 안내 */
+const msaaAtStart = !(gfx.shadows === 'off' && !gfx.ao);
+export const canvasMsaa = (): boolean => msaaAtStart;
 
 // ---- 카메라 (RC-026) ----
 export interface CameraSettings {

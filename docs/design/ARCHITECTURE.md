@@ -26,6 +26,10 @@ src/client/      브라우저
   humanoid.ts    관절 사람 모델(뼈대) + 자세 애니메이션, 조준 상하 각(applyAim: 상체 40%·머리 60%·팔과 총)
   camera_config.ts  3인칭 숄더뷰 카메라 수치 한 곳 (fov·거리·높이·어깨·조준·충돌·설정 범위)
   camera_rig.ts  숄더뷰 계산 순수 함수 (벽 충돌·위치·보간·조준 각) — tests/client
+  sky.ts         하늘 돔(그라데이션 셰이더)+로우폴리 구름, 지평선 색 = 안개 색 (RC-027)
+  gfx_presets.ts 화질 낮음/중간/높음·개별 옵션·저장값 읽기·실제 렌더 값(qualityProfile) — 순수, tests/client
+  post.ts        높음 전용 후처리: EffectComposer + GTAO + OutputPass (동적 import)
+  perf_overlay.ts FPS·드로우콜·삼각형 표시 (?fps)
   lighting.ts    렌더링 설정: sRGB·ACES 톤매핑, 코드로 만든 하늘 환경맵(PMREM), 품질 프로필(고화질/저사양), 상점 스튜디오 조명
   outfit.ts      스킨 → 관절별 합친 지오메트리(정점 색, 캐시): 얼굴·머리 모양·옷 10+5종·모자·소품, 옷감 텍스처
   hud.ts         DOM HUD, 미니맵·전체 지도(건물 발자국), 대기실 화면, deviceIcon(🖥️/📱)

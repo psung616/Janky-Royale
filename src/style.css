@@ -395,3 +395,16 @@ button.primary.shop-btn { background: linear-gradient(180deg, #7ad3ff, #3a8dff);
 .home-pane .cam-check { justify-content: flex-start; }
 #crosshair.blocked::before, #crosshair.blocked::after { background: rgba(255,90,90,.95); }
 #crosshair.blocked { opacity: .9; }
+
+/* 화질 자세히 · FPS 표시 (RC-027) */
+.gfx-custom { font-size: 12px; color: #ffd36b; }
+.gfx-more { margin-top: 8px; font-size: 13px; color: #c9d2da; }
+.gfx-more summary { cursor: pointer; text-align: center; color: #e8edf1; }
+.home-pane .gfx-more summary { text-align: left; }
+.gfx-more[open] { display: grid; gap: 6px; }
+.gfx-row { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 6px; }
+.home-pane .gfx-row { justify-content: flex-start; }
+.gfx-note { margin: 2px 0 0; font-size: 12px; color: #ffd36b; text-align: center; }
+#perf { position: fixed; left: calc(16px + env(safe-area-inset-left)); top: 58px; z-index: 30; padding: 3px 8px; border-radius: 6px;
+  background: rgba(0,0,0,.55); color: #b8ffb0; font: 12px/1.3 ui-monospace, Consolas, monospace; pointer-events: none; }
+body.touch #perf { top: auto; bottom: 6px; left: calc(8px + env(safe-area-inset-left)); }

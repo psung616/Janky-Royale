@@ -1,30 +1,19 @@
 /**
- * 실사풍 렌더링 설정 (RC-025): 색공간 sRGB · ACES 톤매핑 · 하늘 환경맵(IBL) · 메인/보조 조명 · 그래픽 품질.
+ * 렌더링 설정 (RC-025, RC-027 화질 3단계): 색공간 sRGB · ACES 톤매핑 · 하늘 환경맵(IBL) · 메인/보조 조명 · 그래픽 품질.
  * 경기 화면(world.ts)과 상점 미리보기(shop.ts)가 함께 쓴다.
  *
  * 환경맵: 외부 .hdr 파일 대신 코드로 만든 하늘(위 파랑 → 지평선 → 땅 + 밝은 해)을 PMREM 으로 구워 쓴다.
  * 해 부분은 색을 1 보다 크게(HDR) 넣어 반사·하이라이트가 살아난다. 외부 에셋 없음(D-005).
  */
 import * as THREE from 'three';
-import type { GfxQuality } from './settings.ts';
+import type { QualityProfile } from './gfx_presets.ts';
+import { HORIZON, ZENITH } from './sky.ts';
 
 /** 톤매핑 노출 (ACES 는 중간 톤을 조금 어둡게 만들어 보정) */
 export const EXPOSURE = 1.05;
 
-/** 품질별 값 */
-export interface QualityProfile {
-  pixelRatioMax: number;
-  shadows: boolean;
-  shadowType: THREE.ShadowMapType;
-  shadowSize: number;
-  /** 하늘 환경맵(IBL) 사용 */
-  environment: boolean;
-}
-
-export function qualityProfile(q: GfxQuality, touch: boolean): QualityProfile {
-  if (q === 'low') return { pixelRatioMax: 1, shadows: false, shadowType: THREE.PCFShadowMap, shadowSize: 1024, environment: false };
-  return { pixelRatioMax: touch ? 1.5 : 2, shadows: true, shadowType: THREE.PCFSoftShadowMap, shadowSize: touch ? 1024 : 2048, environment: true };
-}
+export type { QualityProfile } from './gfx_presets.ts';
+export { qualityProfile } from './gfx_presets.ts';
 
 /** 렌더러 공통 설정: sRGB 출력 + ACES 톤매핑 */
 export function setupRenderer(r: THREE.WebGLRenderer): void {
@@ -35,7 +24,7 @@ export function setupRenderer(r: THREE.WebGLRenderer): void {
 
 /** 품질을 렌더러에 적용. 그림자 설정이 바뀌었으면 true (→ refreshMaterials 로 재질을 다시 컴파일) */
 export function applyQuality(r: THREE.WebGLRenderer, p: QualityProfile): boolean {
-  r.setPixelRatio(Math.min(window.devicePixelRatio || 1, p.pixelRatioMax));
+  r.setPixelRatio(p.pixelRatio);
   const changed = r.shadowMap.enabled !== p.shadows || r.shadowMap.type !== p.shadowType;
   r.shadowMap.enabled = p.shadows;
   r.shadowMap.type = p.shadowType;
@@ -67,8 +56,9 @@ export function skyEnvironment(r: THREE.WebGLRenderer): THREE.Texture {
   const geo = new THREE.SphereGeometry(50, 48, 24);
   const pos = geo.attributes.position!;
   const cols = new Float32Array(pos.count * 3);
-  const zenith = new THREE.Color(0x3d7fd0);
-  const horizon = new THREE.Color(0xdfeaf2);
+  // 경기 화면의 하늘 돔과 같은 색 (반사에 비치는 하늘 = 보이는 하늘)
+  const zenith = ZENITH.clone();
+  const horizon = HORIZON.clone();
   const ground = new THREE.Color(0x5b5a48);
   const c = new THREE.Color();
   for (let i = 0; i < pos.count; i++) {

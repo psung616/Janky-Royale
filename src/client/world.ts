@@ -10,8 +10,12 @@ import { createRng } from '../core/rng.ts';
 import { DATA, type GameData, type SkinDef } from '../core/data.ts';
 import { isTouch } from './platform.ts';
 import { Humanoid, makeGun, makeMeleeModels, type HeldKind, type Pose } from './humanoid.ts';
-import { applyQuality, qualityProfile, refreshMaterials, setupRenderer, skyEnvironment, tuneShadow } from './lighting.ts';
-import { cameraSettings, gfxQuality, onGfxChange, type GfxQuality } from './settings.ts';
+import { applyQuality, qualityProfile, refreshMaterials, setupRenderer, skyEnvironment, SUN_DIR, tuneShadow, type QualityProfile } from './lighting.ts';
+import { cameraSettings, canvasMsaa, gfxSettings, onGfxChange } from './settings.ts';
+import type { GfxSettings } from './gfx_presets.ts';
+import { HORIZON, Sky } from './sky.ts';
+import { PerfOverlay } from './perf_overlay.ts';
+import type { PostFx } from './post.ts';
 import { CAMERA } from './camera_config.ts';
 import { blend, cameraPosition, clampVerticalFov, forward, solveShoulder, type RayFn } from './camera_rig.ts';
 
@@ -91,25 +95,26 @@ export class World {
   constructor(canvas: HTMLCanvasElement, data: GameData) {
     this.data = data;
     // 안티앨리어싱은 렌더러를 만들 때만 정할 수 있다 → 품질을 바꾸면 다음 접속(새로고침)부터
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch && gfxQuality() === 'high' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: canvasMsaa() });
+    // 후처리가 여러 번 그려도 FPS 표시의 드로우콜이 한 프레임 전체를 세게
+    this.renderer.info.autoReset = false;
     setupRenderer(this.renderer); // sRGB + ACES 톤매핑 (RC-025)
-    this.scene.background = new THREE.Color(0x9fd3f0);
-    this.scene.fog = new THREE.Fog(0x9fd3f0, 160, 620);
+    // 하늘 = 그라데이션 돔 + 구름(sky.ts). 안개 색 = 지평선 색 → 먼 곳이 하늘로 사라진다
+    this.scene.background = HORIZON.clone();
+    this.scene.fog = new THREE.Fog(HORIZON.clone(), 160, 620);
+    this.scene.add(this.sky.group);
     // 환경맵은 Standard 재질(캐릭터·총)만 받는다. 땅·건물(Lambert)은 반구광이 밝기를 맡는다
     this.scene.environmentIntensity = 1.0;
-    this.scene.add(new THREE.HemisphereLight(0xdff2ff, 0x5a7a3a, 1.5));
-    this.sun = new THREE.DirectionalLight(0xfff1d6, 2.6);
+    // 그늘이 살아나게: 반구광·보조광은 낮추고 해를 올린다. 반구광 땅 색 = 풀빛 → 그늘에도 초록이 비친다
+    this.scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x6f7f4a, 0.9));
+    this.sun = new THREE.DirectionalLight(0xfff1d6, 3.0);
     this.sun.castShadow = true;
     tuneShadow(this.sun);
-    this.fill = new THREE.DirectionalLight(0xc4d6ff, 0.9);
+    this.fill = new THREE.DirectionalLight(0xc4d6ff, 0.35);
     this.scene.add(this.fill, this.fill.target);
     const sc = this.sun.shadow.camera;
-    sc.left = -70;
-    sc.right = 70;
-    sc.top = 70;
-    sc.bottom = -70;
     sc.near = 1;
-    sc.far = 300;
+    sc.far = 260;
     this.scene.add(this.sun, this.sun.target);
     this.scene.add(this.root);
     // 1인칭 손·총 (카메라에 붙인다)
@@ -153,24 +158,68 @@ export class World {
     this.fpMelee.position.set(0.25, -0.25, -0.4);
     this.fpMelee.visible = false;
     this.camera.add(this.fpMelee);
-    this.applyGfx(gfxQuality());
-    onGfxChange((q) => this.applyGfx(q));
+    this.applyGfx(gfxSettings());
+    onGfxChange((s) => this.applyGfx(s));
     window.addEventListener('resize', () => this.resize());
   }
 
-  /** 그래픽 품질 적용: 해상도 배율·그림자(끔/부드럽게, 크기)·환경맵 (경기 중에도 바로 바뀐다) */
-  private applyGfx(q: GfxQuality): void {
-    const p = qualityProfile(q, isTouch);
+  /** 화질 적용: 해상도·그림자(끔/켬/부드럽게, 범위)·시야 거리(안개)·환경맵·구름·노출·후처리·FPS 표시 (경기 중에도 바로 바뀐다) */
+  private applyGfx(s: GfxSettings): void {
+    const p = qualityProfile(s, isTouch, window.devicePixelRatio);
+    this.profile = p;
     const changed = applyQuality(this.renderer, p);
+    this.renderer.toneMappingExposure = p.exposure;
     this.sun.castShadow = p.shadows;
     if (this.sun.shadow.mapSize.x !== p.shadowSize) {
       this.sun.shadow.map?.dispose();
       this.sun.shadow.map = null;
       this.sun.shadow.mapSize.set(p.shadowSize, p.shadowSize);
     }
+    // 그림자 카메라: 플레이어 주변 반경만 → 좁을수록 선명 (2048px 에 ±35m ≈ 3.4cm/px, 전엔 ±70m)
+    const sc = this.sun.shadow.camera;
+    sc.left = sc.bottom = -p.shadowRange;
+    sc.right = sc.top = p.shadowRange;
+    sc.updateProjectionMatrix();
+    // 시야 거리: 안개가 다 덮는 거리. 사람도 그 너머는 그리지 않는다
+    const fog = this.scene.fog as THREE.Fog;
+    fog.far = p.viewDistance;
+    fog.near = p.viewDistance * 0.28;
+    this.sky.setCloudCount(p.clouds);
     this.scene.environment = p.environment ? skyEnvironment(this.renderer) : null;
     if (changed) refreshMaterials(this.scene);
+    this.perf.setVisible(s.fps);
+    this.setPostFx(p.ao);
     this.resize();
+  }
+
+  /** 주변광 차폐 후처리 켜고 끄기. 낮음·중간에서는 post.ts 를 아예 불러오지 않는다(따로 쪼갠 파일) */
+  private setPostFx(on: boolean): void {
+    this.wantPost = on;
+    if (!on) {
+      this.post?.dispose();
+      this.post = null;
+      return;
+    }
+    if (this.post || this.postLoading) return;
+    this.postLoading = true;
+    void import('./post.ts').then(({ PostFx }) => {
+      this.postLoading = false;
+      if (!this.wantPost || this.post) return;
+      this.post = new PostFx(this.renderer, this.scene, this.camera);
+      this.resize();
+    });
+  }
+
+  /** 해·그림자 카메라를 플레이어 위에 둔다. 그림자 지도 1칸 단위로 맞춰 움직여 걸을 때 그림자 테두리가 떨리지 않게 */
+  private placeSun(x: number, alt: number, z: number): void {
+    const texel = (2 * this.profile.shadowRange) / this.sun.shadow.mapSize.x;
+    const p = this.sunTmp.set(x, alt, z);
+    const a = Math.round(p.dot(this.sunRight) / texel) * texel;
+    const b = Math.round(p.dot(this.sunUp) / texel) * texel;
+    const c = p.dot(SUN_DIR);
+    p.copy(this.sunRight).multiplyScalar(a).addScaledVector(this.sunUp, b).addScaledVector(SUN_DIR, c);
+    this.sun.target.position.copy(p);
+    this.sun.position.copy(p).addScaledVector(SUN_DIR, 120);
   }
 
   resize(): void {
@@ -179,6 +228,7 @@ export class World {
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.post?.setSize(w, h, this.renderer.getPixelRatio());
   }
 
   /** 새 매치: 지도·플레이어·아이템을 다시 만든다 */
@@ -426,7 +476,8 @@ export class World {
       const hideSelf = firstPerson && rp.id === localId && life === 2;
       // 수송기 안에서는 숨김. 땅 위 사람은 멀면(안개 너머) 그리지 않는다, 쓰러진 몸은 더 가까이서만
       const d2 = (rp.x - this.camera.position.x) ** 2 + (rp.z - this.camera.position.z) ** 2;
-      const far = life === 3 ? d2 > 150 * 150 : life === 2 && d2 > 400 * 400;
+      const viewFar = Math.min(400, this.profile.viewDistance);
+      const far = life === 3 ? d2 > 150 * 150 : life === 2 && d2 > viewFar * viewFar;
       g.visible = life !== 0 && !hideSelf && !far;
       const moved = pm.seen ? Math.hypot(rp.x - pm.lastX, rp.z - pm.lastZ) : 0;
       pm.lastX = rp.x;
@@ -519,6 +570,17 @@ export class World {
 
   /** 3인칭 카메라: 대상 뒤 위쪽에서 앞을 본다 */
   private camDist: number = CAMERA.distance;
+  private readonly sky = new Sky();
+  private readonly perf = new PerfOverlay();
+  private post: PostFx | null = null;
+  private postLoading = false;
+  private wantPost = false;
+  private profile!: QualityProfile;
+  private lastFrame = performance.now();
+  /** 해 방향에 수직인 두 축 (그림자 카메라 1칸 맞춤용) */
+  private readonly sunRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), SUN_DIR).normalize();
+  private readonly sunUp = new THREE.Vector3().crossVectors(SUN_DIR, this.sunRight).normalize();
+  private readonly sunTmp = new THREE.Vector3();
   private leaves: THREE.InstancedMesh | null = null;
   private leafTrees: { x: number; z: number; h: number }[] = [];
   private leafMatrices: THREE.Matrix4[] = [];
@@ -562,8 +624,7 @@ export class World {
     this.fpMelee.position.set(0.25 - atk * 0.15, -0.25 + bob * 0.5 + 0.1 - atk * 0.15, -0.4 - atk * 0.1);
     // 평소엔 비스듬히 세워 들고, 휘두르면 앞으로 내리친다
     this.fpMelee.rotation.set(0.9 - atk * 1.4, 0.3, 0.4 - atk * 0.3);
-    this.sun.position.set(x + 40, alt + 90, z + 25);
-    this.sun.target.position.set(x, alt, z);
+    this.placeSun(x, alt, z);
   }
 
   private setFov(target: number, dt: number): void {
@@ -640,8 +701,7 @@ export class World {
       this.setSelfFade(1);
       this.fadeLeavesNear(null, null);
     }
-    this.sun.position.set(x + 40, alt + 90, z + 25);
-    this.sun.target.position.set(x, alt, z);
+    this.placeSun(x, alt, z);
   }
 
   /** 카메라가 아주 가까우면 내 캐릭터를 반투명하게 (앞이 가려지지 않게) */
@@ -706,6 +766,13 @@ export class World {
     this.camera.getWorldDirection(this.fillDir);
     this.fill.position.copy(this.camera.position).addScaledVector(this.fillDir, -4).add(FILL_UP);
     this.fill.target.position.copy(this.camera.position).addScaledVector(this.fillDir, 10);
-    this.renderer.render(this.scene, this.camera);
+    const now = performance.now();
+    const dt = Math.min(0.25, (now - this.lastFrame) / 1000);
+    this.lastFrame = now;
+    this.sky.update(dt, this.camera.position);
+    this.renderer.info.reset();
+    if (this.post) this.post.render();
+    else this.renderer.render(this.scene, this.camera);
+    this.perf.frame(dt, this.renderer.info);
   }
 }
