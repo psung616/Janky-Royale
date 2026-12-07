@@ -19,6 +19,7 @@ import { Input } from './input.ts';
 import { clientInfo, enterMobileFullscreen, isTouch, registerServiceWorker } from './platform.ts';
 import { TouchControls } from './touch.ts';
 import { bindSensControls, sensControlsHtml } from './settings.ts';
+import { Splash } from './splash.ts';
 import { Net } from './net.ts';
 import { Sound, type Sfx } from './sound.ts';
 import { World, type HeldInfo, type RenderPlayer, type ViewMode } from './world.ts';
@@ -134,9 +135,63 @@ const TOUCH_HELP = `
         <div>점프·줍기·장전·회복·무기·지도·시점 버튼 · 가로 화면 권장</div>
       </div>`;
 
+// ---------- 첫 화면: 로딩 → 전장 인트로 → 이름 입력 ----------
+
+const splash = new Splash($('splash') as HTMLCanvasElement);
+
+/** 타이틀·대기실은 전장 그림 위에 띄운다. 경기가 시작되면 그림을 멈춘다(3D 화면에 GPU 양보) */
+function useSplash(on: boolean): void {
+  if (on) splash.start();
+  else splash.stop();
+  overlay.classList.toggle('on-splash', on);
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** 로딩 화면(index.html 에 있음)을 닫고 전장 인트로를 보여 준 뒤 이름 입력 화면으로 */
+async function boot(): Promise<void> {
+  const loading = document.getElementById('loading');
+  const text = document.getElementById('loading-text');
+  if (text) text.textContent = '전장을 준비하는 중...';
+  useSplash(true);
+  // 너무 빨리 지나가 깜빡이지 않게 로딩 화면을 최소 1.4초는 보여 준다
+  await sleep(Math.max(300, 1400 - performance.now()));
+  loading?.classList.add('ready');
+  if (text) text.textContent = '준비 완료!';
+  await sleep(400);
+  loading?.classList.add('done');
+  setTimeout(() => loading?.remove(), 700);
+  showIntro();
+}
+
+/** 전장 그림을 전체 화면으로 보여 주는 인트로. 약 3초 뒤 또는 누르면 이름 입력으로 */
+function showIntro(): void {
+  screen = 'title';
+  hud.show(false);
+  overlay.hidden = false;
+  overlay.innerHTML = `
+    <div class="intro">
+      <h1 class="intro-logo">${escapeHtml(GAME_TITLE)}</h1>
+      <p class="intro-sub">${escapeHtml(GAME_SUBTITLE)}</p>
+      <p class="intro-hint">${isTouch ? '화면을 터치하세요' : '클릭하거나 아무 키나 누르세요'}</p>
+    </div>`;
+  let done = false;
+  const next = () => {
+    if (done) return;
+    done = true;
+    window.removeEventListener('keydown', next);
+    overlay.removeEventListener('pointerdown', next);
+    showTitle();
+  };
+  window.addEventListener('keydown', next);
+  overlay.addEventListener('pointerdown', next);
+  setTimeout(next, 3200);
+}
+
 function showTitle(error = ''): void {
   screen = 'title';
   hud.show(false);
+  useSplash(true);
   const saved = localStorage.getItem(NAME_KEY) ?? '';
   overlay.hidden = false;
   overlay.innerHTML = `
@@ -181,6 +236,7 @@ function showTitle(error = ''): void {
 
 function showLobby(): void {
   screen = 'lobby';
+  useSplash(true);
   hud.show(false);
   overlay.hidden = false;
   renderLobby();
@@ -355,6 +411,7 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
   hud.show(true);
   overlay.hidden = true;
   overlay.innerHTML = '';
+  useSplash(false);
   screen = 'game';
   if (msg.you === null) hud.addFeed('<i>관전 중 · 다음 판에 참가합니다</i>');
   else hud.addFeed(`<i>수송기 탑승 · ${isTouch ? '<b>점프</b> 버튼으로' : '<kbd>Space</kbd> 로'} 뛰어내리세요</i>`);
@@ -807,5 +864,5 @@ function itemName(it: Item): string {
 // 개발 서버에서만: 자동화 테스트용 핸들
 if (import.meta.env.DEV) (window as unknown as { __game: unknown }).__game = { get state() { return game; }, input, fmtTime };
 
-showTitle();
+void boot();
 requestAnimationFrame(frame);
