@@ -7,6 +7,7 @@
  *   POST login  {id, password}              id = 아이디 또는 이메일 → {token, profile}
  *   GET  me     (Authorization: Bearer 토큰) → {profile}
  *   POST logout (Authorization: Bearer 토큰)
+ * 상점(/api/shop/, 토큰 필요): POST buy {skin} · POST equip {skin} → {profile}
  * 토큰은 헤더로만 주고받는다(쿠키 없음 → 다른 사이트가 대신 요청을 보내는 공격에 안전).
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -54,6 +55,17 @@ function bearer(req: IncomingMessage): string {
 /** /api/auth/ 요청이면 처리하고 true */
 export async function handleAuthRequest(auth: AuthService, req: IncomingMessage, res: ServerResponse): Promise<boolean> {
   const path = new URL(req.url ?? '/', 'http://x').pathname;
+  if (path.startsWith('/api/shop/')) {
+    const action = path.slice('/api/shop/'.length);
+    const b = req.method === 'POST' ? await readJson(req) : null;
+    if (!b || (action !== 'buy' && action !== 'equip')) {
+      send(res, 400, { ok: false, error: '잘못된 요청입니다' });
+      return true;
+    }
+    const out = action === 'buy' ? auth.buySkin(bearer(req), str(b.skin, 32)) : auth.equipSkin(bearer(req), str(b.skin, 32));
+    send(res, out.ok ? 200 : 400, out);
+    return true;
+  }
   if (!path.startsWith('/api/auth/')) return false;
   const action = path.slice('/api/auth/'.length);
   if (action === 'me' && req.method === 'GET') {

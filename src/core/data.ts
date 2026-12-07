@@ -5,6 +5,7 @@
 import matchJson from '../../data/match.json' with { type: 'json' };
 import itemsJson from '../../data/items.json' with { type: 'json' };
 import botsJson from '../../data/bots.json' with { type: 'json' };
+import economyJson from '../../data/economy.json' with { type: 'json' };
 
 export type AmmoType = 'light' | 'heavy' | 'shell';
 
@@ -134,16 +135,51 @@ export interface BotsConfig {
   namePrefix: string;
 }
 
+export type HatKind = 'none' | 'helmet' | 'cap' | 'beret' | 'bandana';
+export type SkinRarity = 'common' | 'rare' | 'epic' | 'legendary';
+
+/** 스킨: 옷 색(null = 판마다 정해지는 기본 색)과 모자 */
+export interface SkinDef {
+  name: string;
+  price: number;
+  rarity: SkinRarity;
+  shirt: string | null;
+  pants: string | null;
+  hat: HatKind;
+  hatColor: string;
+  desc: string;
+}
+
+/** 게임 재화(경기마다 얻는 코인)와 스킨 상점 */
+export interface EconomyConfig {
+  currency: { name: string; icon: string };
+  signupCoins: number;
+  rewards: {
+    participation: number;
+    perKill: number;
+    /** 한 판에서 처치 보상을 받는 최대 처치 수 */
+    maxKills: number;
+    /** 경기 시작부터 이만큼(초) 버티지 못하면 보상 없음 (들어왔다 바로 나가며 코인 모으기 방지) */
+    minSurviveSec: number;
+    /** 순위가 top 이내면 coins (위에서부터 처음 맞는 것 하나) */
+    placementBonus: { top: number; coins: number }[];
+  };
+  defaultSkin: string;
+  skins: Record<string, SkinDef>;
+}
+
 export interface GameData {
   match: MatchConfig;
   items: ItemsConfig;
   bots: BotsConfig;
+  economy: EconomyConfig;
 }
 
 export const DATA: GameData = {
   match: matchJson as MatchConfig,
   items: itemsJson as ItemsConfig,
   bots: botsJson as BotsConfig,
+  economy: economyJson as EconomyConfig,
 };
 
 /** 데이터 오류를 문자열 목록으로 돌려준다 (테스트에서 사용). */
@@ -168,6 +204,19 @@ export function validateData(d: GameData): string[] {
     r = p.radius;
   }
   if (!d.bots.namePrefix) errors.push('bots.namePrefix 가 비어 있음');
+  const eco = d.economy;
+  const def = eco.skins[eco.defaultSkin];
+  if (!def) errors.push(`economy.defaultSkin ${eco.defaultSkin} 없음`);
+  else if (def.price !== 0) errors.push('기본 스킨은 무료여야 함');
+  const hex = /^#[0-9a-f]{6}$/i;
+  for (const [id, s] of Object.entries(eco.skins)) {
+    if (!/^[a-z][a-z0-9_]*$/.test(id)) errors.push(`skin ${id}: id 는 영문 소문자`);
+    if (!Number.isInteger(s.price) || s.price < 0) errors.push(`skin ${id}: 가격 오류`);
+    if (!['none', 'helmet', 'cap', 'beret', 'bandana'].includes(s.hat)) errors.push(`skin ${id}: 모자 ${s.hat} 모름`);
+    for (const c of [s.shirt, s.pants, s.hatColor]) if (c !== null && !hex.test(c)) errors.push(`skin ${id}: 색 ${c} 오류`);
+  }
+  const tops = eco.rewards.placementBonus.map((b) => b.top);
+  if (tops.some((t, i) => i > 0 && t <= tops[i - 1]!)) errors.push('placementBonus 의 top 은 오름차순');
   return errors;
 }
 

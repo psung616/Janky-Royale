@@ -14,6 +14,10 @@ export interface Account {
   /** scrypt$솔트$해시 (hex) */
   passHash: string;
   createdAt: number;
+  /** 게임 재화 · 가진 스킨 · 장착 스킨 (RC-021) */
+  coins: number;
+  skins: string[];
+  skin: string;
 }
 
 export interface Session {
@@ -30,6 +34,11 @@ export interface AccountStore {
   byId(id: number): Account | undefined;
   create(a: Omit<Account, 'id'>): Account;
   setPassword(id: number, passHash: string): void;
+  /** 코인을 더하고(음수면 뺀다) 새 잔액을 돌려준다 */
+  addCoins(id: number, delta: number): number;
+  /** 코인을 price 만큼 내고 스킨을 얻는다. 잔액이 모자라거나 이미 있으면 false */
+  buySkin(id: number, skin: string, price: number): boolean;
+  setSkin(id: number, skin: string): void;
   addSession(s: Session): void;
   session(hash: string): Session | undefined;
   removeSession(hash: string): void;
@@ -51,7 +60,8 @@ export class JsonAccountStore implements AccountStore {
     if (!path) return;
     try {
       const d = JSON.parse(readFileSync(path, 'utf8')) as Partial<FileData>;
-      this.data = { accounts: d.accounts ?? [], sessions: d.sessions ?? [] };
+      // RC-021 전에 만든 계정은 재화 필드가 없다 → 기본값
+      this.data = { accounts: (d.accounts ?? []).map((a) => ({ ...a, coins: a.coins ?? 0, skins: a.skins ?? [], skin: a.skin ?? '' })), sessions: d.sessions ?? [] };
     } catch {
       // 파일이 없으면 빈 저장소로 시작
     }
@@ -91,6 +101,27 @@ export class JsonAccountStore implements AccountStore {
     const a = this.byId(id);
     if (!a) return;
     a.passHash = passHash;
+    this.save();
+  }
+  addCoins(id: number, delta: number): number {
+    const a = this.byId(id);
+    if (!a) return 0;
+    a.coins = Math.max(0, a.coins + delta);
+    this.save();
+    return a.coins;
+  }
+  buySkin(id: number, skin: string, price: number): boolean {
+    const a = this.byId(id);
+    if (!a || a.skins.includes(skin) || a.coins < price) return false;
+    a.coins -= price;
+    a.skins.push(skin);
+    this.save();
+    return true;
+  }
+  setSkin(id: number, skin: string): void {
+    const a = this.byId(id);
+    if (!a) return;
+    a.skin = skin;
     this.save();
   }
   addSession(s: Session): void {

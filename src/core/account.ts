@@ -61,4 +61,10 @@ export interface AccountProfile {
   loginId: string;
   email: string;
   nickname: string;
+  /** 게임 재화 (경기마다 서버가 지급) */
+  coins: number;
+  /** 가진 스킨 id 들 (기본 스킨 포함) */
+  skins: string[];
+  /** 장착한 스킨 id */
+  skin: string;
 }

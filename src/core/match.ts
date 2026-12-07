@@ -75,6 +75,8 @@ export interface Player {
   kills: number;
   damageDealt: number;
   placement: number;
+  /** 탈락(또는 경기 끝) 시각 — 경기 시작부터 초. 살아 있으면 0 (보상 최소 생존 시간 판정용) */
+  outAt: number;
   input: PlayerInput;
   actions: Action[];
   brain: BotBrain | null;
@@ -256,6 +258,7 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
       kills: 0,
       damageDealt: 0,
       placement: 0,
+      outAt: 0,
       input: { seq: 0, mx: 0, mz: 0, yaw: ang, pitch: 0, fire: false, sprint: false },
       actions: [],
       brain: null,
@@ -392,6 +395,7 @@ function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: str
   victim.life = 'dead';
   victim.hp = 0;
   victim.placement = aliveCount(m) + 1;
+  victim.outAt = m.time;
   victim.healLeft = 0;
   victim.reloadLeft = 0;
   if (killer && killer !== victim) killer.kills++;
@@ -586,7 +590,10 @@ export function stepMatch(m: Match, dt: number): void {
   if (aliveCount(m) <= 1 || humansOut) {
     const alive = m.players.filter((p) => p.life !== 'dead');
     // 사람이 모두 탈락해 끝나면 남은 봇은 공동 1위(생존)로 둔다
-    for (const p of alive) p.placement = 1;
+    for (const p of alive) {
+      p.placement = 1;
+      p.outAt = m.time;
+    }
     m.winner = alive.length === 1 ? alive[0]!.id : null;
     m.endReason = alive.length <= 1 ? 'last' : 'humansOut';
     m.phase = 'ended';

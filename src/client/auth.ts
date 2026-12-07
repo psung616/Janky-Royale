@@ -46,10 +46,10 @@ function clearSession(): void {
 
 type ApiResult = { ok: true; [k: string]: unknown } | { ok: false; error: string };
 
-async function api(path: string, body?: object): Promise<ApiResult> {
+async function api(path: string, body?: object, base = 'auth'): Promise<ApiResult> {
   const token = authToken();
   try {
-    const res = await fetch(`./api/auth/${path}`, {
+    const res = await fetch(`./api/${base}/${path}`, {
       method: body ? 'POST' : path === 'logout' ? 'POST' : 'GET',
       headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
@@ -72,6 +72,21 @@ export async function refreshProfile(): Promise<AccountProfile | null> {
   }
   if (r.error === 'expired') clearSession();
   return authProfile(); // 서버에 못 닿으면 기존 정보로
+}
+
+/** 서버가 보낸 새 정보로 바꾼다 (경기 보상 등) */
+export function patchProfile(patch: Partial<AccountProfile>): void {
+  const p = authProfile();
+  if (p) localStorage.setItem(PROFILE_KEY, JSON.stringify({ ...p, ...patch }));
+}
+
+/** 상점: 스킨 구매·장착. 성공하면 새 프로필을 저장하고 돌려준다 */
+export async function shopAction(action: 'buy' | 'equip', skin: string): Promise<{ ok: true; profile: AccountProfile } | { ok: false; error: string }> {
+  const r = await api(action, { skin }, 'shop');
+  if (!r.ok) return r;
+  const profile = r.profile as AccountProfile;
+  localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+  return { ok: true, profile };
 }
 
 export async function logout(): Promise<void> {

@@ -7,7 +7,8 @@ import type { WebSocket } from 'ws';
 import { botName, DATA } from '../src/core/data.ts';
 import { createBrain } from '../src/core/bots.ts';
 import { createMatch, drainEvents, forfeitPlayer, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
-import type { AuthService } from './auth/service.ts';
+import { equippedSkin, type AuthService } from './auth/service.ts';
+import { matchReward } from '../src/core/economy.ts';
 import { buildSnapshot, parseClientMsg, PROTOCOL_VERSION, results, selfState, type LobbyInfo, type ClientInfo, type LobbyState, type ServerMsg } from '../src/core/protocol.ts';
 
 interface QueuedInput {
@@ -52,6 +53,9 @@ export class Room {
   private nextClientId = 1;
   /** 이번 경기 참가자 번호(1부터) → 접속 환경. 봇은 null */
   private matchClients: (ClientInfo | null)[] = [];
+  /** 이번 경기 참가자 번호(1부터) → 회원 계정 번호 · 장착 스킨. 게스트·봇은 null */
+  private matchAccounts: (number | null)[] = [];
+  private matchSkins: (string | null)[] = [];
   private readonly dt = 1 / DATA.match.tickRate;
   private readonly snapEvery = Math.max(1, Math.round(DATA.match.tickRate / DATA.match.snapshotRate));
 
@@ -95,6 +99,15 @@ export class Room {
       const first = c.name === null;
       // 회원이면 이름은 계정의 닉네임 (토큰이 없거나 만료면 게스트로 보낸 이름)
       const acc = this.auth?.accountFor(msg.token);
+      // 같은 계정으로 다른 곳에서 접속 중이면 그쪽을 끊는다 (보상 중복 방지)
+      if (acc) {
+        for (const other of this.clients) {
+          if (other !== c && other.accountId === acc.id) {
+            this.send(other, { t: 'error', message: '다른 곳에서 같은 계정으로 접속해 연결을 끊었습니다.' });
+            other.ws.close();
+          }
+        }
+      }
       c.name = acc ? acc.nickname : msg.name;
       c.accountId = acc ? acc.id : null;
       c.client = msg.client;
@@ -192,7 +205,8 @@ export class Room {
       // 접속 환경은 경기 시작 때 기록한 것 (나중에 나가서 봇이 이어받아도 원래 사람의 기기를 보여 준다)
       roster: m.players.map((p) => {
         const ci = this.matchClients[p.id - 1];
-        return { id: p.id, name: p.name, color: p.color, bot: p.bot, ...(ci ? { client: ci } : {}) };
+        const skin = this.matchSkins[p.id - 1];
+        return { id: p.id, name: p.name, color: p.color, bot: p.bot, ...(ci ? { client: ci } : {}), ...(skin ? { skin } : {}) };
       }),
       // 좌표는 cm 까지만 (시작 메시지가 아이템 수천 개라 크다)
       items: m.items.map((it) => ({ ...it, x: Math.round(it.x * 100) / 100, z: Math.round(it.z * 100) / 100, y: Math.round(it.y * 100) / 100 })),
@@ -207,6 +221,12 @@ export class Room {
     for (let n = 1; DATA.match.fillWithBots && roster.length < DATA.match.maxPlayers; n++) roster.push({ name: botName(DATA, n), bot: true });
     this.match = createMatch(randomInt(1, 2 ** 31), roster, DATA);
     this.matchClients = roster.map((_, i) => humans[i]?.client ?? null);
+    this.matchAccounts = roster.map((_, i) => humans[i]?.accountId ?? null);
+    this.matchSkins = this.matchAccounts.map((id) => {
+      const acc = id !== null ? this.auth?.accountById(id) : undefined;
+      const skin = acc ? equippedSkin(acc) : null;
+      return skin && skin !== DATA.economy.defaultSkin ? skin : null;
+    });
     humans.forEach((c, i) => {
       c.playerId = i + 1;
       c.queue = [];
@@ -221,6 +241,20 @@ export class Room {
     const apps = humans.filter((c) => c.client?.kind === 'app').length;
     const mobiles = humans.filter((c) => c.client?.device === 'mobile').length;
     console.log(`[room] 매치 시작: 사람 ${humans.length}명(웹 ${humans.length - apps} · 앱 ${apps}, 모바일 ${mobiles}) + 봇 ${roster.length - humans.length}명, 시드 ${this.match.seed}`);
+  }
+
+  /** 회원에게 경기 보상(코인) 지급. 중간에 나갔어도 최종 순위로 받는다 */
+  private giveRewards(rows: ReturnType<typeof results>): void {
+    if (!this.auth) return;
+    for (const row of rows) {
+      const accountId = this.matchAccounts[row.id - 1];
+      if (accountId === null || accountId === undefined) continue;
+      const survived = this.match?.players[row.id - 1]?.outAt ?? 0;
+      const r = matchReward(DATA.economy, row.placement, row.kills, survived);
+      const total = r.total > 0 ? this.auth.grantCoins(accountId, r.total) : (this.auth.accountById(accountId)?.coins ?? 0);
+      console.log(`[room] 보상: ${row.name} #${row.placement} 처치 ${row.kills} ${Math.round(survived)}초 → +${r.total} (잔액 ${total})`);
+      for (const c of this.clients) if (c.accountId === accountId) this.send(c, { t: 'reward', coins: r.total, participation: r.participation, kills: r.kills, placement: r.placement, total });
+    }
   }
 
   private toLobby(): void {
@@ -292,8 +326,10 @@ export class Room {
       }
     }
     if (ended) {
-      const msg: ServerMsg = { t: 'end', winner: m.winner, reason: m.endReason ?? 'last', results: results(m) };
+      const rows = results(m);
+      const msg: ServerMsg = { t: 'end', winner: m.winner, reason: m.endReason ?? 'last', results: rows };
       for (const c of this.clients) this.send(c, msg);
+      this.giveRewards(rows);
       this.state = 'post';
       this.postTimer = DATA.match.postMatchSec;
       if (this.playing().length === 0) this.toLobby();

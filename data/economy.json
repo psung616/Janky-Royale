@@ -1,0 +1,27 @@
+{
+  "currency": { "name": "코인", "icon": "🪙" },
+  "signupCoins": 0,
+  "rewards": {
+    "participation": 10,
+    "perKill": 5,
+    "maxKills": 20,
+    "minSurviveSec": 90,
+    "placementBonus": [
+      { "top": 1, "coins": 100 },
+      { "top": 3, "coins": 50 },
+      { "top": 10, "coins": 25 },
+      { "top": 25, "coins": 10 }
+    ]
+  },
+  "defaultSkin": "basic",
+  "skins": {
+    "basic": { "name": "기본 생존자", "price": 0, "rarity": "common", "shirt": null, "pants": null, "hat": "none", "hatColor": "#000000", "desc": "섬에 처음 떨어진 평범한 생존자. 옷 색은 판마다 달라진다" },
+    "recruit": { "name": "신병", "price": 150, "rarity": "common", "shirt": "#5f6b3a", "pants": "#4b5530", "hat": "helmet", "hatColor": "#56603a", "desc": "올리브색 전투복과 철모" },
+    "scout": { "name": "모래 정찰병", "price": 300, "rarity": "common", "shirt": "#c9ab78", "pants": "#8e7650", "hat": "cap", "hatColor": "#b39462", "desc": "모래색 위장복, 챙 모자" },
+    "deckhand": { "name": "갑판병", "price": 300, "rarity": "rare", "shirt": "#eef1f4", "pants": "#243a5e", "hat": "cap", "hatColor": "#1d3150", "desc": "흰 상의와 남색 바지" },
+    "medic": { "name": "야전 의무병", "price": 450, "rarity": "rare", "shirt": "#e9e6df", "pants": "#7d8186", "hat": "helmet", "hatColor": "#f4f2ee", "desc": "흰 철모의 의무병" },
+    "shadow": { "name": "밤그림자", "price": 700, "rarity": "epic", "shirt": "#1c1d22", "pants": "#131418", "hat": "bandana", "hatColor": "#b3262d", "desc": "검은 옷에 붉은 두건" },
+    "vanguard": { "name": "돌격 장교", "price": 900, "rarity": "epic", "shirt": "#4f5f78", "pants": "#2a2f3a", "hat": "beret", "hatColor": "#9b1f2a", "desc": "청회색 군복과 붉은 베레모" },
+    "golden": { "name": "황금 전사", "price": 2500, "rarity": "legendary", "shirt": "#d9a925", "pants": "#a87d14", "hat": "helmet", "hatColor": "#f2c94c", "desc": "최후의 1인을 꿈꾸는 자의 황금 갑주" }
+  }
+}

@@ -19,6 +19,7 @@ import {
   type AccountProfile,
   type CodePurpose,
 } from '../../src/core/account.ts';
+import { DATA, type EconomyConfig } from '../../src/core/data.ts';
 import type { Mailer } from './mailer.ts';
 import type { Account, AccountStore } from './store.ts';
 
@@ -99,7 +100,17 @@ export async function verifyPassword(pw: string, stored: string): Promise<boolea
 /** 없는 계정으로 로그인할 때도 시간이 비슷하게 걸리도록 쓰는 가짜 해시 */
 const DUMMY_HASH = `scrypt$${'00'.repeat(16)}$${'00'.repeat(32)}`;
 
-export const profileOf = (a: Account): AccountProfile => ({ loginId: a.loginId, email: a.email, nickname: a.nickname });
+/** 가진 스킨 (기본 스킨은 항상 포함, 목록에서 빠진 스킨은 뺀다) */
+export function ownedSkins(a: Account, eco: EconomyConfig = DATA.economy): string[] {
+  return [eco.defaultSkin, ...a.skins.filter((s) => s !== eco.defaultSkin && eco.skins[s])];
+}
+
+/** 장착 스킨 (없거나 못 쓰는 스킨이면 기본) */
+export function equippedSkin(a: Account, eco: EconomyConfig = DATA.economy): string {
+  return ownedSkins(a, eco).includes(a.skin) ? a.skin : eco.defaultSkin;
+}
+
+export const profileOf = (a: Account): AccountProfile => ({ loginId: a.loginId, email: a.email, nickname: a.nickname, coins: a.coins, skins: ownedSkins(a), skin: equippedSkin(a) });
 
 export interface AuthOptions {
   /** 실제 메일이 없을 때 인증번호를 응답에 실어 화면에 보여 줄지 (개발용. 배포에서는 false) */
@@ -203,7 +214,7 @@ export class AuthService {
     const passHash = await hashPassword(password);
     // 해시를 계산하는 사이 같은 인증표로 두 번 가입하지 못하게 다시 확인
     if (!this.tickets.delete(ticket) || this.store.byEmail(t.email) || this.store.byLoginId(loginId)) return { ok: false, error: '이미 처리된 요청입니다' };
-    const a = this.store.create({ email: t.email, loginId, nickname, passHash, createdAt: this.now() });
+    const a = this.store.create({ email: t.email, loginId, nickname, passHash, createdAt: this.now(), coins: DATA.economy.signupCoins, skins: [], skin: DATA.economy.defaultSkin });
     console.log(`[auth] 가입: ${a.loginId} (${a.nickname})`);
     return { ok: true, token: this.newSession(a), profile: profileOf(a) };
   }
@@ -258,6 +269,38 @@ export class AuthService {
       return undefined;
     }
     return this.store.byId(s.accountId);
+  }
+
+  // ---- 상점 (RC-021) ----
+  /** 스킨 구매: 값은 서버의 data/economy.json 기준 (클라이언트가 보낸 값은 믿지 않는다) */
+  buySkin(token: string, skinId: string): AuthResult<{ profile: AccountProfile }> {
+    const a = this.accountFor(token);
+    if (!a) return { ok: false, error: '로그인이 필요합니다' };
+    const def = DATA.economy.skins[skinId];
+    if (!def) return { ok: false, error: '없는 스킨입니다' };
+    if (ownedSkins(a).includes(skinId)) return { ok: false, error: '이미 가진 스킨입니다' };
+    const cur = DATA.economy.currency.name;
+    if (a.coins < def.price) return { ok: false, error: `${cur}이 모자랍니다 (${def.price - a.coins} 더 필요)` };
+    if (!this.store.buySkin(a.id, skinId, def.price)) return { ok: false, error: '구매하지 못했습니다' };
+    console.log(`[shop] 구매: ${a.loginId} → ${def.name} (${def.price}), 잔액 ${a.coins}`);
+    return { ok: true, profile: profileOf(a) };
+  }
+
+  equipSkin(token: string, skinId: string): AuthResult<{ profile: AccountProfile }> {
+    const a = this.accountFor(token);
+    if (!a) return { ok: false, error: '로그인이 필요합니다' };
+    if (!ownedSkins(a).includes(skinId)) return { ok: false, error: '가지고 있지 않은 스킨입니다' };
+    this.store.setSkin(a.id, skinId);
+    return { ok: true, profile: profileOf(a) };
+  }
+
+  /** 경기 보상 지급 (게임 서버만 부른다). 새 잔액 */
+  grantCoins(accountId: number, coins: number): number {
+    return this.store.addCoins(accountId, coins);
+  }
+
+  accountById(id: number): Account | undefined {
+    return this.store.byId(id);
   }
 
   logout(token: string): void {

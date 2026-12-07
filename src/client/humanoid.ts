@@ -5,6 +5,7 @@
  * 회전 규칙: 아래로 늘어진 팔다리에서 rotation.x 음수 = 앞(+z)으로 든다, 양수 = 뒤로.
  */
 import * as THREE from 'three';
+import type { HatKind, SkinDef } from '../core/data.ts';
 
 const ATTACK_TIME = 0.32;
 const SKIN = [0xf1c9a5, 0xe0ac83, 0xc68863, 0x8d5a3b, 0xf6d7bd];
@@ -76,6 +77,56 @@ export function makeGun(color: THREE.ColorRepresentation): { group: THREE.Group;
   return { group: g, accent };
 }
 
+/** 스킨 모자 (머리 중심 기준, 앞 = +z) */
+export function makeHat(kind: HatKind, color: string): THREE.Group {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshLambertMaterial({ color });
+  const dark = new THREE.MeshLambertMaterial({ color: new THREE.Color(color).multiplyScalar(0.7) });
+  if (kind === 'helmet') {
+    // 둥근 철모 + 둘레 챙
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat);
+    dome.position.y = 0.02;
+    dome.scale.set(1, 0.9, 1.05);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.17, 0.025, 18), dark);
+    rim.position.y = 0.02;
+    g.add(dome, rim);
+  } else if (kind === 'cap') {
+    // 챙 모자
+    const crown = new THREE.Mesh(new THREE.SphereGeometry(0.128, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), mat);
+    crown.position.y = 0.04;
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.014, 0.1), dark);
+    visor.position.set(0, 0.045, 0.14);
+    visor.rotation.x = 0.12;
+    g.add(crown, visor);
+  } else if (kind === 'beret') {
+    // 한쪽으로 기운 납작한 베레모
+    const top = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 8), mat);
+    top.scale.set(1.05, 0.32, 1);
+    top.position.set(0.03, 0.1, -0.01);
+    top.rotation.z = -0.25;
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.118, 0.014, 6, 18), dark);
+    band.rotation.x = Math.PI / 2;
+    band.position.y = 0.06;
+    g.add(top, band);
+  } else if (kind === 'bandana') {
+    // 이마 두건 + 뒤 매듭
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.122, 0.122, 0.05, 18, 1, true), mat);
+    band.position.y = 0.04;
+    (band.material as THREE.MeshLambertMaterial).side = THREE.DoubleSide;
+    const knot = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.04), mat);
+    knot.position.set(0, 0.04, -0.13);
+    for (const s of [-1, 1]) {
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.12, 0.012), mat);
+      tail.position.set(0.025 * s, -0.02, -0.14);
+      tail.rotation.z = 0.25 * s;
+      g.add(tail);
+    }
+    g.add(band, knot);
+  }
+  g.traverse((o) => (o.castShadow = true));
+  return g;
+}
+
 export class Humanoid {
   readonly root = new THREE.Group();
   private readonly hips = new THREE.Group();
@@ -104,12 +155,13 @@ export class Humanoid {
   /** 이번 프레임에 무기를 겨눈 자세인가 (조준 각을 팔·총에도 입힌다) */
   private aiming = false;
 
-  constructor(id: number, color: number) {
+  /** outfit: 상점 스킨 (옷 색·모자). 없거나 색이 null 이면 판마다 정해지는 기본 색 */
+  constructor(id: number, color: number, outfit?: SkinDef) {
     const skin = new THREE.MeshLambertMaterial({ color: SKIN[id % SKIN.length] });
     const hair = new THREE.MeshLambertMaterial({ color: HAIR[(id * 7) % HAIR.length] });
-    const pants = new THREE.MeshLambertMaterial({ color: PANTS[(id * 3) % PANTS.length] });
+    const pants = new THREE.MeshLambertMaterial({ color: outfit?.pants ?? PANTS[(id * 3) % PANTS.length] });
     const shoe = new THREE.MeshLambertMaterial({ color: 0x1e1a17 });
-    this.shirt = new THREE.MeshLambertMaterial({ color });
+    this.shirt = new THREE.MeshLambertMaterial({ color: outfit?.shirt ?? color });
 
     // 골반
     this.hips.position.y = 0.95;
@@ -165,6 +217,7 @@ export class Humanoid {
     const nose = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.04, 0.03), skin);
     nose.position.set(0, -0.015, 0.118);
     this.head.add(face, hairCap, nose);
+    if (outfit && outfit.hat !== 'none') this.head.add(makeHat(outfit.hat, outfit.hatColor));
     this.torso.add(this.head);
 
     // 팔

@@ -4,13 +4,13 @@
 
 ## 새 PC 에서 이어 하기
 1. Node 24 설치 → `git clone https://github.com/psung616/Janky-Royale.git janky_royale` → `cd janky_royale` → `npm ci`
-2. `npm run check` — 타입 3종 + 테스트 53개 통과 확인
+2. `npm run check` — 타입 3종 + 테스트 58개 통과 확인
 3. `npm run dev` → http://localhost:5173/?mute 로 한 판 (자동 테스트는 항상 `?mute`)
 4. 이 문서의 "다음 할 일" 부터. Claude Code 는 `CLAUDE.md` 의 **사용자 작업 규칙**을 따른다
 - 이전 PC 의 Claude 메모리는 따라오지 않는다 — 필요한 규칙은 모두 `CLAUDE.md` 에 옮겨 두었다
 - 이전 게임 백업 `../claude_game_bungbung/` 은 원래 PC 에만 있다 (저장소에 없음, 이 게임과 무관)
 
-## 현재 상태 (2026-12-07, v0.5, 마지막 변경 RC-020)
+## 현재 상태 (2026-12-07, v0.5, 마지막 변경 RC-021)
 | 영역 | 상태 |
 |---|---|
 | 첫 화면 | 로딩 화면(index.html 인라인 CSS) → 전장 인트로(사용자가 준 실사풍 그림 `public/images/splash_battle.webp` + 천천히 줌·섬광·먼지, 약 3초·누르면 넘어감) → 이름 입력. 타이틀·대기실은 전장 위 반투명 패널 |
@@ -24,8 +24,9 @@
 | 웹·앱 | 웹 브라우저 + 홈 화면 앱(PWA: manifest·sw.js·아이콘). 모바일은 터치 조작(조이스틱·시점 끌기·버튼), 세로면 가로 안내. 서버 로그에 접속 환경 `(웹·PC)`/`(앱·모바일)`, 화면(대기실·처치 알림·결과)에 🖥️/📱 |
 | 조준·시점 | 마우스 = 화면 회전(FPS/TPS). 캐릭터 머리·상체·팔·총이 조준 상하 각을 따라감, 몸 방향 = 실제 총알 방향. 마우스 원본 입력(unadjustedMovement)·튀는 값 무시. 감도 슬라이더(마우스·터치, 타이틀·Esc 메뉴) |
 | 회원 | 이메일 인증번호 가입·로그인(아이디/이메일)·아이디 찾기·비밀번호 재설정 (`/api/auth/*`, D-013). 게스트도 가능. **임시**: 계정은 `.data/accounts.json`, 메일은 서버 콘솔(개발 중엔 화면에도 인증번호). DB·메일 서비스는 나중에 |
-| 네트워크 | 프로토콜 v8 (hello.token = 회원 토큰, snap 에 조준 상하 각, hello.client = 웹/앱·PC/모바일, lobby·roster 에 client, input.pitch, SelfState.vy). 30Hz 틱 / 15Hz 스냅숏, 예측·보정·보간. 큰 메시지만 압축 |
-| 검증 | `npm run check` 통과(테스트 53개), 봇 100명 시뮬 9~10분·틱당 0.05~0.1ms, 연기 테스트 점프 1.07m, 브라우저 rAF JS 약 9ms, LAN 접속 확인(`npm start` + 방화벽 Node 허용) |
+| 상점 | 로그인 → 메인 메뉴(게임 시작·🛒 상점). 경기 보상 코인(참가·처치·순위, 90초 전 이탈 0, `data/economy.json`) → 스킨 8종(옷 색 + 모자) 구매·장착, 3D 미리보기. 장착 스킨은 경기에서 다른 사람에게도 보인다 (D-014) |
+| 네트워크 | 프로토콜 v9 (roster.skin, reward 메시지, hello.token = 회원 토큰, snap 에 조준 상하 각, hello.client = 웹/앱·PC/모바일, lobby·roster 에 client, input.pitch, SelfState.vy). 30Hz 틱 / 15Hz 스냅숏, 예측·보정·보간. 큰 메시지만 압축 |
+| 검증 | `npm run check` 통과(테스트 58개), 봇 100명 시뮬 9~10분·틱당 0.05~0.1ms, 연기 테스트 점프 1.07m, 브라우저 rAF JS 약 9ms, LAN 접속 확인(`npm start` + 방화벽 Node 허용) |
 
 ### 사람이 아직 확인 못 한 것
 - **RC-016 시점 체감** — 실제 마우스로 움직임이 자연스러운지, 기본 감도(1.00× = 0.0025 rad/px)가 적당한지, 옆에서 본 캐릭터 고개·총 각도. 3인칭 실내 카메라, 점프 체감 — **실제 플레이 필요**
@@ -54,7 +55,7 @@
 - 총알 광선(`raycast`)은 경사로(계단)를 통과한다
 - 이동은 세로 속도 `vy` 를 갖는다(0 = 서 있음). 클라 예측 보정에 `me.vy` 가 필요 — Body 에 필드를 더하면 SelfState 에도 넣을 것
 - 스냅숏의 '든 것' 번호는 `protocol.weaponIndex()` = 총 id 다음 근접 id 순서. `data/items.json` 의 순서를 바꾸면 클라이언트도 같이 배포
-- 프로토콜을 바꾸면 `PROTOCOL_VERSION` 을 올린다 (지금 8). `scripts/smoke.ts` 의 hello 버전도 같이
+- 프로토콜을 바꾸면 `PROTOCOL_VERSION` 을 올린다 (지금 9). `scripts/smoke.ts` 의 hello 버전도 같이
 - 첫 화면 그림을 바꾸면 `splash.ts` 의 `FLASH_SPOTS`(포구·폭발 위치, 그림 기준 0~1 좌표)도 새 그림에 맞게 옮길 것. 큰 PNG 는 WebP 로 줄여서 넣는다(로딩이 그림을 기다림)
 - 로딩 화면의 CSS 는 `index.html` 안에 있다(번들 CSS 보다 먼저 보여야 해서). 로고 글자를 바꾸면 `branding.ts` 와 함께 고칠 것
 - 서비스 워커(`public/sw.js`)는 파일을 캐시하지 않는다 — 캐시를 넣으면 옛 화면이 남아 프로토콜이 어긋난다. 개발 서버(5173)에서는 등록 안 함
@@ -63,6 +64,8 @@
 - 사람이 모두 나가면 진행 중인 매치는 즉시 끝나고 대기실로 돌아간다
 
 - 회원: 계정 저장을 DB 로 바꿀 땐 `server/auth/store.ts` 의 `AccountStore` 를 구현해 `server/index.ts` 에서 바꿔 끼운다. 메일은 `Mailer` 구현(`real = true`)을 끼우면 화면의 테스트 모드 상자가 사라진다. 배포(`NODE_ENV=production`)에서 메일 없이는 가입이 안 된다(일부러)
+- 스킨 추가는 `data/economy.json` 만 고치면 된다(모자 종류를 늘리면 `humanoid.ts` makeHat + `shop.ts` 카드 그림 CSS `.sw-*`). 계정 필드를 더하면 `store.ts` 로드 때 기본값도 넣을 것(옛 파일 호환)
+- 보상은 `room.giveRewards` 가 end 직후 지급. 판정 시각은 core `Player.outAt`
 - 회원 API 는 Vite 개발 서버(5173)에서 `/api` 프록시로 8787 에 간다. `tests/server/` 는 `tsconfig.server.json` 으로 타입 검사(Node 타입 필요)
 
 ### 테스트·자동화

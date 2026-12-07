@@ -39,7 +39,7 @@ describe('회원 기능', () => {
     const r = await signup();
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.profile).toEqual({ loginId: 'player1', email: 'a@test.com', nickname: '용사' });
+    expect(r.profile).toEqual({ loginId: 'player1', email: 'a@test.com', nickname: '용사', coins: 0, skins: ['basic'], skin: 'basic' });
     expect(auth.accountFor(r.token)?.loginId).toBe('player1');
     expect((await auth.login('player1', 'pass1234', 'ip')).ok).toBe(true);
     expect((await auth.login('A@Test.com', 'pass1234', 'ip')).ok).toBe(true);
@@ -112,4 +112,22 @@ describe('회원 기능', () => {
     const r = await dev.requestCode('d@test.com', 'signup', 'ip');
     expect(r.ok && /^[0-9]{6}$/.test(r.devCode ?? '')).toBe(true);
   });
+
+  it('상점: 코인이 모자라면 못 사고, 사면 코인이 빠지며, 가진 스킨만 장착할 수 있다', async () => {
+    const { auth, signup } = setup();
+    const r = await signup();
+    if (!r.ok) throw new Error(r.error);
+    const acc = auth.accountFor(r.token)!;
+    expect(r.profile).toMatchObject({ coins: 0, skins: ['basic'], skin: 'basic' });
+    expect(auth.buySkin(r.token, 'recruit')).toMatchObject({ ok: false });
+    expect(auth.equipSkin(r.token, 'recruit')).toMatchObject({ ok: false });
+    expect(auth.grantCoins(acc.id, 200)).toBe(200);
+    const b = auth.buySkin(r.token, 'recruit');
+    expect(b).toMatchObject({ ok: true, profile: { coins: 50, skins: ['basic', 'recruit'] } });
+    expect(auth.buySkin(r.token, 'recruit')).toMatchObject({ ok: false, error: '이미 가진 스킨입니다' });
+    expect(auth.buySkin(r.token, 'nope')).toMatchObject({ ok: false });
+    expect(auth.equipSkin(r.token, 'recruit')).toMatchObject({ ok: true, profile: { skin: 'recruit' } });
+    expect(auth.buySkin('f'.repeat(64), 'scout')).toMatchObject({ ok: false, error: '로그인이 필요합니다' });
+  });
 });
+

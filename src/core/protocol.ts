@@ -8,7 +8,7 @@ import type { LifeState } from './movement.ts';
 import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -38,6 +38,8 @@ export interface RosterInfo {
   bot: boolean;
   /** 사람의 접속 환경 (화면에 🖥️/📱 로 표시). 봇·알 수 없으면 없음 */
   client?: ClientInfo;
+  /** 회원이 장착한 스킨 id (data/economy.json). 게스트·봇·기본 스킨이면 없음 */
+  skin?: string;
 }
 
 /** 대기실에 보이는 접속자 상태: 대기 중 · 준비 완료 · 경기 중(생존) · 경기 중(탈락) */
@@ -105,7 +107,9 @@ export type ServerMsg =
   | ({ t: 'lobby' } & LobbyInfo)
   | { t: 'start'; seed: number; roster: RosterInfo[]; items: Item[]; you: number | null; plane: [number, number, number, number] }
   | Snapshot
-  | { t: 'end'; winner: number | null; reason: EndReason; results: ResultRow[] };
+  | { t: 'end'; winner: number | null; reason: EndReason; results: ResultRow[] }
+  /** 경기 보상 (회원에게만, end 바로 뒤): 이번에 받은 코인과 내역, 새 잔액 */
+  | { t: 'reward'; coins: number; participation: number; kills: number; placement: number; total: number };
 
 export const PLAYER_FIELDS = 10;
 export const LIFE_CODES: readonly LifeState[] = ['plane', 'air', 'ground', 'dead'];

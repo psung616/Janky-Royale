@@ -20,7 +20,8 @@ import { clientInfo, enterMobileFullscreen, isTouch, registerServiceWorker } fro
 import { TouchControls } from './touch.ts';
 import { bindSensControls, sensControlsHtml } from './settings.ts';
 import { Splash } from './splash.ts';
-import { authProfile, authToken, logout, refreshProfile, showAuthScreen, type AuthMode } from './auth.ts';
+import { authProfile, authToken, logout, patchProfile, refreshProfile, showAuthScreen, type AuthMode } from './auth.ts';
+import { coinText, earnHelp, showShop } from './shop.ts';
 import { Net } from './net.ts';
 import { Sound, type Sfx } from './sound.ts';
 import { World, type HeldInfo, type RenderPlayer, type ViewMode } from './world.ts';
@@ -203,11 +204,15 @@ function showTitle(error = ''): void {
       <p class="sub">${escapeHtml(GAME_SUBTITLE)}</p>
       ${
         me
-          ? `<p class="member">👤 <b>${escapeHtml(me.nickname)}</b> 님 <span class="member-id">(${escapeHtml(me.loginId)})</span> <button type="button" class="link" id="logout">로그아웃</button></p>`
-          : `<label>이름 <input id="name" maxlength="12" value="${escapeHtml(saved)}" placeholder="닉네임" autocomplete="off" /></label>`
+          ? `<p class="member">👤 <b>${escapeHtml(me.nickname)}</b> 님 <span class="member-id">(${escapeHtml(me.loginId)})</span> <button type="button" class="link" id="logout">로그아웃</button></p>
+             <p class="wallet-line">${coinText(me.coins)} <small>${escapeHtml(DATA.economy.currency.name)}</small> · 스킨 <b>${escapeHtml(DATA.economy.skins[me.skin]?.name ?? '')}</b></p>
+             <div class="menu-buttons"><button id="join" class="primary">게임 시작</button><button type="button" class="primary shop-btn" id="open-shop">🛒 상점</button></div>
+             <p class="sub small-note">💡 ${escapeHtml(DATA.economy.currency.name)} 얻는 법: ${escapeHtml(earnHelp())}</p>`
+          : `<label>이름 <input id="name" maxlength="12" value="${escapeHtml(saved)}" placeholder="닉네임" autocomplete="off" /></label>
+             <button id="join" class="primary">게스트로 접속</button>
+             <div class="auth-entry"><button type="button" class="ghost" data-auth="login">로그인</button><button type="button" class="ghost" data-auth="signup">회원가입</button></div>
+             <p class="sub small-note">로그인하면 경기마다 ${escapeHtml(DATA.economy.currency.name)}을 모아 상점에서 스킨을 살 수 있어요</p>`
       }
-      <button id="join" class="primary">${me ? '접속하기' : '게스트로 접속'}</button>
-      ${me ? '' : '<div class="auth-entry"><button type="button" class="ghost" data-auth="login">로그인</button><button type="button" class="ghost" data-auth="signup">회원가입</button></div>'}
       ${error ? `<p class="error">${escapeHtml(error)}</p>` : ''}
       ${isTouch ? TOUCH_HELP : ''}<div class="help"${isTouch ? ' hidden' : ''}>
         <div><kbd>W A S D</kbd> 이동 · <kbd>Shift</kbd> 달리기 · <kbd>마우스</kbd> 시점</div>
@@ -225,6 +230,14 @@ function showTitle(error = ''): void {
       sound.unlock();
       sound.play('click');
       showAuthScreen(overlay, b.dataset.auth as AuthMode, () => showTitle());
+    };
+  }
+  const shopBtn = document.getElementById('open-shop');
+  if (shopBtn) {
+    shopBtn.onclick = () => {
+      sound.unlock();
+      sound.play('click');
+      showShop(overlay, () => showTitle());
     };
   }
   const logoutBtn = document.getElementById('logout');
@@ -595,8 +608,35 @@ net.onMessage = (msg) => {
     case 'end':
       showResults(msg.winner, msg.results, msg.reason);
       break;
+    case 'reward': {
+      patchProfile({ coins: msg.total });
+      const parts = [`참가 +${msg.participation}`, ...(msg.kills ? [`처치 +${msg.kills}`] : []), ...(msg.placement ? [`순위 보너스 +${msg.placement}`] : [])].join(' · ');
+      const cur = DATA.economy.currency.name;
+      const text =
+        msg.coins > 0
+          ? `${coinText(msg.coins)} ${cur} 획득! (${parts}) — 보유 ${coinText(msg.total)}`
+          : `이번 판은 ${cur} 보상이 없습니다 — 경기 시작부터 ${DATA.economy.rewards.minSurviveSec}초 이상 버텨야 받아요`;
+      const results = overlay.querySelector('.panel.results');
+      if (results && overlay.hidden !== true) {
+        const p = document.createElement('p');
+        p.className = 'reward';
+        p.textContent = text;
+        results.querySelector('table')?.before(p);
+      } else showToast(text);
+      break;
+    }
   }
 };
+
+/** 화면 위쪽에 잠깐 뜨는 알림 */
+function showToast(text: string): void {
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.textContent = text;
+  document.body.appendChild(el);
+  setTimeout(() => el.classList.add('out'), 4000);
+  setTimeout(() => el.remove(), 4600);
+}
 net.onClose = () => {
   game = null;
   showTitle('서버와 연결이 끊어졌습니다.');

@@ -7,7 +7,7 @@ import type { Item } from '../core/match.ts';
 import { raycast, type MapData } from '../core/map.ts';
 import { buildBuildingMeshes } from './buildings.ts';
 import { createRng } from '../core/rng.ts';
-import type { GameData } from '../core/data.ts';
+import { DATA, type GameData, type SkinDef } from '../core/data.ts';
 import { isTouch } from './platform.ts';
 import { Humanoid, makeGun, makeMeleeModels, type HeldKind, type Pose } from './humanoid.ts';
 
@@ -155,7 +155,7 @@ export class World {
   }
 
   /** 새 매치: 지도·플레이어·아이템을 다시 만든다 */
-  build(map: MapData, roster: { id: number; name: string; color: number; bot: boolean }[], items: Item[]): void {
+  build(map: MapData, roster: { id: number; name: string; color: number; bot: boolean; skin?: string }[], items: Item[]): void {
     this.root.clear();
     this.players.clear();
     this.items.clear();
@@ -163,7 +163,7 @@ export class World {
     this.mapHalf = map.half;
     this.buildTerrain(map);
     this.buildObstacles(map);
-    for (const r of roster) this.addPlayer(r.id, r.name, r.color, r.bot);
+    for (const r of roster) this.addPlayer(r.id, r.name, r.color, r.bot, r.skin ? DATA.economy.skins[r.skin] : undefined);
     for (const it of items) this.addItem(it);
     this.plane = this.makePlane();
     this.root.add(this.plane);
@@ -321,9 +321,9 @@ export class World {
     return sp;
   }
 
-  private addPlayer(id: number, name: string, color: number, bot: boolean): void {
+  private addPlayer(id: number, name: string, color: number, bot: boolean, outfit?: SkinDef): void {
     const group = new THREE.Group();
-    const human = new Humanoid(id, color);
+    const human = new Humanoid(id, color, outfit);
     const chute = new THREE.Mesh(
       new THREE.SphereGeometry(2.4, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2.6),
       new THREE.MeshLambertMaterial({ color: 0xf2f2f2, side: THREE.DoubleSide, emissive: color, emissiveIntensity: 0.3 }),
