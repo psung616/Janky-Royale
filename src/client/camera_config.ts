@@ -53,6 +53,12 @@ export const CAMERA = {
   firstPersonNear: 0.03,
   thirdPersonNear: 0.1,
 
+  /** 수송기·낙하 궤도 카메라 (RC-029): 비행기/캐릭터를 가운데 두고 둘레를 돈다 — 거리(m), 위아래 각 범위·기본 내려다보는 각(rad) */
+  planeOrbitDistance: 30,
+  airOrbitDistance: 11,
+  orbitPitch: [-1.3, 0.45] as const,
+  orbitPitchOffset: -0.3,
+  airOrbitMinPitch: -0.9,
   /** 설정 메뉴 범위 */
   limits: {
     fov: [45, 70],

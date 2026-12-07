@@ -653,13 +653,21 @@ export class World {
       this.setSelfFade(C.fadeOpacity + (1 - C.fadeOpacity) * f01);
       this.fadeLeavesNear(p, pivot);
     } else {
-      const fx = Math.sin(yaw);
-      const fz = Math.cos(yaw);
-      const dist = mode === 'air' ? 12 : 28;
-      const height = mode === 'air' ? 6 - pitch * 8 : 10 - pitch * 16;
+      // 수송기·낙하: 비행기(또는 내 캐릭터)를 화면 가운데에 두고 마우스로 그 둘레를 돈다 (RC-029).
+      // 전에는 바라보는 점이 비행기보다 아래·앞에 고정이고 카메라 높이만 위아래 조준으로 바뀌어서, 마우스를 움직이면 비행기가 화면 밖으로 나갔다
+      const plane = mode === 'plane';
+      const target = { x, y: alt + (plane ? 4 : 1), z };
+      const dist = plane ? C.planeOrbitDistance : C.airOrbitDistance;
+      // 낙하 중에는 너무 내려다보지 않게 (펼친 낙하산이 캐릭터를 가린다)
+      const op = Math.max(plane ? C.orbitPitch[0] : C.airOrbitMinPitch, Math.min(C.orbitPitch[1], pitch + C.orbitPitchOffset));
+      const f = forward(yaw, op);
+      let cy = target.y - f.y * dist;
+      // 낙하산으로 땅 가까이 오면 카메라가 땅 밑으로 가지 않게
+      const floor = target.y - raycast(map, x, target.y, z, 0, -1, 0, 300);
+      cy = Math.max(cy, floor + 1);
       this.camDist = Math.min(dist, cameraSettings.distance);
-      this.camera.position.set(x - fx * dist, alt + height, z - fz * dist);
-      this.camera.lookAt(x + fx * 4, alt - 4, z + fz * 4);
+      this.camera.position.set(target.x - f.x * dist, cy, target.z - f.z * dist);
+      this.camera.lookAt(target.x, target.y, target.z);
       this.setSelfFade(1);
       this.fadeLeavesNear(null, null);
     }
