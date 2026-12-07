@@ -6,6 +6,9 @@ import * as THREE from 'three';
 import type { Item } from '../core/match.ts';
 import { raycast, type MapData } from '../core/map.ts';
 import { buildBuildingMeshes } from './buildings.ts';
+import { GroundMask, roadPaths } from './environment.ts';
+import { groundTexture } from './terrain.ts';
+import { Trees } from './trees.ts';
 import { createRng } from '../core/rng.ts';
 import { DATA, type GameData, type SkinDef } from '../core/data.ts';
 import { isTouch } from './platform.ts';
@@ -231,7 +234,7 @@ export class World {
   }
 
   private buildTerrain(map: MapData): void {
-    // 바다 → 모래 → 풀밭. 풀밭 텍스처에 마을 흙길을 그린다.
+    // 바다 → 모래 → 풀밭
     const sea = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshLambertMaterial({ color: 0x2f7fb8 }));
     sea.rotation.x = -Math.PI / 2;
     sea.position.y = -0.6;
@@ -241,42 +244,11 @@ export class World {
     sand.position.y = -0.25;
     this.root.add(sand);
 
-    const res = 2048;
-    const cv = document.createElement('canvas');
-    cv.width = cv.height = res;
-    const g = cv.getContext('2d')!;
-    g.fillStyle = '#6da84a';
-    g.fillRect(0, 0, res, res);
-    const rng = createRng(map.seed);
-    for (let i = 0; i < 9000; i++) {
-      const shade = rng.range(-18, 18);
-      g.fillStyle = `rgb(${109 + shade},${168 + shade},${74 + shade * 0.6})`;
-      g.fillRect(rng.range(0, res), rng.range(0, res), rng.range(2, 8), rng.range(2, 8));
-    }
-    const toPx = (v: number) => ((v + map.half) / map.size) * res;
-    g.strokeStyle = '#b39a6b';
-    g.lineWidth = 7;
-    g.lineCap = 'round';
-    // 마을끼리 잇는 흙길
-    const towns = map.towns;
-    for (let i = 0; i < towns.length; i++) {
-      const a = towns[i]!;
-      const b = towns[(i + 1) % towns.length]!;
-      g.beginPath();
-      g.moveTo(toPx(a.x), toPx(a.z));
-      g.quadraticCurveTo(toPx((a.x + b.x) / 2 + rng.range(-30, 30)), toPx((a.z + b.z) / 2 + rng.range(-30, 30)), toPx(b.x), toPx(b.z));
-      g.stroke();
-    }
-    for (const t of towns) {
-      // 도시·공단은 아스팔트, 마을은 흙바닥
-      g.fillStyle = t.kind === 'village' ? '#a99268' : t.kind === 'city' ? '#7d8084' : '#8c8a80';
-      g.beginPath();
-      g.arc(toPx(t.x), toPx(t.z), (t.r / map.size) * res, 0, Math.PI * 2);
-      g.fill();
-    }
-    const tex = new THREE.CanvasTexture(cv);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
+    // 땅 텍스처·길·풀숲 자리 (RC-032: terrain.ts·environment.ts)
+    const roads = roadPaths(map);
+    const tex = groundTexture(map, roads, this.profile.groundRes);
+    this.groundMask = new GroundMask(map, roads);
+    this.roads = roads;
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(map.size, map.size), new THREE.MeshLambertMaterial({ map: tex }));
     // 눕히면 텍스처 위쪽(캔버스 y=0)이 월드 -z 쪽이 되어 toPx 와 방향이 맞는다
     ground.rotation.x = -Math.PI / 2;
@@ -295,24 +267,9 @@ export class World {
     const p = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0);
 
-    const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.35, 1, 6), new THREE.MeshLambertMaterial({ color: 0x6b4a2f }), trees.length);
-    const leaves = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 7), new THREE.MeshLambertMaterial({ color: 0xffffff }), trees.length);
-    const leafColors = [0x3f7d3a, 0x4d8f3f, 0x356b34, 0x5a9a48];
-    this.leaves = leaves;
-    this.leafTrees = trees.map((t) => ({ x: t.x, z: t.z, h: t.h }));
-    this.leafMatrices = [];
-    this.fadedLeaves = new Set();
-    this.leafGhosts = [];
-    trees.forEach((t, i) => {
-      const h = t.h;
-      m.compose(p.set(t.x, h * 0.2, t.z), q.identity(), s.set(1, h * 0.4, 1));
-      trunk.setMatrixAt(i, m);
-      m.compose(p.set(t.x, h * 0.62, t.z), q.setFromAxisAngle(up, t.style), s.set(h * 0.28, h * 0.75, h * 0.28));
-      leaves.setMatrixAt(i, m);
-      this.leafMatrices.push(m.clone());
-      leaves.setColorAt(i, new THREE.Color(leafColors[t.style % leafColors.length]!));
-    });
-    trunk.castShadow = leaves.castShadow = true;
+    // 나무 4종·칸별 묶음·잎 반투명 (RC-032: trees.ts)
+    this.trees = new Trees(trees as Extract<(typeof trees)[number], { shape: 'circle' }>[], map.half);
+    this.root.add(this.trees.root);
 
     const rock = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0x8d8d86 }), rocks.length);
     rocks.forEach((r, i) => {
@@ -329,7 +286,7 @@ export class World {
       crate.setMatrixAt(i, m);
     });
     crate.castShadow = crate.receiveShadow = true;
-    this.root.add(trunk, leaves, rock, crate);
+    this.root.add(rock, crate);
 
     this.root.add(...buildBuildingMeshes(map));
   }
@@ -609,10 +566,9 @@ export class World {
   private readonly sunRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), SUN_DIR).normalize();
   private readonly sunUp = new THREE.Vector3().crossVectors(SUN_DIR, this.sunRight).normalize();
   private readonly sunTmp = new THREE.Vector3();
-  private leaves: THREE.InstancedMesh | null = null;
-  private leafTrees: { x: number; z: number; h: number }[] = [];
-  private leafMatrices: THREE.Matrix4[] = [];
-  private leafGhosts: THREE.Mesh[] = [];
+  private trees: Trees | null = null;
+  private groundMask: GroundMask | null = null;
+  private roads: { x: number; z: number }[][] = [];
   /** 1인칭 손 (first_person.ts) */
   private readonly fp = new FirstPersonRig();
   private bobPhase = 0;
@@ -662,7 +618,6 @@ export class World {
   private camSide: number = CAMERA.shoulder;
   private localId: number | null = null;
   /** 카메라에 가까워 반투명하게 만든 나무 잎 (인스턴스 번호) */
-  private fadedLeaves = new Set<number>();
 
   /** 어깨 좌우 전환 (터치 버튼) */
   toggleShoulder(): void {
@@ -754,55 +709,9 @@ export class World {
     this.players.get(this.localId)?.human.setOpacity(opacity);
   }
 
-  /**
-   * 카메라가 잎 속에 있거나 카메라~캐릭터 사이를 잎이 가리면 그 나무 잎을 반투명하게.
-   * 잎은 인스턴스라 그 칸만 숨기고, 같은 자리에 반투명 원뿔을 따로 그린다(최대 4그루).
-   */
+  /** 잎 반투명 (trees.ts) */
   private fadeLeavesNear(cam: { x: number; y: number; z: number } | null, pivot: { x: number; y: number; z: number } | null): void {
-    const want = new Set<number>();
-    if (cam && pivot && this.leafTrees.length > 0) {
-      const pts = [0, 0.25, 0.5, 0.75].map((t) => ({ x: cam.x + (pivot.x - cam.x) * t, y: cam.y + (pivot.y - cam.y) * t, z: cam.z + (pivot.z - cam.z) * t }));
-      for (let i = 0; i < this.leafTrees.length && want.size < 4; i++) {
-        const t = this.leafTrees[i]!;
-        const dx = t.x - cam.x;
-        const dz = t.z - cam.z;
-        if (dx * dx + dz * dz > (t.h * 0.3 + 4) ** 2) continue;
-        for (const q of pts) {
-          // 잎 원뿔: 바닥 h·0.245 (반지름 h·0.28) ~ 꼭대기 h·0.995
-          const top = t.h * 0.995;
-          const bottom = t.h * 0.245;
-          if (q.y < bottom - 0.2 || q.y > top) continue;
-          const r = t.h * 0.28 * ((top - q.y) / (top - bottom)) + 0.25;
-          if ((q.x - t.x) ** 2 + (q.z - t.z) ** 2 < r * r) {
-            want.add(i);
-            break;
-          }
-        }
-      }
-    }
-    if (want.size === this.fadedLeaves.size && [...want].every((i) => this.fadedLeaves.has(i))) return;
-    const leaves = this.leaves;
-    if (!leaves) return;
-    const m = new THREE.Matrix4();
-    for (const i of this.fadedLeaves) if (!want.has(i)) leaves.setMatrixAt(i, this.leafMatrices[i]!);
-    for (const i of want) if (!this.fadedLeaves.has(i)) leaves.setMatrixAt(i, m.makeScale(0, 0, 0));
-    leaves.instanceMatrix.needsUpdate = true;
-    this.fadedLeaves = want;
-    // 반투명 대체 원뿔
-    for (const g of this.leafGhosts) g.visible = false;
-    let n = 0;
-    for (const i of want) {
-      let g = this.leafGhosts[n];
-      if (!g) {
-        g = new THREE.Mesh(leaves.geometry, new THREE.MeshLambertMaterial({ color: 0x4d8f3f, transparent: true, opacity: 0.28, depthWrite: false }));
-        this.leafGhosts.push(g);
-        this.root.add(g);
-      }
-      g.matrixAutoUpdate = false;
-      g.matrix.copy(this.leafMatrices[i]!);
-      g.visible = true;
-      n++;
-    }
+    this.trees?.fade(cam, pivot);
   }
 
   render(): void {

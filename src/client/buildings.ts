@@ -19,21 +19,51 @@ const FLOOR_COLORS: Record<BuildingKind, number> = { house: 0xb08a5e, shop: 0xc9
 const ROOF_COLORS = [0x8c3b2e, 0x4a5a6a, 0x6b4c3a, 0x3f5e4a, 0x7a6a55, 0x5a4a6a];
 const AWNING_COLORS = [0xd9534f, 0x2f7fbf, 0x3fa34d, 0xe8a33d, 0x8e5bb5, 0x2aa198];
 
-/** 외벽 한 칸(창 하나 × 한 층) 텍스처. 가장자리는 흰색 → 정점 색으로 물들인다 */
+/** 외벽 텍스처: 창 4칸 × 2층 = 8가지 변형(유리색·커튼·블라인드가 칸마다 다름, RC-032). 가장자리는 흰색 → 정점 색으로 물들인다 */
+const FACADE_COLS = 4;
+const FACADE_ROWS = 2;
+const GLASS = ['#3b4d5c', '#33495a', '#4a5f6e', '#2e4250', '#55697a', '#3d5566', '#2b3d4a', '#465c6c'];
+const CURTAIN = ['#d9c9a3', '#c9d6e0', '#e0b8a8', '#cfd8b8'];
+/** 유리 한 장: 칸 번호 v 에 따라 색·반사·커튼/블라인드 */
+function glassPane(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, v: number): void {
+  g.fillStyle = GLASS[v % GLASS.length]!;
+  g.fillRect(x, y, w, h);
+  if (v % 3 === 1) {
+    g.fillStyle = CURTAIN[(v >> 1) % CURTAIN.length]!;
+    g.fillRect(x, y, w, h * 0.45);
+  } else if (v % 4 === 3) {
+    g.fillStyle = 'rgba(220,225,230,0.55)';
+    for (let k = y + 2; k < y + h * 0.7; k += 3) g.fillRect(x, k, w, 1);
+  }
+  g.fillStyle = `rgba(255,255,255,${0.06 + (v % 5) * 0.03})`;
+  g.beginPath();
+  g.moveTo(x + w * 0.15, y + h);
+  g.lineTo(x + w * 0.45, y);
+  g.lineTo(x + w * 0.62, y);
+  g.lineTo(x + w * 0.32, y + h);
+  g.fill();
+}
+
 interface Facade {
   tex: THREE.CanvasTexture;
   /** 한 칸의 가로 폭(m) */
   bay: number;
 }
 
-function facade(draw: (g: CanvasRenderingContext2D, s: number) => void, bay: number): Facade {
+function facade(draw: (g: CanvasRenderingContext2D, s: number, v: number) => void, bay: number): Facade {
   const s = 64;
   const cv = document.createElement('canvas');
-  cv.width = cv.height = s;
+  cv.width = s * FACADE_COLS;
+  cv.height = s * FACADE_ROWS;
   const g = cv.getContext('2d')!;
   g.fillStyle = '#ffffff';
-  g.fillRect(0, 0, s, s);
-  draw(g, s);
+  g.fillRect(0, 0, cv.width, cv.height);
+  for (let v = 0; v < FACADE_COLS * FACADE_ROWS; v++) {
+    g.save();
+    g.translate((v % FACADE_COLS) * s, Math.floor(v / FACADE_COLS) * s);
+    draw(g, s, v);
+    g.restore();
+  }
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -42,38 +72,40 @@ function facade(draw: (g: CanvasRenderingContext2D, s: number) => void, bay: num
 }
 
 function makeFacades(): Record<BuildingKind, Facade> {
-  const glass = '#3b4d5c';
   return {
-    house: facade((g) => {
-      g.fillStyle = '#8a7a66';
+    house: facade((g, _s, v) => {
+      g.fillStyle = v % 2 ? '#8a7a66' : '#f1ece2';
       g.fillRect(18, 18, 28, 26);
-      g.fillStyle = glass;
-      g.fillRect(21, 21, 22, 20);
-      g.fillStyle = '#8a7a66';
+      glassPane(g, 21, 21, 22, 20, v);
+      g.fillStyle = v % 2 ? '#8a7a66' : '#f1ece2';
       g.fillRect(31, 21, 2, 20);
+      if (v % 4 === 0) {
+        // 덧창
+        g.fillStyle = ['#5a7a5a', '#7a4a3a', '#4a5f7a'][v % 3]!;
+        g.fillRect(12, 18, 6, 26);
+        g.fillRect(46, 18, 6, 26);
+      }
     }, 2.8),
-    shop: facade((g) => {
+    shop: facade((g, _s, v) => {
       g.fillStyle = '#5d6b75';
       g.fillRect(8, 16, 48, 36);
-      g.fillStyle = '#4c6e86';
-      g.fillRect(10, 18, 44, 32);
+      glassPane(g, 10, 18, 44, 32, v + 2);
     }, 3.2),
-    warehouse: facade((g, s) => {
+    warehouse: facade((g, s, v) => {
       g.fillStyle = 'rgba(0,0,0,0.12)';
       for (let x = 0; x < s; x += 8) g.fillRect(x, 0, 3, s);
-      g.fillStyle = glass;
-      g.fillRect(20, 6, 24, 7);
+      glassPane(g, 20, 6, 24, 7, v);
     }, 4),
-    office: facade((g) => {
+    office: facade((g, _s, v) => {
       g.fillStyle = '#2f4458';
       g.fillRect(3, 10, 58, 44);
+      glassPane(g, 5, 12, 54, 40, v * 3);
       g.fillStyle = 'rgba(255,255,255,0.18)';
-      g.fillRect(3, 10, 58, 6);
+      g.fillRect(3, 10, 58, 4);
     }, 2.2),
-    apartment: facade((g) => {
-      g.fillStyle = glass;
-      g.fillRect(14, 14, 36, 28);
-      g.fillStyle = '#9aa3aa';
+    apartment: facade((g, _s, v) => {
+      glassPane(g, 14, 14, 36, 28, v + 1);
+      g.fillStyle = v % 3 === 2 ? '#7d868d' : '#9aa3aa';
       g.fillRect(6, 44, 52, 4);
       g.fillRect(6, 44, 3, 14);
       g.fillRect(55, 44, 3, 14);
@@ -108,11 +140,43 @@ function wallPiece(o: Extract<Obstacle, { shape: 'box' }>, b: Building, f: Facad
         continue;
       }
       const width = face < 2 ? d : w;
-      uv.setXY(i, uv.getX(i) * Math.max(1, Math.round(width / f.bay)), v0 + uv.getY(i) * (h / rowH));
+      uv.setXY(i, (uv.getX(i) * Math.max(1, Math.round(width / f.bay))) / FACADE_COLS, (v0 + uv.getY(i) * (h / rowH)) / FACADE_ROWS);
     }
   }
   geo.translate(o.x, o.y0 + h / 2, o.z);
-  return colorize(geo.toNonIndexed(), WALL_COLORS[b.kind][b.style % 6]!);
+  return colorize(geo.toNonIndexed(), wallColor(b));
+}
+
+/** 벽 색: 종류별 6색 × 건물마다 밝기 ±8% (위치로 정해 늘 같다, RC-032) */
+function wallColor(b: Building): number {
+  const k = ((Math.abs(Math.round(b.x * 7 + b.z * 13)) % 9) / 8) * 0.16 + 0.92;
+  return new THREE.Color(WALL_COLORS[b.kind][b.style % 6]!).multiplyScalar(k).getHex();
+}
+
+/** 입구 표시 (RC-032): 문틀(양옆 기둥 + 위 가로대) + 문 앞 얇은 발판. 판정 없음 — 발판은 5cm 라 발이 묻히지 않는다 */
+function entrance(b: Building, lintel: { x: number; z: number; w: number; h: number }, out: THREE.BufferGeometry[]): void {
+  const d = b.doors[0];
+  if (!d) return;
+  let nx = d.ox - d.ix;
+  let nz = d.oz - d.iz;
+  const len = Math.hypot(nx, nz) || 1;
+  nx /= len;
+  nz /= len;
+  const fx = lintel.x + nx * 0.15;
+  const fz = lintel.z + nz * 0.15;
+  const tx = -nz;
+  const tz = nx;
+  const alongX = Math.abs(tx) > 0.5;
+  const frame = b.kind === 'house' || b.kind === 'apartment' ? 0xe8e4dc : b.kind === 'warehouse' ? 0x7d858c : 0x4a4f55;
+  for (const side of [-1, 1]) {
+    const px = fx + tx * side * (lintel.w / 2 + 0.08) + nx * 0.03;
+    const pz = fz + tz * side * (lintel.w / 2 + 0.08) + nz * 0.03;
+    out.push(box(px, (lintel.h + 0.1) / 2, pz, alongX ? 0.16 : 0.12, lintel.h + 0.1, alongX ? 0.12 : 0.16, frame));
+  }
+  const bw = lintel.w + 0.32;
+  out.push(box(fx + nx * 0.03, lintel.h + 0.08, fz + nz * 0.03, alongX ? bw : 0.12, 0.16, alongX ? 0.12 : bw, frame));
+  const sw = lintel.w + 0.6;
+  out.push(box(fx + nx * 0.45, 0.025, fz + nz * 0.45, alongX ? sw : 0.9, 0.05, alongX ? 0.9 : sw, 0x9a948a));
 }
 
 function box(x: number, y: number, z: number, w: number, h: number, d: number, color: number): THREE.BufferGeometry {
@@ -213,9 +277,14 @@ export function buildBuildingMeshes(map: MapData): THREE.Object3D[] {
   const meshes: THREE.Object3D[] = [];
   const walls = new Map<BuildingKind, THREE.BufferGeometry[]>();
   const rest: THREE.BufferGeometry[] = [];
+  const lintels = new Map<number, { x: number; z: number; w: number; h: number }>();
   for (const o of map.obstacles) {
     if (o.b === undefined) continue;
     const b = map.buildings[o.b]!;
+    // 문 위 벽 조각(1층 안에서 떠 있는 벽) = 문 폭·높이
+    if (o.shape === 'box' && o.part === 'wall' && o.y0 > 1.5 && o.y0 < b.floorH - 0.01) {
+      lintels.set(o.b, { x: o.x, z: o.z, w: b.axis === 'x' ? o.hw * 2 : o.hd * 2, h: o.y0 });
+    }
     if (o.shape === 'ramp') {
       rest.push(rampPiece(o, 0x9a9087));
       continue;
@@ -238,7 +307,11 @@ export function buildBuildingMeshes(map: MapData): THREE.Object3D[] {
       rest.push(box(o.x, o.y0 + h / 2, o.z, o.hw * 2, h, o.hd * 2, top));
     }
   }
-  for (const b of map.buildings) extras(b, rest);
+  map.buildings.forEach((b, i) => {
+    extras(b, rest);
+    const l = lintels.get(i);
+    if (l) entrance(b, l, rest);
+  });
   for (const [kind, list] of walls) {
     const geo = mergeGeometries(list);
     if (!geo) continue;

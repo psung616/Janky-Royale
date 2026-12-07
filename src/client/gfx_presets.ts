@@ -96,6 +96,12 @@ export interface QualityProfile {
   viewDistance: number;
   /** 구름 개수 */
   clouds: number;
+  /** 풀숲·덤불 밀도 0~1 (RC-032) */
+  foliage: number;
+  /** 장식 소품 밀도 0~1 (RC-032) */
+  props: number;
+  /** 땅 텍스처 크기(px) — 경기 시작 때만 정해진다 */
+  groundRes: number;
   exposure: number;
 }
 
@@ -114,6 +120,9 @@ export function qualityProfile(s: GfxSettings, touch: boolean, devicePixelRatio 
     msaa: !low,
     viewDistance: s.viewDistance,
     clouds: low ? 6 : 14,
+    foliage: low ? 0.4 : 1,
+    props: low ? 0.5 : 1,
+    groundRes: capPreset === 'high' && !touch ? 4096 : 2048,
     exposure: s.exposure,
   };
 }
