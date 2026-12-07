@@ -51,7 +51,11 @@
       "desc": "흰 티셔츠와 청바지. 섬에 처음 떨어진 평범한 생존자. 티셔츠 색은 판마다 달라진다",
       "body": "male",
       "top": "tee",
-      "bottom": "jeans"
+      "bottom": "jeans",
+      "harness": false,
+      "pouches": false,
+      "holster": false,
+      "tallBoots": false
     },
     "female": {
       "hair": "ponytail",
@@ -69,12 +73,16 @@
       "kneePads": true,
       "belt": true,
       "name": "여성 캐릭터",
-      "price": 0,
+      "price": 100,
       "rarity": "common",
-      "desc": "민소매와 카고 바지, 챙 모자와 선글라스",
+      "desc": "민소매와 카고 바지, 챙 모자와 선글라스, 허벅지 권총집",
       "body": "female",
       "top": "tank",
-      "bottom": "cargo"
+      "bottom": "cargo",
+      "harness": false,
+      "pouches": false,
+      "holster": true,
+      "tallBoots": false
     },
     "hoodie": {
       "hair": "short",
@@ -97,7 +105,11 @@
       "desc": "검은 후드 집업과 전술 바지",
       "body": "male",
       "top": "hoodie",
-      "bottom": "cargo"
+      "bottom": "cargo",
+      "harness": false,
+      "pouches": false,
+      "holster": false,
+      "tallBoots": false
     },
     "shirt": {
       "hair": "short",
@@ -120,7 +132,11 @@
       "desc": "소매를 걷은 흰 셔츠와 넥타이",
       "body": "male",
       "top": "shirt",
-      "bottom": "cargo"
+      "bottom": "cargo",
+      "harness": false,
+      "pouches": false,
+      "holster": false,
+      "tallBoots": false
     },
     "jacket": {
       "hair": "bob",
@@ -143,7 +159,11 @@
       "desc": "가죽 자켓과 반바지, 짧은 단발",
       "body": "female",
       "top": "jacket",
-      "bottom": "shorts"
+      "bottom": "shorts",
+      "harness": false,
+      "pouches": false,
+      "holster": false,
+      "tallBoots": false
     },
     "sport": {
       "hair": "short",
@@ -166,7 +186,11 @@
       "desc": "흰 줄무늬의 붉은 운동복",
       "body": "male",
       "top": "track",
-      "bottom": "track"
+      "bottom": "track",
+      "harness": false,
+      "pouches": false,
+      "holster": false,
+      "tallBoots": false
     },
     "winter": {
       "hair": "short",
@@ -189,7 +213,11 @@
       "desc": "털 깃 패딩과 비니",
       "body": "male",
       "top": "puffer",
-      "bottom": "jeans"
+      "bottom": "jeans",
+      "harness": false,
+      "pouches": false,
+      "holster": false,
+      "tallBoots": false
     },
     "soldier": {
       "hair": "short",
@@ -212,7 +240,11 @@
       "desc": "철모와 전술 조끼, 복면",
       "body": "male",
       "top": "tactical",
-      "bottom": "cargo"
+      "bottom": "cargo",
+      "harness": false,
+      "pouches": true,
+      "holster": true,
+      "tallBoots": true
     },
     "coat": {
       "hair": "short",
@@ -235,15 +267,19 @@
       "desc": "무릎까지 오는 검은 가죽 코트와 마스크",
       "body": "male",
       "top": "coat",
-      "bottom": "jeans"
+      "bottom": "jeans",
+      "harness": false,
+      "pouches": false,
+      "holster": false,
+      "tallBoots": false
     },
     "vanguard": {
       "hair": "short",
       "hairColor": null,
-      "topColor": "#5b5e58",
-      "accent": "#5b5e58",
-      "bottomColor": "#4c4c45",
-      "boots": "#2e2620",
+      "topColor": "#4b4b47",
+      "accent": "#262624",
+      "bottomColor": "#45423b",
+      "boots": "#3b322a",
       "hat": "beret",
       "hatColor": "#9d1e28",
       "glasses": true,
@@ -255,10 +291,14 @@
       "name": "베레모 캐릭터",
       "price": 900,
       "rarity": "epic",
-      "desc": "전장을 누비는 전투원. 붉은 베레모와 야전 셔츠",
+      "desc": "전장을 누비는 전투원. 붉은 베레모, 소매를 걷은 야전 셔츠, 하네스와 탄입대, 허벅지 권총집",
       "body": "male",
       "top": "shirt",
-      "bottom": "cargo"
+      "bottom": "cargo",
+      "harness": true,
+      "pouches": true,
+      "holster": true,
+      "tallBoots": true
     },
     "ghillie": {
       "hair": "short",
@@ -281,7 +321,11 @@
       "desc": "풀잎을 엮어 만든 길리 슈트",
       "body": "male",
       "top": "ghillie",
-      "bottom": "ghillie"
+      "bottom": "ghillie",
+      "harness": false,
+      "pouches": false,
+      "holster": false,
+      "tallBoots": false
     }
   }
 }

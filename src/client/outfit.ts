@@ -202,6 +202,7 @@ function buildTorso(s: SkinDef, c: OutfitColors): Parts {
         P.add(box(0.066, 0.02, 0.014), dark, [x * 0.068, 0.392, front(0.39) + 0.006]);
       }
       P.add(box(0.02, 0.4, 0.01), shade(top, 0.9), [0, 0.28, front(0.3) + 0.002]);
+      if (!s.tie) P.add(box(0.05, 0.05, 0.01), '#262626', [0, 0.47, front(0.45) + 0.004], [-0.3, 0, 0]);
       for (let i = 0; i < 4; i++) P.add(sph(0.0065, 5, 4), shade(top, 0.6), [0, 0.18 + i * 0.075, front(0.18 + i * 0.075) + 0.009]);
       if (s.tie) {
         P.add(box(0.034, 0.3, 0.012), s.accent, [0, 0.31, front(0.31) + 0.012]);
@@ -259,6 +260,17 @@ function buildTorso(s: SkinDef, c: OutfitColors): Parts {
       strands(P, 90, 0.165, 0.06, 0.5, ghillieColors(s, top), 0, 0, 0.12);
       break;
   }
+  // 전술 하네스: 앞은 어깨에서 벨트까지 두 줄 + 가슴 버클, 뒤는 X 자
+  if (s.harness) {
+    const st = '#2a2722';
+    for (const x of [-1, 1]) {
+      P.add(box(0.034, 0.36, 0.012), st, [x * 0.085, 0.29, front(0.3) + 0.016], [0.02, 0, x * 0.1]);
+      P.add(box(0.034, 0.012, 0.2), st, [x * 0.1, 0.475, 0], [0, 0, x * 0.25]);
+      P.add(box(0.03, 0.4, 0.012), st, [0, 0.29, -front(0.3) - 0.014], [0, 0, x * 0.42]);
+      P.add(box(0.026, 0.022, 0.016), METAL, [x * 0.082, 0.37, front(0.37) + 0.024]);
+    }
+    P.add(box(0.06, 0.05, 0.02), st, [0, 0.29, -front(0.3) - 0.02]);
+  }
   // 어깨 (소매 색)
   const shoulder = s.top === 'tank' ? c.skin : s.top === 'tactical' ? s.accent : top;
   const ax = female ? 0.195 : 0.215;
@@ -284,6 +296,17 @@ function buildHips(s: SkinDef, c: OutfitColors): Parts {
     P.add(box(0.045, 0.03, 0.012), METAL, [0, 0.06, w * 0.7 + 0.004]);
   }
   if (s.top === 'tactical') for (const x of [-1, 1]) P.add(box(0.05, 0.06, 0.04), shade(c.top, 0.85), [x * 0.11, 0.04, 0.07], [0, x * 0.5, 0]);
+  if (s.pouches) {
+    // 벨트를 둘러싼 주머니들 (덮개 + 몸통)
+    const pc = '#4a4236';
+    for (const a of [-2.2, -1.5, -0.75, 0.75, 1.5, 2.3, Math.PI]) {
+      const big = Math.abs(a) > 2;
+      const px = Math.sin(a) * (w + 0.02);
+      const pz = Math.cos(a) * (w * 0.7 + 0.02);
+      P.add(box(big ? 0.075 : 0.045, 0.07, 0.035), pc, [px, 0.035, pz], [0, a, 0]);
+      P.add(box(big ? 0.079 : 0.049, 0.022, 0.039), shade(pc, 0.8), [px, 0.068, pz], [0, a, 0]);
+    }
+  }
   if (s.bottom === 'ghillie') strands(P, 26, 0.16, -0.08, 0.06, ghillieColors(s, c.bottom), 0, 0, 0.1);
   return P;
 }
@@ -324,6 +347,7 @@ function buildForearm(s: SkinDef, c: OutfitColors, side: number): Parts {
   const hand = s.gloves ? GLOVE : c.skin;
   P.add(sph(0.045, 8, 6), hand, [0, -0.295, 0.005], [0, 0, 0], [0.82, 1.15, 0.56]);
   P.add(cap(0.014, 0.055), hand, [side * -0.028, -0.285, 0.022], [0.3, 0, side * -0.5]);
+  if (s.gloves) P.add(sph(0.03, 8, 6), c.skin, [0, -0.335, 0.008], [0, 0, 0], [1.1, 0.8, 0.7]);
   return P;
 }
 
@@ -343,6 +367,13 @@ function buildThigh(s: SkinDef, c: OutfitColors, side: number): Parts {
   }
   if (s.bottom === 'track') P.add(box(0.012, 0.44, 0.014), s.accent, [side * 0.076, -0.22, 0]);
   if (s.bottom === 'jeans') P.add(box(0.004, 0.42, 0.004), shade(c.bottom, 1.25), [side * 0.077, -0.22, 0]);
+  if (s.holster && side < 0) {
+    P.add(torus(0.084, 0.012), '#2a2722', [0, -0.13, 0], [HALF_PI, 0, 0]);
+    P.add(torus(0.08, 0.012), '#2a2722', [0, -0.26, 0], [HALF_PI, 0, 0]);
+    P.add(box(0.05, 0.19, 0.1), '#2b2823', [-0.088, -0.19, 0.005]);
+    P.add(box(0.035, 0.07, 0.05), '#161616', [-0.09, -0.06, -0.01]);
+    P.add(box(0.012, 0.16, 0.012), '#2a2722', [-0.07, -0.02, 0], [0, 0, 0.15]);
+  }
   // 코트 자락: 허벅지에 붙어 같이 흔들린다
   if (s.top === 'coat') P.add(cyl(0.1, 0.112, 0.56, 10, true, side > 0 ? -0.2 : Math.PI * 0.9, Math.PI * 1.3), c.top, [side * 0.01, -0.27, -0.005]);
   if (s.bottom === 'ghillie') strands(P, 26, 0.08, -0.44, -0.02, ghillieColors(s, c.bottom), 0, 0, 0.1);
@@ -355,12 +386,20 @@ function buildShin(s: SkinDef, c: OutfitColors, side: number): Parts {
   P.add(sph(bare ? 0.056 : 0.064, 10, 8), bare ? c.skin : c.bottom, [0, 0, 0]);
   P.add(cap(bare ? 0.056 : 0.064, 0.44), bare ? c.skin : c.bottom, [0, -0.2, 0]);
   if (s.bottom === 'track') P.add(box(0.012, 0.3, 0.014), s.accent, [side * 0.062, -0.16, 0]);
-  if (s.kneePads) P.add(sph(0.055, 8, 6), PAD, [0, -0.02, 0.05], [0, 0, 0], [1, 1.1, 0.55]);
+  if (s.kneePads) {
+    P.add(sph(0.058, 10, 8), PAD, [0, -0.02, 0.052], [0, 0, 0], [1, 1.15, 0.55]);
+    P.add(box(0.05, 0.03, 0.012), shade(PAD, 1.4), [0, -0.02, 0.083]);
+    for (const y of [0.03, -0.075]) P.add(torus(0.067, 0.009), '#2a2722', [0, y, 0], [HALF_PI, 0, 0]);
+  }
   if (s.bottom === 'ghillie') strands(P, 18, 0.068, -0.34, 0, ghillieColors(s, c.bottom), 0, 0, 0.09);
   // 신발: 목 + 발 + 앞코 + 밑창
   const sneaker = s.top === 'track' || s.top === 'tee';
   const b = s.boots;
-  if (!sneaker) P.add(cyl(0.07, 0.068, 0.15, 10), b, [0, -0.37, 0.005]);
+  if (s.tallBoots) {
+    P.add(cyl(0.072, 0.069, 0.24, 10), b, [0, -0.33, 0.005]);
+    P.add(torus(0.072, 0.01), shade(b, 0.7), [0, -0.21, 0.005], [HALF_PI, 0, 0]);
+    for (let i = 0; i < 5; i++) P.add(box(0.05, 0.007, 0.01), '#1a1714', [0, -0.24 - i * 0.04, 0.074], [0, 0, (i % 2 ? 1 : -1) * 0.35]);
+  } else if (!sneaker) P.add(cyl(0.07, 0.068, 0.15, 10), b, [0, -0.37, 0.005]);
   P.add(box(0.105, 0.075, 0.2), b, [0, -0.445, 0.04]);
   P.add(sph(0.054, 8, 6), b, [0, -0.452, 0.135], [0, 0, 0], [0.98, 0.66, 1]);
   P.add(box(0.112, 0.024, 0.255), sneaker ? '#e9e7e2' : shade(b, 0.55), [0, -0.488, 0.06]);

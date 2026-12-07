@@ -173,6 +173,14 @@ export interface SkinDef {
   tie: boolean;
   kneePads: boolean;
   belt: boolean;
+  /** 멜빵형 전술 하네스(앞 두 줄, 뒤 X) */
+  harness: boolean;
+  /** 벨트 주머니 */
+  pouches: boolean;
+  /** 오른쪽 허벅지 권총집 */
+  holster: boolean;
+  /** 목이 긴 끈 군화 */
+  tallBoots: boolean;
 }
 
 /** 게임 재화(경기마다 얻는 코인)와 스킨 상점 */
@@ -237,6 +245,8 @@ export function validateData(d: GameData): string[] {
   for (const [id, s] of Object.entries(eco.skins)) {
     if (!/^[a-z][a-z0-9_]*$/.test(id)) errors.push(`skin ${id}: id 는 영문 소문자`);
     if (!Number.isInteger(s.price) || s.price < 0) errors.push(`skin ${id}: 가격 오류`);
+    // 모두 기본 캐릭터로 시작한다(사용자 결정) → 기본 말고는 공짜 스킨이 없어야 한다
+    if (id !== eco.defaultSkin && s.price === 0) errors.push(`skin ${id}: 기본 스킨 말고는 가격이 있어야 함`);
     if (!HAT_KINDS.includes(s.hat)) errors.push(`skin ${id}: 모자 ${s.hat} 모름`);
     if (!TOP_KINDS.includes(s.top)) errors.push(`skin ${id}: 상의 ${s.top} 모름`);
     if (!BOTTOM_KINDS.includes(s.bottom)) errors.push(`skin ${id}: 하의 ${s.bottom} 모름`);

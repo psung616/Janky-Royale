@@ -49,8 +49,10 @@ function skinThumbs(): Map<string, string> {
   cam.lookAt(0, 0.9, 0);
   for (const [id, s] of Object.entries(ECO.skins)) {
     const h = new Humanoid(0, PREVIEW_COLOR, s);
+    h.relaxed = true;
+    h.setHeld('gun', null, '#5a5a56');
     h.animate(0.016, 0, 'ground');
-    h.root.rotation.y = -0.3;
+    h.root.rotation.y = 0.55;
     scene.add(h.root);
     r.render(scene, cam);
     thumbs.set(id, r.domElement.toDataURL('image/png'));
@@ -125,8 +127,10 @@ class Preview {
   show(skin: SkinDef): void {
     if (this.human) this.turntable.remove(this.human.root);
     this.human = new Humanoid(0, PREVIEW_COLOR, skin);
+    this.human.relaxed = true;
+    this.human.setHeld('gun', null, '#5a5a56');
     // 고를 때마다 앞쪽(살짝 비스듬히)부터 보여 준다
-    this.turntable.rotation.y = -0.35;
+    this.turntable.rotation.y = 0.55;
     this.turntable.add(this.human.root);
   }
 

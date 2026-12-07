@@ -14,6 +14,23 @@ const HAIR = [0x2b1d14, 0x4a3020, 0x6b4a2a, 0x111111, 0xb08850, 0x7a3b20];
 const PANTS = [0x2f3b4c, 0x3d3a33, 0x4a4f3a, 0x262626, 0x5a4636];
 
 export type Pose = 'ground' | 'fall' | 'chute' | 'dead';
+
+// 팔 IK 계산용 (매 프레임 새로 만들지 않게)
+const UPPER_ARM = 0.3;
+const FOREARM = 0.295;
+const _d = new THREE.Vector3();
+const _x = new THREE.Vector3();
+const _y = new THREE.Vector3();
+const _z = new THREE.Vector3();
+const _m = new THREE.Matrix4();
+const _q = new THREE.Quaternion();
+const _t = new THREE.Vector3();
+const X_AXIS = new THREE.Vector3(1, 0, 0);
+const POLE = new THREE.Vector3(0, 0.25, 1);
+/** 총에서 손이 갈 곳 (총 좌표): 오른손 = 손잡이, 왼손 = 총열 아래 */
+const GRIP = new THREE.Vector3(0, -0.1, -0.06);
+const FOREGRIP = new THREE.Vector3(0, -0.05, 0.19);
+const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
 export type HeldKind = 'gun' | 'melee' | 'fists' | null;
 
 /** 근접 무기 모델 (손잡이가 원점, 길이 방향 +z) */
@@ -60,13 +77,30 @@ export function makeGun(color: THREE.ColorRepresentation): { group: THREE.Group;
   const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.34, 6), dark);
   barrel.rotation.x = Math.PI / 2;
   barrel.position.set(0, 0.02, 0.36);
-  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.2), accent);
-  stock.position.set(0, -0.02, -0.28);
+  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.11, 0.14), accent);
+  stock.position.set(0, -0.01, -0.31);
   const grip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.05), dark);
   grip.position.set(0, -0.1, -0.06);
-  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.07), accent);
-  mag.position.set(0, -0.11, 0.08);
-  g.add(body, barrel, stock, grip, mag);
+  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.15, 0.065), accent);
+  mag.position.set(0, -0.12, 0.08);
+  mag.rotation.x = 0.18;
+  // 세부: 위 레일 + 조준경(붉은 점), 총열 덮개, 소염기, 개머리 연결대
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.015, 0.4), dark);
+  rail.position.set(0, 0.063, 0.05);
+  const sight = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.06, 8), dark);
+  sight.rotation.x = Math.PI / 2;
+  sight.position.set(0, 0.095, -0.02);
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.016, 8), new THREE.MeshBasicMaterial({ color: 0xc0201a }));
+  lens.position.set(0, 0.095, 0.011);
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.065, 0.2), new THREE.MeshLambertMaterial({ color: 0x1f2124 }));
+  guard.position.set(0, 0.01, 0.29);
+  const brake = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.06, 6), dark);
+  brake.rotation.x = Math.PI / 2;
+  brake.position.set(0, 0.02, 0.55);
+  const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.12, 6), dark);
+  tube.rotation.x = Math.PI / 2;
+  tube.position.set(0, 0.02, -0.2);
+  g.add(body, barrel, stock, grip, mag, rail, sight, lens, guard, brake, tube);
   for (const c of g.children) c.castShadow = true;
   return { group: g, accent };
 }
@@ -97,6 +131,8 @@ export class Humanoid {
   private phase = 0;
   private speed = 0;
   private breath = 0;
+  /** 상점 미리보기용: 서 있을 때 총을 겨누지 않고 가슴 앞에 비스듬히 든다 */
+  relaxed = false;
   /** 이번 프레임에 무기를 겨눈 자세인가 (조준 각을 팔·총에도 입힌다) */
   private aiming = false;
 
@@ -266,6 +302,25 @@ export class Humanoid {
     }
   }
 
+  /** 두 관절 IK: 손(아래팔 끝)이 몸통 좌표 target 에 닿게 어깨·팔꿈치를 굽힌다. 팔꿈치는 바깥·아래로 */
+  private reach(arm: THREE.Group, elbow: THREE.Group, target: THREE.Vector3): void {
+    const a = UPPER_ARM;
+    const b = FOREARM;
+    _d.subVectors(target, arm.position);
+    const L = Math.min(Math.max(_d.length(), 0.1), a + b - 0.001);
+    _d.normalize();
+    const bend = Math.PI - Math.acos(clamp1((a * a + b * b - L * L) / (2 * a * b)));
+    const alpha = Math.acos(clamp1((a * a + L * L - b * b) / (2 * a * L)));
+    // 팔의 -y 가 목표를 향하고, +z(아래팔이 굽는 쪽)는 앞쪽에 가깝게
+    _y.copy(_d).negate();
+    _z.copy(POLE).addScaledVector(_y, -POLE.dot(_y)).normalize();
+    _x.crossVectors(_y, _z);
+    _m.makeBasis(_x, _y, _z);
+    arm.quaternion.setFromRotationMatrix(_m);
+    arm.quaternion.multiply(_q.setFromAxisAngle(X_AXIS, alpha));
+    elbow.rotation.set(-bend, 0, 0);
+  }
+
   /** 땅 위 자세 (걷기·달리기·무기별 팔) */
   private groundPose(dt: number): void {
     const armed = this.held === 'gun';
@@ -329,6 +384,17 @@ export class Humanoid {
         this.torso.rotation.y -= atk * 0.4;
         this.torso.rotation.x += atk * 0.15;
       }
+      return;
+    }
+    if (armed && (run >= 0.5 || (this.relaxed && sp <= 0.3))) {
+      // 총을 가슴 앞에 비스듬히(총구는 왼쪽 아래) 두 손으로 든 자세 — 달릴 때·상점 미리보기.
+      // 총을 먼저 놓고 두 손을 IK 로 손잡이·총열에 맞춘다
+      const bob = sp > 0.3 ? Math.abs(s) * 0.025 : Math.sin(this.breath * 1.8) * 0.004;
+      this.gun.position.set(-0.07, 0.2 + bob, 0.25);
+      this.gun.rotation.set(0.38, 0.4, -0.15);
+      this.gun.updateMatrix();
+      this.reach(this.armR, this.elbowR, _t.copy(GRIP).applyMatrix4(this.gun.matrix));
+      this.reach(this.armL, this.elbowL, _t.copy(FOREGRIP).applyMatrix4(this.gun.matrix));
       return;
     }
     if (armed && run < 0.5) {
