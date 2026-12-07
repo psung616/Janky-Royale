@@ -24,6 +24,9 @@ import { FirstPersonRig } from './first_person.ts';
 import type { PostFx } from './post.ts';
 import { CAMERA } from './camera_config.ts';
 import { Fx } from './fx.ts';
+import { Aircraft } from './aircraft.ts';
+import { chuteGeometry, chuteMaterial } from './chute.ts';
+import { chuteOpen, landCrouch } from './drop.ts';
 import { decayShake, SHAKE_BY_WEAPON } from './feedback.ts';
 import { blend, cameraPosition, clampVerticalFov, forward, solveShoulder, type RayFn } from './camera_rig.ts';
 
@@ -49,6 +52,8 @@ interface PlayerMesh {
   group: THREE.Group;
   human: Humanoid;
   chute: THREE.Mesh;
+  /** 낙하산을 편 뒤 지난 시간(초), 안 폈으면 −1 (RC-034) */
+  chuteT: number;
   label: THREE.Sprite;
   lastX: number;
   lastZ: number;
@@ -92,6 +97,7 @@ export class World {
   private readonly items = new Map<number, THREE.Object3D>();
   private readonly tracers: Tracer[] = [];
   private plane: THREE.Group | null = null;
+  private aircraft: Aircraft | null = null;
   private zoneWall: THREE.Mesh | null = null;
   private mapHalf = Infinity;
   private nextRing: THREE.Mesh | null = null;
@@ -223,7 +229,8 @@ export class World {
     this.buildObstacles(map);
     for (const r of roster) this.addPlayer(r.id, r.name, r.color, r.bot, r.skin ? DATA.economy.skins[r.skin] : undefined);
     for (const it of items) this.addItem(it);
-    this.plane = this.makePlane();
+    this.aircraft = new Aircraft();
+    this.plane = this.aircraft.root;
     this.root.add(this.plane);
     const wallMat = new THREE.MeshBasicMaterial({ color: 0x3a8dff, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
     this.zoneWall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 160, 128, 1, true), wallMat);
@@ -298,28 +305,6 @@ export class World {
     this.root.add(this.foliage.root);
   }
 
-  private makePlane(): THREE.Group {
-    const g = new THREE.Group();
-    const mat = new THREE.MeshLambertMaterial({ color: 0xd8dde3 });
-    const accent = new THREE.MeshLambertMaterial({ color: 0xe0a458 });
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.2, 18, 10), mat);
-    body.rotation.x = Math.PI / 2;
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(26, 0.4, 3.5), mat);
-    wing.position.set(0, 0.4, 1);
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(8, 0.3, 2), mat);
-    tail.position.set(0, 0.8, -8);
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.5, 2.4), accent);
-    fin.position.set(0, 2.4, -8);
-    for (const x of [-6, 6]) {
-      const engine = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 3, 8), accent);
-      engine.rotation.x = Math.PI / 2;
-      engine.position.set(x, -0.4, 1.8);
-      g.add(engine);
-    }
-    g.add(body, wing, tail, fin);
-    return g;
-  }
-
   /** 이름표: 사람은 ▲ + 자기 색, 봇은 이름([BOT]n) 회색 */
   private makeLabel(name: string, color: number, bot: boolean): THREE.Sprite {
     const cv = document.createElement('canvas');
@@ -349,17 +334,14 @@ export class World {
     const basic = DATA.economy.skins[DATA.economy.defaultSkin]!;
     const look = bot && (!outfit || outfit === basic) ? { ...basic, topColor: null } : outfit;
     const human = new Humanoid(id, color, look);
-    const chute = new THREE.Mesh(
-      new THREE.SphereGeometry(2.4, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2.6),
-      new THREE.MeshLambertMaterial({ color: 0xf2f2f2, side: THREE.DoubleSide, emissive: color, emissiveIntensity: 0.3 }),
-    );
-    chute.position.y = 4.6;
+    // 낙하산: 사람 색 칸 + 줄 (펼 때 커지는 동작은 updatePlayers)
+    const chute = new THREE.Mesh(chuteGeometry(color), chuteMaterial());
     chute.visible = false;
     const label = this.makeLabel(name, color, bot);
     group.add(human.root, chute, label);
     group.visible = false;
     this.root.add(group);
-    this.players.set(id, { group, human, chute, label, lastX: 0, lastZ: 0, seen: false });
+    this.players.set(id, { group, human, chute, chuteT: -1, label, lastX: 0, lastZ: 0, seen: false });
   }
 
   addItem(it: Item): void {
@@ -447,6 +429,7 @@ export class World {
       pm.lastX = rp.x;
       pm.lastZ = rp.z;
       pm.seen = true;
+      pm.human.landT = life === 2 ? pm.human.landT + dt : 99;
       if (!g.visible) continue;
       // 거리별 상세도: 멀면 가벼운 판, 가까우면 고해상 후보 (경계에 여유를 둬 깜빡이지 않게)
       const hu = pm.human;
@@ -459,6 +442,15 @@ export class World {
       g.rotation.set(0, rp.yaw, 0);
       const pose: Pose = life === 3 ? 'dead' : life === 1 ? (rp.alt < chuteAlt ? 'chute' : 'fall') : 'ground';
       pm.chute.visible = pose === 'chute';
+      if (pose === 'chute') {
+        // 펴짐: 접힌 천이 0.6초 동안 '펑' 퍼진다. 처음 볼 때 이미 낮게 내려와 있으면 다 편 채로
+        pm.chuteT = pm.chuteT < 0 ? (rp.alt < chuteAlt - 6 ? 9 : 0) : pm.chuteT + dt;
+        const o = chuteOpen(pm.chuteT);
+        pm.chute.scale.set(o, 0.35 + 0.65 * o, 0.6 + 0.4 * o);
+        pm.chute.position.y = (1 - o) * 1.2;
+        pm.chute.rotation.z = Math.sin(this.time * 1.3 + rp.id) * 0.07;
+        pm.chute.rotation.x = Math.sin(this.time * 0.9 + rp.id * 2) * 0.05;
+      } else pm.chuteT = -1;
       pm.label.visible = rp.id !== localId && life === 2;
       pm.human.setArmor(rp.armor > 0 && life !== 3);
       const h = life === 2 ? held[rp.weapon] : undefined;
@@ -506,8 +498,31 @@ export class World {
     this.shake = Math.min(1.2, this.shake + (SHAKE_BY_WEAPON[weapon ?? ''] ?? 0.3) * fxSettings.shake);
   }
 
-  /** 카메라 흔들림: 위치는 그대로, 방향만 아주 살짝 (감쇠) */
+  /** 착지 뒤 지난 시간(초): 내 카메라가 살짝 내려갔다 올라온다 */
+  private landDip = 99;
+
+  /**
+   * 누군가 땅에 닿았다 (RC-034): 착지 자세 + 가까우면 먼지(dustColor = 땅 색). 나면 카메라도 살짝 내려앉는다
+   */
+  landed(id: number, dustColor: number, local: boolean): void {
+    const pm = this.players.get(id);
+    if (!pm) return;
+    pm.human.landT = 0;
+    const p = pm.group.position;
+    if ((p.x - this.camera.position.x) ** 2 + (p.z - this.camera.position.z) ** 2 < 150 * 150) this.fx.dust(p.x, p.y, p.z, dustColor);
+    if (local) this.landDip = 0;
+  }
+
+  /** 내 낙하산이 펴지는 순간: 덜컹 */
+  chuteJolt(): void {
+    this.shake = Math.min(1.2, this.shake + 0.45 * fxSettings.shake);
+  }
+
+  /** 카메라 흔들림: 위치는 그대로, 방향만 아주 살짝 (감쇠) + 착지 내려앉기 */
   private applyShake(dt: number): void {
+    const dip = landCrouch(this.landDip);
+    this.landDip += dt;
+    if (dip > 0) this.camera.position.y -= 0.16 * dip * fxSettings.shake;
     if (this.shake < 0.002) return;
     const k = this.shake;
     this.camera.rotateX((Math.random() - 0.3) * 0.022 * k);
@@ -523,6 +538,7 @@ export class World {
       this.plane.visible = plane.t < 1;
       this.plane.position.set(plane.x, this.data.match.plane.altitude + 4, plane.z);
       this.plane.rotation.y = plane.yaw;
+      if (this.plane.visible) this.aircraft?.update(dt);
     }
     if (this.zoneWall) {
       // 섬을 다 덮는 동안은(바다 위에 서 있음) 그리지 않는다
@@ -707,7 +723,7 @@ export class World {
       this.setSelfFade(1);
       this.fadeLeavesNear(null, null);
     }
-    if (ground) this.applyShake(dt);
+    this.applyShake(dt);
     this.placeSun(x, alt, z);
   }
 

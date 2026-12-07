@@ -2,6 +2,7 @@
  * 효과음: 음원 파일 없이 WebAudio 로 합성한다 (오리지널, 라이선스 문제 없음 — D-005).
  * RC-031: 무기별 총소리(높낮이 조금씩 흔듦), 땅 종류별 발소리, 좌우 방향(스테레오), 멀수록 작고 둔하고 늦게(소리 속도),
  * 동시에 나는 소리 최대 MAX_VOICES, 전체·효과음 음량(설정).
+ * RC-034: 계속 나는 소리(setLoop) — 수송기 엔진 '웅–'(프로펠러 맥놀이), 낙하 바람 '쉬–'. 효과음 음량을 따른다.
  */
 export type Sfx =
   | 'shot-pistol' | 'shot-smg' | 'shot-rifle' | 'shot-shotgun' | 'shot-sniper'
@@ -12,6 +13,15 @@ export type Sfx =
 export interface SoundPos {
   dist: number;
   pan: number;
+}
+
+/** 계속 나는 소리 이름 */
+export type LoopName = 'engine' | 'wind';
+
+interface Loop {
+  gain: GainNode;
+  filter: BiquadFilterNode;
+  pan: StereoPannerNode | null;
 }
 
 /** 동시에 나는 소리 최대 개수 (100명 경기에서 노드가 넘치지 않게) */
@@ -30,6 +40,7 @@ export class Sound {
   private sfxBus: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private voices = 0;
+  private readonly loops = new Map<LoopName, Loop>();
   /** 전체 음량 (?mute 이면 0) */
   volume = 0.5;
   /** 효과음 음량 */
@@ -62,6 +73,73 @@ export class Sound {
   private applyVolume(): void {
     if (this.master) this.master.gain.value = this.volume;
     if (this.sfxBus) this.sfxBus.gain.value = this.sfxVolume;
+  }
+
+  /**
+   * 계속 나는 소리의 크기 0~1 (0 이면 조용히). 처음 부를 때 만든다. pan: 좌우 −1~1
+   * engine: 낮은 톱니파 두 개 + 웅웅거리는 맥놀이(초당 14번) + 낮은 잡음, 클수록 밝게
+   * wind: 잡음을 대역 필터로 — 클수록 높고 세게
+   */
+  setLoop(name: LoopName, level: number, pan = 0): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.sfxBus || !this.noise) return;
+    let lp = this.loops.get(name);
+    if (!lp) {
+      if (level <= 0) return;
+      lp = this.makeLoop(ctx, name);
+      this.loops.set(name, lp);
+    }
+    const v = Math.max(0, Math.min(1, level));
+    const t = ctx.currentTime;
+    lp.gain.gain.setTargetAtTime(v * (name === 'engine' ? 0.32 : 0.38), t, 0.12);
+    lp.filter.frequency.setTargetAtTime(name === 'engine' ? 260 + v * 900 : 450 + v * 1100, t, 0.15);
+    if (lp.pan) lp.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.1);
+  }
+
+  private makeLoop(ctx: AudioContext, name: LoopName): Loop {
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    const filter = ctx.createBiquadFilter();
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    filter.connect(gain);
+    if (pan) {
+      gain.connect(pan);
+      pan.connect(this.sfxBus!);
+    } else gain.connect(this.sfxBus!);
+    const noise = ctx.createBufferSource();
+    noise.buffer = this.noise;
+    noise.loop = true;
+    if (name === 'engine') {
+      filter.type = 'lowpass';
+      // 프로펠러 맥놀이: 소리 크기를 초당 14번 출렁이게
+      const beat = ctx.createGain();
+      beat.gain.value = 0.75;
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 14;
+      const depth = ctx.createGain();
+      depth.gain.value = 0.25;
+      lfo.connect(depth).connect(beat.gain);
+      beat.connect(filter);
+      for (const f of [46, 49.5]) {
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth';
+        o.frequency.value = f;
+        const og = ctx.createGain();
+        og.gain.value = 0.5;
+        o.connect(og).connect(beat);
+        o.start();
+      }
+      const ng = ctx.createGain();
+      ng.gain.value = 0.35;
+      noise.connect(ng).connect(beat);
+      lfo.start();
+    } else {
+      filter.type = 'bandpass';
+      filter.Q.value = 0.6;
+      noise.connect(filter);
+    }
+    noise.start();
+    return { gain, filter, pan };
   }
 
   /** at: 숫자면 거리(m), 객체면 거리 + 좌우. 멀면 생략 */

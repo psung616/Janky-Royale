@@ -482,3 +482,25 @@ body.touch #kill-banner { top: 18%; font-size: 13px; }
 .win-cards div { background: rgba(255,255,255,.06); border-radius: 10px; padding: 8px 16px; min-width: 88px; animation: win-in .5s .15s both; }
 .win-cards b { display: block; font-size: 24px; color: var(--hud-accent); }
 .win-cards span { font-size: 12px; color: var(--hud-dim); }
+
+/* ---- 수송기·낙하 (RC-034) ---- */
+#board-info { position: absolute; top: calc(var(--hud-edge) + var(--safe-t) + 40px); left: 50%; transform: translateX(-50%); background: var(--hud-bg);
+  border-radius: var(--hud-pill); padding: 4px 14px; font-size: var(--hud-fs); font-weight: 700; color: var(--hud-text); white-space: nowrap; }
+#board-info b { color: var(--hud-accent); }
+#drop-gauge { position: absolute; left: calc(28px + var(--safe-l)); top: 50%; transform: translateY(-50%); display: flex; align-items: stretch; gap: 8px; }
+#drop-gauge .track { position: relative; width: 8px; height: 200px; border-radius: 4px; background: var(--hud-bg); border: 1px solid var(--hud-line); overflow: visible; }
+#drop-gauge .fill { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 4px; background: linear-gradient(to top, #7cc0ff, #f2f2f2); }
+#drop-gauge .mark { position: absolute; left: -5px; right: -5px; height: 2px; background: var(--hud-accent); }
+#drop-gauge .mark::after { content: '낙하산'; position: absolute; left: 16px; top: -7px; font-size: var(--hud-fs-sm); color: var(--hud-accent); font-weight: 700; white-space: nowrap; }
+#drop-gauge .nums { display: flex; flex-direction: column; justify-content: flex-start; gap: 2px; font-weight: 800; padding-left: 2px; }
+#drop-gauge .alt { font-size: 20px; color: var(--hud-text); }
+#drop-gauge .spd { font-size: var(--hud-fs); color: var(--hud-dim); }
+#speed-lines { position: absolute; inset: 0; opacity: 0; transition: opacity .3s;
+  background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,.0) 0deg 5deg, rgba(255,255,255,.18) 5deg 5.6deg, rgba(255,255,255,0) 5.6deg 11deg);
+  -webkit-mask: radial-gradient(circle at 50% 50%, transparent 38%, #000 75%); mask: radial-gradient(circle at 50% 50%, transparent 38%, #000 75%);
+  animation: speed-lines .35s linear infinite; }
+@keyframes speed-lines { from { transform: scale(1); } to { transform: scale(1.06); } }
+body.touch #drop-gauge { top: 34%; left: calc(14px + var(--safe-l)); }
+body.touch #drop-gauge .track { height: 120px; }
+body.touch #drop-gauge .alt { font-size: 16px; }
+body.touch #board-info { top: calc(46px + var(--safe-t) + 30px); font-size: var(--hud-fs-sm); }

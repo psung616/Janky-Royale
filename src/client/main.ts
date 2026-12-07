@@ -31,6 +31,7 @@ import { Sound, type Sfx } from './sound.ts';
 import { World, type HeldInfo, type RenderPlayer, type ViewMode } from './world.ts';
 import { weaponIndex } from '../core/protocol.ts';
 import { Hud, deviceIcon, escapeHtml, fmtTime } from './hud.ts';
+import { countAboard, DUST_COLOR, engineGain, kmh, planeRemainingSec, windGain } from './drop.ts';
 
 const INTERP_DELAY = 0.12;
 const NAME_KEY = 'janky_royale.name';
@@ -578,9 +579,13 @@ function handleSnap(s: Snapshot): void {
       case 'jump':
         if (e.id === g.you) sound.play('jump');
         break;
-      case 'land':
+      case 'land': {
         if (e.id === g.you) sound.play('land');
+        // 착지 먼지·자세 (RC-034): 땅 종류별 먼지 색
+        const lp = e.id === g.you && g.body ? g.body : lastInterp.get(e.id);
+        if (lp) getWorld().landed(e.id, DUST_COLOR[surfaceAt(g.map, lp.x, lp.z, lp.alt)], e.id === g.you);
         break;
+      }
       case 'pickup':
         if (e.id === g.you) sound.play('pickup');
         break;
@@ -938,7 +943,11 @@ function frame(now: number): void {
     touch.setVisible(screen === 'game' && !!g && overlay.hidden === true);
     document.body.classList.toggle('in-game', screen === 'game');
   }
-  if (screen !== 'game' || !g || !w) return;
+  if (screen !== 'game' || !g || !w) {
+    sound.setLoop('engine', 0);
+    sound.setLoop('wind', 0);
+    return;
+  }
 
   const tick = 1 / DATA.match.tickRate;
   g.acc += dt;
@@ -974,6 +983,7 @@ function frame(now: number): void {
     if (b.life === 'air' && b.alt < DATA.match.player.parachuteAltitude && !chuteSounded) {
       chuteSounded = true;
       sound.play('chute');
+      world?.chuteJolt();
     }
     if (b.life !== 'air') chuteSounded = b.life === 'ground';
     const me = g.me;
@@ -1004,6 +1014,7 @@ function frame(now: number): void {
     // 조준 중 감도: 시야각이 좁아진 만큼 덜 돌게 (설정에서 끌 수 있음)
     input.lookScale = cameraSettings.aimSensMatch && !firstPerson ? Math.min(1, w.zoomRatio) : 1;
   }
+  updateDropFx(g, view, latest, dt);
   hud.updateWorldText(dt, (x, y, z) => w.project(x, y, z));
   w.render();
 
@@ -1041,6 +1052,35 @@ function frame(now: number): void {
   if (view) hud.drawMaps({ px: view.x, pz: view.z, yaw: view.yaw, zone, plane: { x0, z0, x1, z1, t: latest?.plane.t ?? 0 } }, g.items.values());
   hud.setLockHint(!isTouch && !input.locked && !g.ended && g.you !== null && myLife !== 'dead' && !leaveConfirmOpen);
   hud.setLeaveButton(!input.locked && !g.ended && !leaveConfirmOpen);
+}
+
+let dropSpeed = 0;
+
+/**
+ * 수송기·낙하 화면과 소리 (RC-034): 탑승 인원·남은 시간, 고도 막대·속도, 속도선, 엔진·바람 소리.
+ * 서버가 이미 보내는 것(수송기 진행도, 생존 상태, 내 고도)만 쓴다.
+ */
+function updateDropFx(g: GameState, view: ReturnType<typeof viewTarget>, latest: GameState['snaps'][number] | undefined, dt: number): void {
+  const myLife = g.body?.life;
+  const top = DATA.match.plane.altitude;
+  const planeT = lastPlane?.t ?? latest?.plane.t ?? 1;
+  // 탑승 중 안내
+  hud.setBoarding(myLife === 'plane' && latest ? { aboard: countAboard(latest.players.values()), sec: planeRemainingSec(g.planePath, planeT, DATA.match.plane.speed) } : null);
+  // 낙하 속도: 서버 규칙상 고정(자유낙하·낙하산 — D-002). 펴질 때 줄어드는 모습만 부드럽게
+  const pl = DATA.match.player;
+  const chuteAlt = pl.parachuteAltitude;
+  const falling = myLife === 'air' && !!view;
+  const freefall = falling && view!.alt > chuteAlt;
+  if (falling) dropSpeed += ((freefall ? pl.freeFallSpeed : pl.parachuteSpeed) - dropSpeed) * Math.min(1, dt * (dropSpeed === 0 ? 99 : 4));
+  else dropSpeed = 0;
+  hud.setDrop(falling ? { alt: view!.alt, top, chuteAlt, kmh: kmh(dropSpeed), lines: freefall ? windGain(dropSpeed) * 0.9 : 0 } : null);
+  // 엔진: 수송기까지 거리(높이 포함), 탑승 중이면 바로 옆
+  if (planeT < 1 && view && lastPlane) {
+    const d = myLife === 'plane' ? 0 : Math.hypot(lastPlane.x - view.x, lastPlane.z - view.z, top - view.alt);
+    const at = soundAt(lastPlane.x, lastPlane.z);
+    sound.setLoop('engine', engineGain(d) * (myLife === 'plane' ? 0.85 : 1), myLife === 'plane' ? 0 : at.pan);
+  } else sound.setLoop('engine', 0);
+  sound.setLoop('wind', falling ? windGain(dropSpeed) : 0);
 }
 
 function itemName(it: Item): string {

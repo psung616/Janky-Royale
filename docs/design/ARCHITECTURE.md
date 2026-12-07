@@ -44,6 +44,9 @@ src/client/      브라우저
   trees.ts       나무 4종·칸별 InstancedMesh·잎 반투명 (RC-032)
   foliage.ts     카메라 주변 풀숲·덤불 (RC-032)
   props.ts       울타리·전봇대·드럼통·상자 (RC-032)
+  aircraft.ts    수송기 모델(둥근 동체·프로펠러 회전·꼬리 화물 문·항법등) (RC-034)
+  chute.ts       칸 나뉜 날개형 낙하산 + 줄 (사람당 한 덩어리) (RC-034)
+  drop.ts        수송기·낙하 연출 계산(남은 시간·탑승 인원·낙하산 펴짐·착지 자세·엔진/바람 크기, 순수 함수) (RC-034)
   input.ts       키보드·마우스·포인터 잠금 (yaw, pitch = 조준 각) + 터치 값(touchMove·touchFire·touchSprint), press(키 코드)
   touch.ts       모바일 터치 조작: 조이스틱·시점 끌기·버튼 (버튼 → Input.press 로 키보드와 같은 길)
   splash.ts      첫 화면 배경: public/images/splash_battle.webp 를 꽉 차게 + 천천히 줌·섬광(FLASH_SPOTS)·먼지 효과. 타이틀·대기실 배경, 경기 중엔 멈춤

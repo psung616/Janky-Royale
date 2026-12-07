@@ -5,6 +5,7 @@
  * 회전 규칙: 아래로 늘어진 팔다리에서 rotation.x 음수 = 앞(+z)으로 든다, 양수 = 뒤로.
  */
 import * as THREE from 'three';
+import { landCrouch } from './drop.ts';
 import { reach } from './ik.ts';
 import { DATA, type SkinDef } from '../core/data.ts';
 import { applySurfaces, buildOutfit, fabricTexture, type Bone, type Lod, type OutfitColors } from './outfit.ts';
@@ -286,6 +287,8 @@ export class Humanoid {
     this.punchRight = !this.punchRight;
   }
 
+  /** 착지한 뒤 지난 시간(초) — world 가 정한다. LAND_TIME 동안 무릎을 굽혔다 편다 (RC-034) */
+  landT = 99;
   /** 쓰러진 뒤 지난 시간(초) — world 가 정한다 (처음 보는 쓰러진 몸은 큰 값 → 동작 없이 누운 채) */
   deathT = 99;
   private readonly blendJoints: THREE.Object3D[] = [];
@@ -387,6 +390,18 @@ export class Humanoid {
     }
 
     this.groundPose(dt);
+    const land = landCrouch(this.landT);
+    if (land > 0) {
+      // 착지: 골반을 낮추고 무릎을 굽히며 상체를 숙여 충격을 받는다
+      this.hips.position.y -= 0.24 * land;
+      this.legL.rotation.x -= 0.75 * land;
+      this.legR.rotation.x -= 0.6 * land;
+      this.kneeL.rotation.x += 1.4 * land;
+      this.kneeR.rotation.x += 1.2 * land;
+      this.torso.rotation.x += 0.35 * land;
+      this.armL.rotation.z += 0.35 * land;
+      this.armR.rotation.z -= 0.35 * land;
+    }
     this.applyAim(Math.max(-1.2, Math.min(1.2, aimPitch)));
   }
 

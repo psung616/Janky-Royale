@@ -310,6 +310,28 @@ export class Hud {
   }
 
   /** 처치 알림: "처치 · 무기 → 이름", 연속이면 "2연속" (1.6초) */
+  /** 수송기 탑승 중 안내 (RC-034): 남은 탑승 인원 · 경로 끝까지 남은 초. null 이면 숨김 */
+  setBoarding(info: { aboard: number; sec: number } | null): void {
+    const el = $('board-info');
+    el.hidden = !info;
+    if (!info) return;
+    const html = `탑승 <b>${info.aboard}</b>명 · 경로 끝까지 <b>${Math.ceil(info.sec)}</b>초`;
+    if (el.innerHTML !== html) el.innerHTML = html;
+  }
+
+  /** 낙하 표시 (RC-034): 고도 막대(top = 수송기 고도)·낙하산 펼침 선·고도 m·속도 km/h, 속도선 세기 lines 0~1. null 이면 숨김 */
+  setDrop(d: { alt: number; top: number; chuteAlt: number; kmh: number; lines: number } | null): void {
+    const el = $('drop-gauge');
+    $('speed-lines').style.opacity = d ? String(d.lines) : '0';
+    el.hidden = !d;
+    if (!d) return;
+    const k = Math.max(0, Math.min(1, d.alt / d.top));
+    (el.querySelector('.fill') as HTMLElement).style.height = `${(k * 100).toFixed(1)}%`;
+    (el.querySelector('.mark') as HTMLElement).style.bottom = `${((d.chuteAlt / d.top) * 100).toFixed(1)}%`;
+    (el.querySelector('.alt') as HTMLElement).textContent = `${Math.round(d.alt)} m`;
+    (el.querySelector('.spd') as HTMLElement).textContent = `${d.kmh} km/h`;
+  }
+
   killBanner(weapon: string, victim: string, streak: number): void {
     this.banner.innerHTML = `<b>처치</b> <span>${escapeHtml(weapon)}</span> → ${escapeHtml(victim)}${streak > 1 ? ` <em>${streak}연속</em>` : ''}`;
     this.banner.hidden = false;
