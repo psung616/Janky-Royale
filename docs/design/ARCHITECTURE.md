@@ -26,10 +26,10 @@ src/client/      브라우저
   hud.ts         DOM HUD, 미니맵·전체 지도(건물 발자국), 대기실 화면, deviceIcon(🖥️/📱)
   input.ts       키보드·마우스·포인터 잠금 (yaw, pitch = 조준 각) + 터치 값(touchMove·touchFire·touchSprint), press(키 코드)
   touch.ts       모바일 터치 조작: 조이스틱·시점 끌기·버튼 (버튼 → Input.press 로 키보드와 같은 길)
-  splash.ts      첫 화면 전장 풍경(2D 캔버스로 그림: 밝은 낮의 참호 돌격 — 전투기·탱크·폭발·양쪽 군인 돌격). 타이틀·대기실 배경, 경기 중엔 멈춤
+  splash.ts      첫 화면 배경: public/images/splash_battle.webp 를 꽉 차게 + 천천히 줌·섬광(FLASH_SPOTS)·먼지 효과. 타이틀·대기실 배경, 경기 중엔 멈춤
   settings.ts    감도 설정(마우스·터치 배율, localStorage)과 슬라이더 UI
   platform.ts    접속 환경 판별(웹/앱 = display-mode, PC/모바일 = pointer), 서비스 워커 등록, 모바일 전체 화면
-public/          그대로 dist/ 로 복사: manifest.webmanifest, sw.js(캐시 없음), icons/(scripts/make_icons.ts 로 생성)
+public/          그대로 dist/ 로 복사: manifest.webmanifest, sw.js(캐시 없음), icons/(scripts/make_icons.ts 로 생성), images/splash_battle.webp(첫 화면 그림, 사용자 제공)
   net.ts / sound.ts
 scripts/         dev.mjs(서버+Vite), sim.ts(봇 시뮬), smoke.ts(접속 → 착지 → 점프 테스트), make_icons.ts(앱 아이콘 PNG)
 tests/core/      Vitest (data-map.test.ts, match.test.ts)

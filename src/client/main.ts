@@ -154,8 +154,8 @@ async function boot(): Promise<void> {
   const text = document.getElementById('loading-text');
   if (text) text.textContent = '전장을 준비하는 중...';
   useSplash(true);
-  // 너무 빨리 지나가 깜빡이지 않게 로딩 화면을 최소 1.4초는 보여 준다
-  await sleep(Math.max(300, 1400 - performance.now()));
+  // 전장 그림(약 350KB)을 다 받을 때까지 (느린 연결이면 최대 6초) + 깜빡이지 않게 최소 1.4초
+  await Promise.all([Promise.race([splash.ready, sleep(6000)]), sleep(Math.max(300, 1400 - performance.now()))]);
   loading?.classList.add('ready');
   if (text) text.textContent = '준비 완료!';
   await sleep(400);
