@@ -35,6 +35,11 @@ export class Input {
   touchMove = { f: 0, r: 0 };
   touchFire = false;
   touchSprint = false;
+  /** 터치 '조준' 버튼 (누를 때마다 켜고 끔) */
+  touchAim = false;
+  /** 시점 회전 배율 — 조준 중 시야각에 맞춰 main 이 매 프레임 정한다 (1 = 그대로) */
+  lookScale = 1;
+  private rightDown = false;
 
   private readonly surface: HTMLElement;
   private skipMove = 0;
@@ -54,8 +59,15 @@ export class Input {
       this.touchFire = false;
       this.touchSprint = false;
       this.touchMove = { f: 0, r: 0 };
+      this.rightDown = false;
     });
+    // 우클릭 = 조준 (누르고 있는 동안). 브라우저 오른쪽 메뉴는 막는다
+    surface.addEventListener('contextmenu', (e) => e.preventDefault());
     surface.addEventListener('mousedown', (e) => {
+      if (e.button === 2) {
+        this.rightDown = true;
+        return;
+      }
       if (e.button !== 0) return;
       // 잠금이 안 되는 환경에서도 사격은 되게 한다 (시점 회전만 잠금 필요)
       if (!this.locked) this.lock();
@@ -63,6 +75,7 @@ export class Input {
     });
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) this.mouseDown = false;
+      if (e.button === 2) this.rightDown = false;
     });
     window.addEventListener('wheel', (e) => {
       if (this.locked) this.queued.push(e.deltaY > 0 ? 'slot2' : 'slot1');
@@ -75,11 +88,11 @@ export class Input {
         return;
       }
       if (Math.abs(e.movementX) > SPIKE_PX || Math.abs(e.movementY) > SPIKE_PX) return;
-      const k = MOUSE_BASE * settings.mouse;
+      const k = MOUSE_BASE * settings.mouse * this.lookScale;
       this.look(e.movementX * k, e.movementY * k);
     });
     document.addEventListener('pointerlockchange', () => {
-      if (!this.locked) this.mouseDown = false;
+      if (!this.locked) this.mouseDown = this.rightDown = false;
       else this.skipMove = 1;
     });
   }
@@ -153,6 +166,11 @@ export class Input {
 
   get fire(): boolean {
     return this.mouseDown || this.touchFire;
+  }
+
+  /** 조준 중 (우클릭을 누르고 있거나 터치 조준 켬) */
+  get aiming(): boolean {
+    return this.rightDown || this.touchAim;
   }
 
   get sprint(): boolean {

@@ -17,5 +17,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "tests/core", "data", "vite.config.ts"]
+  "include": ["src", "tests/core", "tests/client", "data", "vite.config.ts"]
 }

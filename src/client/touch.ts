@@ -4,7 +4,7 @@
  * 버튼은 키 코드로 Input.press 를 부르므로 키보드와 같은 길로 처리된다.
  */
 import type { Input } from './input.ts';
-import { settings } from './settings.ts';
+import { cameraSettings, settings } from './settings.ts';
 
 /** 시점 회전: 화면 1px 당 라디안 (설정의 터치 감도 배율을 곱한다) */
 const LOOK_SENS = 0.0055;
@@ -28,6 +28,8 @@ const BUTTONS: ButtonDef[] = [
   { id: 'swap', label: '무기' },
   { id: 'map', label: '지도', key: 'KeyM' },
   { id: 'view', label: '시점', key: 'KeyV' },
+  { id: 'aim', label: '조준' },
+  { id: 'shoulder', label: '어깨' },
 ];
 
 type Role = { kind: 'stick'; ox: number; oy: number } | { kind: 'look' | 'fire'; lx: number; ly: number };
@@ -74,6 +76,8 @@ export class TouchControls {
     this.input.touchMove = { f: 0, r: 0 };
     this.input.touchFire = false;
     this.input.touchSprint = false;
+    this.input.touchAim = false;
+    this.root.querySelector('.t-aim')?.classList.remove('on');
     this.base.hidden = true;
     for (const b of this.root.querySelectorAll('.tbtn.down')) b.classList.remove('down');
   }
@@ -91,6 +95,11 @@ export class TouchControls {
         return;
       }
       if (id === 'swap') this.onSwap();
+      else if (id === 'aim') {
+        this.input.touchAim = !this.input.touchAim;
+        btn.classList.toggle('on', this.input.touchAim);
+        return;
+      } else if (id === 'shoulder') this.input.press(cameraSettings.shoulderKey);
       else {
         const key = BUTTONS.find((b) => b.id === id)?.key;
         if (key) this.input.press(key);
@@ -130,7 +139,7 @@ export class TouchControls {
       this.base.classList.toggle('sprint', this.input.touchSprint);
       this.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
     } else {
-      const k = LOOK_SENS * settings.touch;
+      const k = LOOK_SENS * settings.touch * this.input.lookScale;
       this.input.look((e.clientX - r.lx) * k, (e.clientY - r.ly) * k);
       r.lx = e.clientX;
       r.ly = e.clientY;

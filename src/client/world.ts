@@ -11,7 +11,9 @@ import { DATA, type GameData, type SkinDef } from '../core/data.ts';
 import { isTouch } from './platform.ts';
 import { Humanoid, makeGun, makeMeleeModels, type HeldKind, type Pose } from './humanoid.ts';
 import { applyQuality, qualityProfile, refreshMaterials, setupRenderer, skyEnvironment, tuneShadow } from './lighting.ts';
-import { gfxQuality, onGfxChange, type GfxQuality } from './settings.ts';
+import { cameraSettings, gfxQuality, onGfxChange, type GfxQuality } from './settings.ts';
+import { CAMERA } from './camera_config.ts';
+import { blend, cameraPosition, clampVerticalFov, forward, solveShoulder, type RayFn } from './camera_rig.ts';
 
 export interface RenderPlayer {
   id: number;
@@ -271,12 +273,18 @@ export class World {
     const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.35, 1, 6), new THREE.MeshLambertMaterial({ color: 0x6b4a2f }), trees.length);
     const leaves = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 1, 7), new THREE.MeshLambertMaterial({ color: 0xffffff }), trees.length);
     const leafColors = [0x3f7d3a, 0x4d8f3f, 0x356b34, 0x5a9a48];
+    this.leaves = leaves;
+    this.leafTrees = trees.map((t) => ({ x: t.x, z: t.z, h: t.h }));
+    this.leafMatrices = [];
+    this.fadedLeaves = new Set();
+    this.leafGhosts = [];
     trees.forEach((t, i) => {
       const h = t.h;
       m.compose(p.set(t.x, h * 0.2, t.z), q.identity(), s.set(1, h * 0.4, 1));
       trunk.setMatrixAt(i, m);
       m.compose(p.set(t.x, h * 0.62, t.z), q.setFromAxisAngle(up, t.style), s.set(h * 0.28, h * 0.75, h * 0.28));
       leaves.setMatrixAt(i, m);
+      this.leafMatrices.push(m.clone());
       leaves.setColorAt(i, new THREE.Color(leafColors[t.style % leafColors.length]!));
     });
     trunk.castShadow = leaves.castShadow = true;
@@ -395,15 +403,20 @@ export class World {
     this.items.delete(id);
   }
 
-  addTracer(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): void {
-    // 눈높이에서 나가지만 총구 쪽처럼 보이게 살짝 아래에서 그린다
-    const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x0, y0 - 0.3, z0), new THREE.Vector3(x1, y1, z1)]);
+  /** 총알 궤적. 판정 광선은 눈에서 나가지만, 쏜 사람의 총이 보이면 총구에서 그린다(보이기만) */
+  addTracer(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, shooter?: number): void {
+    const start = new THREE.Vector3(x0, y0 - 0.3, z0);
+    const pm = shooter !== undefined ? this.players.get(shooter) : undefined;
+    if (pm?.group.visible) pm.human.muzzleWorld(start);
+    const geo = new THREE.BufferGeometry().setFromPoints([start, new THREE.Vector3(x1, y1, z1)]);
     const line = new THREE.Line(geo, this.tracerMat.clone());
     this.root.add(line);
     this.tracers.push({ line, life: 0.09 });
   }
 
   updatePlayers(dt: number, list: RenderPlayer[], localId: number | null, held: HeldInfo[], firstPerson: boolean): void {
+    if (localId !== this.localId && this.localId !== null) this.players.get(this.localId)?.human.setOpacity(1);
+    this.localId = localId;
     const chuteAlt = this.data.match.player.parachuteAltitude;
     for (const rp of list) {
       const pm = this.players.get(rp.id);
@@ -505,7 +518,11 @@ export class World {
   }
 
   /** 3인칭 카메라: 대상 뒤 위쪽에서 앞을 본다 */
-  private camDist = 6;
+  private camDist: number = CAMERA.distance;
+  private leaves: THREE.InstancedMesh | null = null;
+  private leafTrees: { x: number; z: number; h: number }[] = [];
+  private leafMatrices: THREE.Matrix4[] = [];
+  private leafGhosts: THREE.Mesh[] = [];
   private readonly viewModel = new THREE.Group();
   private readonly viewGun: THREE.Group;
   private readonly viewGunAccent: THREE.MeshStandardMaterial;
@@ -533,7 +550,7 @@ export class World {
     this.recoil = Math.max(0, this.recoil - dt * 6);
     this.viewModel.position.set(0.2 + Math.sin(this.bobPhase) * 0.01, -0.2 + bob * 0.5 - (sprinting ? 0.06 : 0), -0.55 + this.recoil * 0.05);
     this.viewModel.rotation.set(this.recoil * 0.12 + (sprinting ? -0.35 : 0), Math.PI + (sprinting ? 0.5 : 0), 0);
-    this.setFov(sprinting && moveSpeed > 5 ? 80 : 72, dt);
+    this.setFov(sprinting && moveSpeed > 5 ? CAMERA.firstPersonSprintFov : CAMERA.firstPersonFov, dt);
     // 주먹·근접 휘두르기
     this.fpSwing = Math.max(0, this.fpSwing - dt / 0.32);
     const atk = this.fpSwing > 0 ? Math.sin((1 - this.fpSwing) * Math.PI) : 0;
@@ -550,52 +567,138 @@ export class World {
   }
 
   private setFov(target: number, dt: number): void {
-    this.fov += (target - this.fov) * Math.min(1, dt * 8);
+    target = clampVerticalFov(target, this.camera.aspect, CAMERA.maxHorizontalFov);
+    this.fov += (target - this.fov) * blend(CAMERA.blendRate, dt);
     if (Math.abs(this.camera.fov - this.fov) > 0.01) {
       this.camera.fov = this.fov;
       this.camera.updateProjectionMatrix();
     }
   }
 
+  /** 숄더뷰 상태: 조준 전환(0~1), 어깨 좌우(−1~1), 실제 뒤 거리·어깨 오프셋 */
+  private aimBlend = 0;
+  private shoulderBlend = 1;
+  private shoulderSide = 1;
+  private camSide: number = CAMERA.shoulder;
+  private localId: number | null = null;
+  /** 카메라에 가까워 반투명하게 만든 나무 잎 (인스턴스 번호) */
+  private fadedLeaves = new Set<number>();
+
+  /** 어깨 좌우 전환 (키·터치 버튼) */
+  toggleShoulder(): void {
+    this.shoulderSide = -this.shoulderSide;
+  }
+
+  get shoulderIsLeft(): boolean {
+    return this.shoulderSide < 0;
+  }
+
+  /** 지금 화면 시야각 비율 (조준 감도 맞춤용): 평소 시야각 대비 현재 시야각의 tan 비 */
+  get zoomRatio(): number {
+    const rad = Math.PI / 360;
+    return Math.tan(this.camera.fov * rad) / Math.tan(cameraSettings.fov * rad);
+  }
+
   /**
-   * 3인칭. 땅: 오른쪽 어깨 너머에서 조준 방향(yaw·pitch)을 따라 본다. 벽·천장에 막히면 그 앞으로 당긴다.
-   * 공중·수송기: 멀리 뒤에서 내려다본다.
+   * 3인칭 (RC-026 숄더뷰). 땅: 머리 높이를 중심으로 오른쪽(또는 왼쪽) 어깨 너머에서 조준 방향과 나란히 본다
+   * → 화면 중앙(조준점)이 어깨 너머, 캐릭터는 화면 왼쪽 아래. 우클릭 조준이면 더 가깝고 좁게.
+   * 벽·장애물에 막히면 앞으로 당기고(즉시), 풀리면 천천히 돌아간다. 수치는 camera_config.ts + 설정.
+   * 공중·수송기: 멀리 뒤에서 내려다본다(기존과 같음).
    */
-  updateCamera(map: MapData, x: number, z: number, alt: number, yaw: number, pitch: number, mode: 'ground' | 'air' | 'plane', dt = 0, sprinting = false): void {
-    this.setFov(sprinting ? 78 : 70, dt);
-    const fx = Math.sin(yaw);
-    const fz = Math.cos(yaw);
-    if (mode === 'ground') {
-      const cp = Math.cos(pitch);
-      const dx = fx * cp;
-      const dy = Math.sin(pitch);
-      const dz = fz * cp;
-      // 어깨: 머리에서 오른쪽으로 (벽이 있으면 덜)
-      const hx = x;
-      const hy = alt + 1.65;
-      const hz = z;
-      const rx = -fz;
-      const rz = fx;
-      const side = Math.min(0.65, raycast(map, hx, hy, hz, rx, 0, rz, 0.9) - 0.25);
-      const px = hx + rx * Math.max(0, side);
-      const pz = hz + rz * Math.max(0, side);
-      const want = 4.2;
-      const block = raycast(map, px, hy, pz, -dx, -dy, -dz, want + 0.4) - 0.3;
-      const target = Math.max(0.35, Math.min(want, block));
-      // 가까워질 때는 즉시, 멀어질 때는 천천히
-      this.camDist = target < this.camDist ? target : this.camDist + (target - this.camDist) * 0.08;
-      const dist = this.camDist;
-      this.camera.position.set(px - dx * dist, hy - dy * dist, pz - dz * dist);
-      this.camera.lookAt(px + dx * 10, hy + dy * 10, pz + dz * 10);
+  updateCamera(map: MapData, x: number, z: number, alt: number, yaw: number, pitch: number, mode: 'ground' | 'air' | 'plane', dt = 0, sprinting = false, aiming = false): void {
+    const C = CAMERA;
+    const ground = mode === 'ground';
+    this.aimBlend += ((ground && aiming ? 1 : 0) - this.aimBlend) * blend(C.blendRate, dt);
+    this.shoulderBlend += (this.shoulderSide - this.shoulderBlend) * blend(C.shoulderRate, dt);
+    const k = this.aimBlend;
+    const fov = cameraSettings.fov + (C.aimFov - cameraSettings.fov) * k + (sprinting && k < 0.5 ? C.sprintFovAdd : 0);
+    this.setFov(fov, dt);
+    if (ground) {
+      const pivot = { x, y: alt + C.height, z };
+      const ray: RayFn = (ox, oy, oz, dx, dy, dz, max) => raycast(map, ox, oy, oz, dx, dy, dz, max);
+      const wantDist = cameraSettings.distance + (C.aimDistance - cameraSettings.distance) * k;
+      const wantSide = (cameraSettings.shoulder + (C.aimShoulder - cameraSettings.shoulder) * k) * this.shoulderBlend;
+      const s = solveShoulder({ pivot, yaw, pitch, distance: wantDist, shoulder: wantSide, ray, margin: C.wallMargin, probe: C.probeRadius, minDistance: C.minDistance, groundClearance: C.groundClearance });
+      // 막히면 바로 당기고, 풀리면 천천히 (조준 전환 중에는 전환 속도로)
+      const back = Math.max(C.returnRate, C.blendRate * (k > 0.01 && k < 0.99 ? 1 : 0));
+      this.camDist = s.distance < this.camDist ? s.distance : this.camDist + (s.distance - this.camDist) * blend(back, dt);
+      this.camSide = Math.abs(s.side) < Math.abs(this.camSide) ? s.side : this.camSide + (s.side - this.camSide) * blend(C.returnRate * 2, dt);
+      const p = cameraPosition(pivot, yaw, pitch, this.camSide, this.camDist, alt + C.groundClearance);
+      const f = forward(yaw, pitch);
+      this.camera.position.set(p.x, p.y, p.z);
+      this.camera.lookAt(p.x + f.x * 10, p.y + f.y * 10, p.z + f.z * 10);
+      this.setSelfFade(this.camDist < C.fadeDistance ? C.fadeOpacity : 1);
+      this.fadeLeavesNear(p, pivot);
     } else {
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
       const dist = mode === 'air' ? 12 : 28;
       const height = mode === 'air' ? 6 - pitch * 8 : 10 - pitch * 16;
-      this.camDist = dist;
+      this.camDist = Math.min(dist, cameraSettings.distance);
       this.camera.position.set(x - fx * dist, alt + height, z - fz * dist);
       this.camera.lookAt(x + fx * 4, alt - 4, z + fz * 4);
+      this.setSelfFade(1);
+      this.fadeLeavesNear(null, null);
     }
     this.sun.position.set(x + 40, alt + 90, z + 25);
     this.sun.target.position.set(x, alt, z);
+  }
+
+  /** 카메라가 아주 가까우면 내 캐릭터를 반투명하게 (앞이 가려지지 않게) */
+  private setSelfFade(opacity: number): void {
+    if (this.localId === null) return;
+    this.players.get(this.localId)?.human.setOpacity(opacity);
+  }
+
+  /**
+   * 카메라가 잎 속에 있거나 카메라~캐릭터 사이를 잎이 가리면 그 나무 잎을 반투명하게.
+   * 잎은 인스턴스라 그 칸만 숨기고, 같은 자리에 반투명 원뿔을 따로 그린다(최대 4그루).
+   */
+  private fadeLeavesNear(cam: { x: number; y: number; z: number } | null, pivot: { x: number; y: number; z: number } | null): void {
+    const want = new Set<number>();
+    if (cam && pivot && this.leafTrees.length > 0) {
+      const pts = [0, 0.25, 0.5, 0.75].map((t) => ({ x: cam.x + (pivot.x - cam.x) * t, y: cam.y + (pivot.y - cam.y) * t, z: cam.z + (pivot.z - cam.z) * t }));
+      for (let i = 0; i < this.leafTrees.length && want.size < 4; i++) {
+        const t = this.leafTrees[i]!;
+        const dx = t.x - cam.x;
+        const dz = t.z - cam.z;
+        if (dx * dx + dz * dz > (t.h * 0.3 + 4) ** 2) continue;
+        for (const q of pts) {
+          // 잎 원뿔: 바닥 h·0.245 (반지름 h·0.28) ~ 꼭대기 h·0.995
+          const top = t.h * 0.995;
+          const bottom = t.h * 0.245;
+          if (q.y < bottom - 0.2 || q.y > top) continue;
+          const r = t.h * 0.28 * ((top - q.y) / (top - bottom)) + 0.25;
+          if ((q.x - t.x) ** 2 + (q.z - t.z) ** 2 < r * r) {
+            want.add(i);
+            break;
+          }
+        }
+      }
+    }
+    if (want.size === this.fadedLeaves.size && [...want].every((i) => this.fadedLeaves.has(i))) return;
+    const leaves = this.leaves;
+    if (!leaves) return;
+    const m = new THREE.Matrix4();
+    for (const i of this.fadedLeaves) if (!want.has(i)) leaves.setMatrixAt(i, this.leafMatrices[i]!);
+    for (const i of want) if (!this.fadedLeaves.has(i)) leaves.setMatrixAt(i, m.makeScale(0, 0, 0));
+    leaves.instanceMatrix.needsUpdate = true;
+    this.fadedLeaves = want;
+    // 반투명 대체 원뿔
+    for (const g of this.leafGhosts) g.visible = false;
+    let n = 0;
+    for (const i of want) {
+      let g = this.leafGhosts[n];
+      if (!g) {
+        g = new THREE.Mesh(leaves.geometry, new THREE.MeshLambertMaterial({ color: 0x4d8f3f, transparent: true, opacity: 0.28, depthWrite: false }));
+        this.leafGhosts.push(g);
+        this.root.add(g);
+      }
+      g.matrixAutoUpdate = false;
+      g.matrix.copy(this.leafMatrices[i]!);
+      g.visible = true;
+      n++;
+    }
   }
 
   render(): void {

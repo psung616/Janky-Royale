@@ -206,6 +206,24 @@ export class Humanoid {
     this.root.add(this.hips);
   }
 
+  /** 총구의 월드 위치 (총을 들고 있을 때만 out 을 바꾼다) */
+  muzzleWorld(out: THREE.Vector3): void {
+    if (this.held !== 'gun') return;
+    this.gun.updateWorldMatrix(true, false);
+    this.gun.localToWorld(out.set(0, 0.02, 0.58));
+  }
+
+  /** 몸 투명도 (카메라가 아주 가까울 때 반투명) */
+  setOpacity(a: number): void {
+    const t = a < 0.999;
+    if (this.body.transparent !== t) {
+      this.body.transparent = t;
+      this.body.depthWrite = !t;
+      this.body.needsUpdate = true;
+    }
+    this.body.opacity = a;
+  }
+
   setArmor(on: boolean): void {
     this.vest.visible = on;
   }

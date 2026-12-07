@@ -10,7 +10,7 @@
 import '../style.css';
 import * as THREE from 'three';
 import { DATA } from '../core/data.ts';
-import { generateMap, raycast, rayCylinder, type MapData } from '../core/map.ts';
+import { generateMap, hasLineOfSight, raycast, rayCylinder, type MapData } from '../core/map.ts';
 import { LEAVE_WEAPON, type EndReason, type Item } from '../core/match.ts';
 import { stepBody, type Body } from '../core/movement.ts';
 import { LIFE_CODES, MAX_PITCH, PLAYER_FIELDS, PROTOCOL_VERSION, type LobbyInfo, type LobbyPlayer, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
@@ -18,7 +18,9 @@ import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
 import { clientInfo, enterMobileFullscreen, isTouch, registerServiceWorker } from './platform.ts';
 import { TouchControls } from './touch.ts';
-import { bindGfxControls, bindSensControls, gfxControlsHtml, sensControlsHtml } from './settings.ts';
+import { bindCameraControls, bindGfxControls, bindSensControls, cameraControlsHtml, cameraSettings, gfxControlsHtml, keyLabel, sensControlsHtml } from './settings.ts';
+import { CAMERA } from './camera_config.ts';
+import { aimAt } from './camera_rig.ts';
 import { Splash } from './splash.ts';
 import { authProfile, authToken, patchProfile, refreshProfile, showAuthScreen, type AuthMode } from './auth.ts';
 import { coinText } from './shop.ts';
@@ -135,7 +137,7 @@ const TOUCH_HELP = `
       <div class="help">
         <div>왼쪽 화면 끌기: 이동 (끝까지 밀면 달리기)</div>
         <div>오른쪽 화면 끌기: 시점 · <b>사격</b> 버튼은 누른 채 끌면 조준</div>
-        <div>점프·줍기·장전·회복·무기·지도·시점 버튼 · 가로 화면 권장</div>
+        <div>점프·줍기·장전·회복·무기·지도·시점 버튼 · <b>조준</b>(확대 켜고 끄기) · <b>어깨</b>(카메라 좌우) · 가로 화면 권장</div>
       </div>`;
 
 // ---------- 첫 화면: 로딩 → 전장 인트로 → 이름 입력 ----------
@@ -192,12 +194,13 @@ function showIntro(): void {
   setTimeout(next, 3200);
 }
 
-const PC_HELP = `
+/** PC 조작 안내 (어깨 전환 키는 설정에 따라 바뀌어서 그때그때 만든다) */
+const pcHelp = () => `
       <div class="help">
         <div><kbd>W A S D</kbd> 이동 · <kbd>Shift</kbd> 달리기 · <kbd>마우스</kbd> 시점</div>
         <div><kbd>클릭</kbd> 사격·주먹질 · <kbd>R</kbd> 장전 · <kbd>1</kbd><kbd>2</kbd> 총 · <kbd>3</kbd> 근접 무기·주먹</div>
         <div><kbd>E</kbd> 줍기 · <kbd>H</kbd> 회복 · <kbd>M</kbd> 지도 · <kbd>Space</kbd> 점프·낙하</div>
-        <div><kbd>V</kbd> 1인칭 / 3인칭 전환</div>
+        <div><kbd>V</kbd> 1인칭 / 3인칭 전환 · <kbd>우클릭</kbd> 조준(확대) · <kbd>${keyLabel(cameraSettings.shoulderKey)}</kbd> 어깨 좌우</div>
       </div>`;
 
 /** 서버에 접속해 대기실로. 회원은 토큰을 실어 보내 계정 닉네임·스킨으로 들어간다 */
@@ -226,7 +229,7 @@ function showTitle(error = ''): void {
       onStart: () => void joinGame(me.nickname, authToken()),
       onLogout: () => showTitle(),
       onChangePassword: () => showAuthScreen(overlay, 'reset-pw', () => showTitle()),
-      controlsHtml: isTouch ? TOUCH_HELP : PC_HELP,
+      controlsHtml: isTouch ? TOUCH_HELP : pcHelp(),
       sensKind: isTouch ? 'touch' : 'mouse',
       error,
     });
@@ -242,7 +245,7 @@ function showTitle(error = ''): void {
       <div class="auth-entry"><button type="button" class="ghost" data-auth="login">로그인</button><button type="button" class="ghost" data-auth="signup">회원가입</button></div>
       <p class="sub small-note">로그인하면 경기마다 ${escapeHtml(DATA.economy.currency.name)}을 모아 상점에서 스킨을 살 수 있어요</p>
       ${error ? `<p class="error">${escapeHtml(error)}</p>` : ''}
-      ${isTouch ? TOUCH_HELP : PC_HELP}
+      ${isTouch ? TOUCH_HELP : pcHelp()}
       ${sensControlsHtml(isTouch ? 'touch' : 'mouse')}
       ${gfxControlsHtml()}
     </div>`;
@@ -491,7 +494,7 @@ function handleSnap(s: Snapshot): void {
         world?.removeItem(e.id);
         break;
       case 'shot': {
-        world?.addTracer(e.x0, e.y0, e.z0, e.x1, e.y1, e.z1);
+        world?.addTracer(e.x0, e.y0, e.z0, e.x1, e.y1, e.z1, e.id);
         if (e.id === g.you) world?.kick();
         const def = DATA.items.weapons[e.w];
         sound.play(e.w === 'sniper' ? 'shot-sniper' : SHOT_SFX[def?.ammo ?? 'light']!, e.id === g.you ? 0 : distToMe(e.x0, e.z0));
@@ -650,6 +653,10 @@ input.onKey((code) => {
   if (screen !== 'game' || !game) return;
   if (code === 'Escape') openLeaveConfirm();
   if (code === 'KeyM') hud.toggleBigMap();
+  if (code === cameraSettings.shoulderKey && world) {
+    world.toggleShoulder();
+    hud.addFeed(`<i>${world.shoulderIsLeft ? '왼쪽' : '오른쪽'} 어깨 시점</i>`);
+  }
   if (code === 'KeyV') {
     viewMode = viewMode === 'first' ? 'third' : 'first';
     localStorage.setItem(VIEW_KEY, viewMode);
@@ -691,10 +698,11 @@ function openLeaveConfirm(): void {
         <button id="leave-yes" class="primary danger">나가기</button>
         <button id="leave-no" class="primary">계속하기</button>
       </div>
-      <div class="settings-box">${sensControlsHtml(isTouch ? 'touch' : 'mouse')}${gfxControlsHtml()}</div>
+      <div class="settings-box">${sensControlsHtml(isTouch ? 'touch' : 'mouse')}${gfxControlsHtml()}${cameraControlsHtml()}</div>
     </div>`;
   bindSensControls(overlay);
   bindGfxControls(overlay);
+  bindCameraControls(overlay);
   $('leave-yes').onclick = () => leaveGame();
   $('leave-no').onclick = () => {
     leaveConfirmOpen = false;
@@ -724,6 +732,12 @@ function cycleSpectate(): void {
  * 카메라가 어깨 너머라 카메라 방향을 그대로 쓰면 가까운 적을 빗맞힌다.
  */
 const aimDir = new THREE.Vector3();
+/**
+ * 3인칭 조준 보정 (RC-016, RC-026 다듬음): 카메라 중앙 광선이 처음 맞는 지점(지형·장애물·다른 플레이어)을 구하고,
+ * **눈 위치**(서버가 총을 쏘는 원점)에서 그 지점으로 가는 yaw·pitch 를 서버에 보낸다 → 어깨 오프셋이 있어도 조준점 = 탄착.
+ * 메시지 형식(yaw·pitch 두 숫자)과 서버 판정은 그대로다.
+ * 눈과 그 지점 사이가 막혀 있으면(카메라는 모서리 너머를 보지만 몸은 벽 뒤) 조준점을 빨갛게 → 실제로는 벽에 맞는다.
+ */
 function crosshairAim(g: GameState, w: World, view: { x: number; z: number; alt: number }): { yaw: number; pitch: number } {
   const cam = w.camera.position;
   w.camera.getWorldDirection(aimDir);
@@ -734,16 +748,27 @@ function crosshairAim(g: GameState, w: World, view: { x: number; z: number; alt:
     const tc = rayCylinder(cam.x, cam.y, cam.z, aimDir.x, aimDir.y, aimDir.z, p.x, p.z, pl.radius, p.alt, p.alt + pl.height);
     if (tc < t) t = tc;
   }
-  const ex = view.x;
-  const ey = view.alt + pl.eyeHeight;
-  const ez = view.z;
-  const dx = cam.x + aimDir.x * t - ex;
-  const dy = cam.y + aimDir.y * t - ey;
-  const dz = cam.z + aimDir.z * t - ez;
-  const hyp = Math.hypot(dx, dz);
-  if (hyp < 1.5) return { yaw: input.yaw, pitch: input.pitch };
+  // 카메라 바로 앞이 막혀 있으면(벽에 붙음) 광선 위 몇 m 앞을 목표로
+  if (t < CAMERA.nearAimFallback) t = CAMERA.nearAimPoint;
+  const eye = { x: view.x, y: view.alt + pl.eyeHeight, z: view.z };
+  const hit = { x: cam.x + aimDir.x * t, y: cam.y + aimDir.y * t, z: cam.z + aimDir.z * t };
+  if (Math.hypot(hit.x - eye.x, hit.z - eye.z) < CAMERA.nearAimFallback) {
+    setCrosshairBlocked(false);
+    return { yaw: input.yaw, pitch: input.pitch };
+  }
+  // 막힘 검사: 맞은 면 바로 앞(카메라 쪽 10cm)까지 눈에서 보이는가
+  const back = Math.min(0.1, t * 0.5);
+  setCrosshairBlocked(!hasLineOfSight(g.map, eye.x, eye.y, eye.z, hit.x - aimDir.x * back, hit.y - aimDir.y * back, hit.z - aimDir.z * back));
+  const a = aimAt(eye, hit);
   const lim = MAX_PITCH - 0.01;
-  return { yaw: Math.atan2(dx, dz), pitch: Math.max(-lim, Math.min(lim, Math.atan2(dy, hyp))) };
+  return { yaw: a.yaw, pitch: Math.max(-lim, Math.min(lim, a.pitch)) };
+}
+
+let crosshairBlocked = false;
+function setCrosshairBlocked(v: boolean): void {
+  if (v === crosshairBlocked) return;
+  crosshairBlocked = v;
+  document.getElementById('crosshair')?.classList.toggle('blocked', v);
 }
 
 function sendInput(g: GameState): void {
@@ -874,9 +899,13 @@ function frame(now: number): void {
     if (firstPerson) {
       w.updateFirstPerson(view.x, view.z, view.alt, camYaw, input.pitch, dt, myMoveSpeed, sprinting);
     } else {
-      w.updateCamera(g.map, view.x, view.z, view.alt, camYaw, input.pitch, mode, dt, sprinting);
+      w.updateCamera(g.map, view.x, view.z, view.alt, camYaw, input.pitch, mode, dt, sprinting, meAlive && input.aiming);
     }
-    g.aim = firstPerson || mode !== 'ground' || !meAlive ? { yaw: input.yaw, pitch: input.pitch } : crosshairAim(g, w, view);
+    const thirdGround = !firstPerson && mode === 'ground' && meAlive;
+    if (!thirdGround) setCrosshairBlocked(false);
+    g.aim = thirdGround ? crosshairAim(g, w, view) : { yaw: input.yaw, pitch: input.pitch };
+    // 조준 중 감도: 시야각이 좁아진 만큼 덜 돌게 (설정에서 끌 수 있음)
+    input.lookScale = cameraSettings.aimSensMatch && !firstPerson ? Math.min(1, w.zoomRatio) : 1;
   }
   w.render();
 
