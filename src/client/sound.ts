@@ -1,14 +1,39 @@
 /**
- * 효과음: 음원 파일 없이 WebAudio 로 합성한다 (오리지널, 라이선스 문제 없음).
- * 거리에 따라 작아진다.
+ * 효과음: 음원 파일 없이 WebAudio 로 합성한다 (오리지널, 라이선스 문제 없음 — D-005).
+ * RC-031: 무기별 총소리(높낮이 조금씩 흔듦), 땅 종류별 발소리, 좌우 방향(스테레오), 멀수록 작고 둔하고 늦게(소리 속도),
+ * 동시에 나는 소리 최대 MAX_VOICES, 전체·효과음 음량(설정).
  */
-export type Sfx = 'shot-light' | 'shot-heavy' | 'shot-shell' | 'shot-sniper' | 'hit' | 'hurt' | 'kill' | 'pickup' | 'reload' | 'jump' | 'land' | 'warn' | 'win' | 'click' | 'heal' | 'swing' | 'punch' | 'clang';
+export type Sfx =
+  | 'shot-pistol' | 'shot-smg' | 'shot-rifle' | 'shot-shotgun' | 'shot-sniper'
+  | 'hit' | 'hit-head' | 'hurt' | 'kill' | 'pickup' | 'reload' | 'jump' | 'land' | 'warn' | 'win' | 'click' | 'heal'
+  | 'swing' | 'punch' | 'clang' | 'shell' | 'dry' | 'chute' | 'step-grass' | 'step-sand' | 'step-hard';
+
+/** 듣는 위치 기준 소리 자리: 거리(m)·좌우(−1 왼쪽 ~ 1 오른쪽) */
+export interface SoundPos {
+  dist: number;
+  pan: number;
+}
+
+/** 동시에 나는 소리 최대 개수 (100명 경기에서 노드가 넘치지 않게) */
+const MAX_VOICES = 24;
+/** 소리 속도(m/s) — 먼 총소리가 늦게 들린다 */
+const SOUND_SPEED = 340;
+
+/** 거리 → 음량 배율 (멀면 0 에 가깝다) */
+export function distGain(dist: number): number {
+  return 1 / (1 + dist * dist * 0.004);
+}
 
 export class Sound {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
   private noise: AudioBuffer | null = null;
+  private voices = 0;
+  /** 전체 음량 (?mute 이면 0) */
   volume = 0.5;
+  /** 효과음 음량 */
+  sfxVolume = 1;
 
   unlock(): void {
     if (this.ctx) {
@@ -17,43 +42,82 @@ export class Sound {
     }
     this.ctx = new AudioContext();
     this.master = this.ctx.createGain();
-    this.master.gain.value = this.volume;
     this.master.connect(this.ctx.destination);
+    this.sfxBus = this.ctx.createGain();
+    this.sfxBus.connect(this.master);
+    this.applyVolume();
     const len = this.ctx.sampleRate;
     this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const ch = this.noise.getChannelData(0);
     for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
   }
 
-  /** dist: 듣는 사람과의 거리(m). 멀면 생략 */
-  play(sfx: Sfx, dist = 0): void {
-    const ctx = this.ctx;
-    const master = this.master;
-    if (!ctx || !master || !this.noise) return;
-    const vol = 1 / (1 + dist * dist * 0.004);
-    if (vol < 0.03) return;
-    const t = ctx.currentTime;
-    const out = ctx.createGain();
-    out.connect(master);
+  /** 음량 바꾸기 (설정에서) */
+  setVolume(master: number, sfx: number): void {
+    this.volume = master;
+    this.sfxVolume = sfx;
+    this.applyVolume();
+  }
 
-    const burst = (freq: number, q: number, dur: number, gain: number) => {
+  private applyVolume(): void {
+    if (this.master) this.master.gain.value = this.volume;
+    if (this.sfxBus) this.sfxBus.gain.value = this.sfxVolume;
+  }
+
+  /** at: 숫자면 거리(m), 객체면 거리 + 좌우. 멀면 생략 */
+  play(sfx: Sfx, at: number | SoundPos = 0): void {
+    const ctx = this.ctx;
+    const bus = this.sfxBus;
+    if (!ctx || !bus || !this.noise || this.volume <= 0) return;
+    const dist = typeof at === 'number' ? at : at.dist;
+    const pan = typeof at === 'number' ? 0 : at.pan;
+    const vol = distGain(dist);
+    if (vol < 0.03) return;
+    if (this.voices >= MAX_VOICES) return;
+    this.voices++;
+    const isShot = sfx.startsWith('shot-');
+    // 멀리서 쏜 총은 소리 속도만큼 늦게 (최대 0.6초)
+    const t = ctx.currentTime + (isShot ? Math.min(0.6, dist / SOUND_SPEED) : 0);
+    // 출력: 음량 → (멀면 높은 소리를 깎는 필터) → 좌우 → 효과음 버스
+    const out = ctx.createGain();
+    let tail: AudioNode = out;
+    if (dist > 25) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = Math.max(700, 16000 / (1 + dist / 40));
+      tail.connect(lp);
+      tail = lp;
+    }
+    if (pan !== 0 && ctx.createStereoPanner) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, pan));
+      tail.connect(p);
+      tail = p;
+    }
+    tail.connect(bus);
+    // 같은 소리도 높낮이를 조금씩 흔든다 (반복감 줄이기)
+    const pitch = 1 + (Math.random() - 0.5) * 0.12;
+    let longest = 0.1;
+
+    const burst = (freq: number, q: number, dur: number, gain: number, delay = 0) => {
       const src = ctx.createBufferSource();
       src.buffer = this.noise;
       const f = ctx.createBiquadFilter();
       f.type = 'bandpass';
-      f.frequency.value = freq;
+      f.frequency.value = freq * pitch;
       f.Q.value = q;
       const g = ctx.createGain();
-      g.gain.setValueAtTime(gain * vol, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      g.gain.setValueAtTime(gain * vol, t + delay);
+      g.gain.exponentialRampToValueAtTime(0.001, t + delay + dur);
       src.connect(f).connect(g).connect(out);
-      src.start(t, Math.random() * 0.5, dur);
+      src.start(t + delay, Math.random() * 0.5, dur);
+      longest = Math.max(longest, delay + dur);
     };
     const tone = (type: OscillatorType, f0: number, f1: number, dur: number, gain: number, delay = 0) => {
       const o = ctx.createOscillator();
       o.type = type;
-      o.frequency.setValueAtTime(f0, t + delay);
-      o.frequency.exponentialRampToValueAtTime(Math.max(f1, 1), t + delay + dur);
+      o.frequency.setValueAtTime(f0 * pitch, t + delay);
+      o.frequency.exponentialRampToValueAtTime(Math.max(f1 * pitch, 1), t + delay + dur);
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, t + delay);
       g.gain.linearRampToValueAtTime(gain * vol, t + delay + 0.01);
@@ -61,18 +125,22 @@ export class Sound {
       o.connect(g).connect(out);
       o.start(t + delay);
       o.stop(t + delay + dur + 0.02);
+      longest = Math.max(longest, delay + dur);
     };
 
     switch (sfx) {
-      case 'shot-light': burst(1800, 0.8, 0.09, 0.9); tone('square', 220, 60, 0.06, 0.25); break;
-      case 'shot-heavy': burst(1100, 0.7, 0.14, 1.1); tone('square', 160, 40, 0.1, 0.35); break;
-      case 'shot-shell': burst(700, 0.5, 0.3, 1.3); tone('sawtooth', 120, 30, 0.18, 0.4); break;
-      case 'shot-sniper': burst(900, 0.6, 0.5, 1.4); tone('square', 300, 30, 0.35, 0.4); break;
+      // 총: 짧은 폭발음(잡음) + 낮은 '쿵'(파형). 무기마다 높이·길이·꼬리가 다르다
+      case 'shot-pistol': burst(2000, 0.9, 0.08, 0.85); tone('square', 260, 70, 0.05, 0.22); break;
+      case 'shot-smg': burst(2600, 1.1, 0.06, 0.7); tone('square', 320, 110, 0.035, 0.18); break;
+      case 'shot-rifle': burst(1300, 0.7, 0.13, 1.0); tone('square', 170, 45, 0.09, 0.32); burst(500, 0.6, 0.25, 0.25, 0.04); break;
+      case 'shot-shotgun': burst(650, 0.5, 0.32, 1.3); tone('sawtooth', 115, 28, 0.2, 0.42); break;
+      case 'shot-sniper': burst(900, 0.6, 0.5, 1.4); tone('square', 300, 30, 0.35, 0.4); burst(300, 0.5, 0.9, 0.3, 0.08); break;
       case 'hit': tone('triangle', 1400, 900, 0.07, 0.35); break;
+      case 'hit-head': tone('triangle', 2100, 1500, 0.06, 0.38); tone('sine', 3200, 2600, 0.08, 0.18, 0.03); break;
       case 'hurt': tone('sawtooth', 200, 80, 0.18, 0.4); burst(400, 1, 0.12, 0.5); break;
       case 'kill': tone('square', 660, 660, 0.08, 0.25); tone('square', 990, 990, 0.14, 0.25, 0.08); break;
       case 'pickup': tone('triangle', 500, 900, 0.08, 0.3); break;
-      case 'reload': tone('square', 300, 280, 0.04, 0.2); tone('square', 420, 400, 0.04, 0.2, 0.12); break;
+      case 'reload': tone('square', 300, 280, 0.04, 0.2); burst(3000, 3, 0.05, 0.25, 0.06); tone('square', 420, 400, 0.04, 0.2, 0.18); break;
       case 'heal': tone('sine', 400, 800, 0.4, 0.25); break;
       case 'jump': burst(500, 0.3, 1.2, 0.5); break;
       case 'land': burst(200, 0.6, 0.2, 0.7); break;
@@ -82,6 +150,17 @@ export class Sound {
       case 'swing': burst(1400, 0.4, 0.18, 0.5); break;
       case 'punch': burst(250, 0.8, 0.12, 1.0); tone('sine', 140, 60, 0.1, 0.5); break;
       case 'clang': burst(2400, 4, 0.25, 0.6); tone('triangle', 900, 700, 0.2, 0.25); break;
+      // 탄피가 바닥에 떨어지는 '팅팅'
+      case 'shell': tone('triangle', 5200, 4800, 0.04, 0.06, 0.28); tone('triangle', 4700, 4400, 0.03, 0.04, 0.4); break;
+      // 빈 탄창 '딸깍'
+      case 'dry': burst(4000, 6, 0.03, 0.4); tone('square', 1200, 900, 0.02, 0.12); break;
+      // 낙하산 펴는 '펄럭'
+      case 'chute': burst(700, 0.4, 0.5, 0.7); burst(300, 0.5, 0.35, 0.5, 0.1); break;
+      // 발소리: 풀(부드러운 바스락) · 모래(서걱) · 단단한 바닥(톡)
+      case 'step-grass': burst(1800, 0.6, 0.09, 0.22); break;
+      case 'step-sand': burst(3200, 0.8, 0.12, 0.2); burst(900, 0.6, 0.06, 0.12); break;
+      case 'step-hard': burst(900, 1.6, 0.05, 0.3); tone('sine', 180, 120, 0.04, 0.12); break;
     }
+    setTimeout(() => this.voices--, (t - ctx.currentTime + longest) * 1000 + 50);
   }
 }

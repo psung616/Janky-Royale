@@ -91,6 +91,12 @@ export class Hud {
   private readonly feedItems: { el: HTMLElement; life: number }[] = [];
   private readonly notice = $('notice');
   private noticeLife = 0;
+  /** 손맛 (RC-031): 맞은 방향 호, 데미지 숫자, 처치 알림 */
+  private readonly hitDir = $('hitdir');
+  private readonly dirArcs: { el: HTMLElement; life: number }[] = [];
+  private readonly dmgNums: { el: HTMLElement; x: number; y: number; z: number; life: number }[] = [];
+  private readonly banner = $('kill-banner');
+  private bannerLife = 0;
   private readonly lastHtml = new Map<HTMLElement, string>();
 
   /** 내용이 바뀐 경우에만 DOM 을 고친다 (매 프레임 innerHTML 재작성 방지) */
@@ -187,6 +193,8 @@ export class Hud {
     const hpK = Math.max(0, v.hp) / this.data.match.player.maxHp;
     (hpEl.firstElementChild as HTMLElement).style.width = `${hpK * 100}%`;
     hpEl.classList.toggle('low', hpK < 0.3);
+    // 체력이 낮으면 화면 테두리가 은은하게 깜빡인다
+    this.flash.classList.toggle('low-hp', !!v.me && hpK > 0 && hpK < 0.3);
     hpEl.lastElementChild!.textContent = `${Math.ceil(Math.max(0, v.hp))}`;
 
     const me = v.me;
@@ -217,6 +225,20 @@ export class Hud {
     this.hit.style.opacity = this.hitTimer > 0 ? '1' : '0';
     this.flashTimer -= dt;
     this.flash.style.opacity = String(Math.max(0, this.flashTimer) * 2);
+    for (let i = this.dirArcs.length - 1; i >= 0; i--) {
+      const a = this.dirArcs[i]!;
+      a.life -= dt;
+      a.el.style.opacity = String(Math.max(0, Math.min(1, a.life / 0.5)));
+      if (a.life <= 0) {
+        a.el.remove();
+        this.dirArcs.splice(i, 1);
+      }
+    }
+    if (this.bannerLife > 0) {
+      this.bannerLife -= dt;
+      this.banner.style.opacity = String(Math.max(0, Math.min(1, this.bannerLife / 0.3)));
+      if (this.bannerLife <= 0) this.banner.hidden = true;
+    }
     if (this.noticeLife > 0) {
       this.noticeLife -= dt;
       this.notice.style.opacity = String(Math.max(0, Math.min(1, this.noticeLife / 0.4)));
@@ -238,13 +260,63 @@ export class Hud {
     return `<div class="slot melee${me.slot === 2 ? ' on' : ''}"><b>3</b><span style="color:${def.color}">${def.name}</span></div>`;
   }
 
-  hitMarker(kill: boolean): void {
-    this.hitTimer = 0.15;
-    this.hit.classList.toggle('kill', kill);
+  /** 명중 표시: 몸 흰색 · 머리 주황 · 처치 빨강, 맞을 때마다 살짝 커졌다 줄어든다 (RC-031) */
+  hitMarker(kind: 'body' | 'head' | 'kill'): void {
+    this.hitTimer = kind === 'kill' ? 0.3 : 0.18;
+    this.hit.classList.toggle('kill', kind === 'kill');
+    this.hit.classList.toggle('head', kind === 'head');
+    this.hit.classList.remove('pop');
+    void this.hit.offsetWidth;
+    this.hit.classList.add('pop');
   }
 
-  damageFlash(): void {
-    this.flashTimer = 0.35;
+  /** 맞음: 화면 테두리 살짝 붉게 + 맞은 방향(angle: 0 앞, +π/2 오른쪽) 가장자리에 붉은 호 1.2초 */
+  damageFlash(angle?: number): void {
+    this.flashTimer = 0.25;
+    if (angle === undefined) return;
+    const el = document.createElement('i');
+    el.style.transform = `rotate(${angle}rad)`;
+    this.hitDir.appendChild(el);
+    this.dirArcs.push({ el, life: 1.2 });
+    while (this.dirArcs.length > 4) this.dirArcs.shift()!.el.remove();
+  }
+
+  /** 맞힌 사람 머리 위 데미지 숫자 (설정에서 켰을 때만, 최대 8개) */
+  addDamage(x: number, y: number, z: number, dmg: number, head: boolean): void {
+    const el = document.createElement('b');
+    el.textContent = String(dmg);
+    if (head) el.className = 'head';
+    $('dmg-nums').appendChild(el);
+    this.dmgNums.push({ el, x: x + (Math.random() - 0.5) * 0.4, y, z, life: 0.7 });
+    while (this.dmgNums.length > 8) this.dmgNums.shift()!.el.remove();
+  }
+
+  /** 데미지 숫자 위치·수명 (매 프레임, 3D → 화면 좌표는 main 이 넘긴다) */
+  updateWorldText(dt: number, project: (x: number, y: number, z: number) => { x: number; y: number; on: boolean }): void {
+    for (let i = this.dmgNums.length - 1; i >= 0; i--) {
+      const d = this.dmgNums[i]!;
+      d.life -= dt;
+      d.y += dt * 0.9;
+      if (d.life <= 0) {
+        d.el.remove();
+        this.dmgNums.splice(i, 1);
+        continue;
+      }
+      const p = project(d.x, d.y, d.z);
+      d.el.style.display = p.on ? '' : 'none';
+      d.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%)`;
+      d.el.style.opacity = String(Math.min(1, d.life / 0.25));
+    }
+  }
+
+  /** 처치 알림: "처치 · 무기 → 이름", 연속이면 "2연속" (1.6초) */
+  killBanner(weapon: string, victim: string, streak: number): void {
+    this.banner.innerHTML = `<b>처치</b> <span>${escapeHtml(weapon)}</span> → ${escapeHtml(victim)}${streak > 1 ? ` <em>${streak}연속</em>` : ''}`;
+    this.banner.hidden = false;
+    this.banner.classList.remove('pop');
+    void this.banner.offsetWidth;
+    this.banner.classList.add('pop');
+    this.bannerLife = 1.6;
   }
 
   /** 킬로그 한 줄 (처치 소식만). 무기는 작은 아이콘, 내가 처치·당함이면 강조 (RC-030) */

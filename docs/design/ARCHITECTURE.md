@@ -36,6 +36,9 @@ src/client/      브라우저
   outfit.ts      스킨 → 관절별 합친 지오메트리(정점 색, 캐시): 얼굴·머리 모양·옷 10+5종·모자·소품, 옷감 텍스처 · 표면 종류(SURF, 정점 속성 surf → applySurfaces 셰이더, RC-029) · 거리별 상세도 Lod 0/1/2(world 가 거리로 setLod)
   hud.ts         DOM HUD, 미니맵(화면 배율·가까운 지역 이름)·전체 지도(건물 발자국), 킬로그(4줄·아이콘)·가운데 안내 줄, deviceIcon(🖥️/📱)
   hud_icons.ts   킬로그 무기 아이콘(인라인 SVG, RC-030)
+  feedback.ts    손맛 순수 함수: 머리 명중 추정·맞은 방향·땅 종류·걸음 간격·흔들림 (RC-031)
+  fx.ts          맞은 곳 조각(InstancedMesh)·총구 화염 (RC-031)
+  fx_settings.ts 소리·손맛 설정 값 검사 (RC-031)
   input.ts       키보드·마우스·포인터 잠금 (yaw, pitch = 조준 각) + 터치 값(touchMove·touchFire·touchSprint), press(키 코드)
   touch.ts       모바일 터치 조작: 조이스틱·시점 끌기·버튼 (버튼 → Input.press 로 키보드와 같은 길)
   splash.ts      첫 화면 배경: public/images/splash_battle.webp 를 꽉 차게 + 천천히 줌·섬광(FLASH_SPOTS)·먼지 효과. 타이틀·대기실 배경, 경기 중엔 멈춤

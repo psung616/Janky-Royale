@@ -449,3 +449,36 @@ button.primary.shop-btn { background: linear-gradient(180deg, #7ad3ff, #3a8dff);
 #perf { position: fixed; left: calc(16px + env(safe-area-inset-left)); top: 58px; z-index: 30; padding: 3px 8px; border-radius: 6px;
   background: rgba(0,0,0,.55); color: #b8ffb0; font: 12px/1.3 ui-monospace, Consolas, monospace; pointer-events: none; }
 body.touch #perf { top: auto; bottom: 6px; left: calc(8px + env(safe-area-inset-left)); }
+
+/* ---- 손맛 (RC-031) ---- */
+#hitmark.head::before, #hitmark.head::after { background: #ffa53a; }
+#hitmark.pop { animation: hit-pop .16s ease-out; }
+@keyframes hit-pop { from { transform: translate(-50%,-50%) rotate(45deg) scale(1.45); } to { transform: translate(-50%,-50%) rotate(45deg) scale(1); } }
+/* 맞은 방향: 화면 가운데를 중심으로 도는 붉은 호 (위 = 앞) */
+#hitdir { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+#hitdir i { position: absolute; left: -110px; top: -110px; width: 220px; height: 220px; border-radius: 50%;
+  border: 6px solid transparent; border-top-color: rgba(255,50,40,.85); filter: drop-shadow(0 0 6px rgba(255,0,0,.6)); }
+body.touch #hitdir i { left: -80px; top: -80px; width: 160px; height: 160px; }
+#damage-flash.low-hp { animation: low-hp 1.4s ease-in-out infinite; }
+@keyframes low-hp { 0%, 100% { box-shadow: inset 0 0 120px 20px rgba(200,0,0,.25); } 50% { box-shadow: inset 0 0 160px 40px rgba(200,0,0,.5); } }
+/* 데미지 숫자 */
+#dmg-nums { position: absolute; inset: 0; overflow: hidden; }
+#dmg-nums b { position: absolute; left: 0; top: 0; font-size: 18px; font-weight: 900; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.9); }
+#dmg-nums b.head { color: #ffa53a; font-size: 21px; }
+/* 처치 알림 */
+#kill-banner { position: absolute; top: 22%; left: 50%; transform: translateX(-50%); background: var(--hud-bg); border: 1px solid var(--hud-accent);
+  padding: 5px 16px; border-radius: var(--hud-pill); font-size: 15px; font-weight: 700; white-space: nowrap; }
+#kill-banner b { color: var(--hud-accent); margin-right: 4px; }
+#kill-banner span { color: var(--hud-dim); }
+#kill-banner em { font-style: normal; color: var(--hud-danger); margin-left: 6px; }
+#kill-banner.pop { animation: banner-pop .25s ease-out; }
+@keyframes banner-pop { from { transform: translateX(-50%) scale(1.25); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
+body.touch #kill-banner { top: 18%; font-size: 13px; }
+/* 1등 화면 */
+.results.won { border-color: rgba(255,209,102,.6); box-shadow: 0 0 0 1px rgba(255,209,102,.25), 0 20px 70px rgba(0,0,0,.6), 0 0 80px rgba(255,190,60,.18); }
+.results.won h2.win { font-size: 46px; letter-spacing: 2px; animation: win-in .6s cubic-bezier(.2,1.4,.4,1); text-shadow: 0 3px 0 #9a6312, 0 0 24px rgba(255,200,80,.45); }
+@keyframes win-in { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.win-cards { display: flex; gap: 10px; justify-content: center; margin: 12px 0 4px; }
+.win-cards div { background: rgba(255,255,255,.06); border-radius: 10px; padding: 8px 16px; min-width: 88px; animation: win-in .5s .15s both; }
+.win-cards b { display: block; font-size: 24px; color: var(--hud-accent); }
+.win-cards span { font-size: 12px; color: var(--hud-dim); }

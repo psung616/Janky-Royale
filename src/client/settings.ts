@@ -1,9 +1,10 @@
 /**
- * 사용자 설정 (브라우저에 저장): 마우스 감도·터치 감도 배율, 그래픽 품질.
+ * 사용자 설정 (브라우저에 저장): 마우스 감도·터치 감도 배율, 그래픽 품질, 카메라, 소리·손맛.
  * 실제 회전량 = 기본값(input.ts / touch.ts) × 배율.
  */
 import { isTouch } from './platform.ts';
 import { CAMERA } from './camera_config.ts';
+import { parseFx, type FxSettings } from './fx_settings.ts';
 import { GFX_LIMITS, matchPreset, parseGfx, presetSettings, type GfxPreset, type GfxSettings, type ShadowMode } from './gfx_presets.ts';
 const KEYS = { mouse: 'janky_royale.mouse_sens', touch: 'janky_royale.touch_sens' } as const;
 export type SensKind = keyof typeof KEYS;
@@ -293,5 +294,55 @@ export function bindCameraControls(root: HTMLElement): void {
     saveCamera();
     msg.textContent = '';
     show();
+  });
+}
+
+// ---- 소리·손맛 (RC-031) ----
+const FX_KEY = 'janky_royale.fx';
+/** 지금 소리·손맛 설정 (전체·효과음 음량, 데미지 숫자, 카메라 흔들림) */
+export const fxSettings: FxSettings = parseFx(typeof localStorage === 'undefined' ? null : localStorage.getItem(FX_KEY));
+const fxListeners: (() => void)[] = [];
+/** 음량 등이 바뀌면 부른다 (sound 가 음량을 다시 맞춘다) */
+export function onFxChange(fn: () => void): void {
+  fxListeners.push(fn);
+}
+function saveFx(): void {
+  localStorage.setItem(FX_KEY, JSON.stringify(fxSettings));
+  for (const fn of fxListeners) fn();
+}
+
+const FX_SLIDERS: { k: 'master' | 'sfx' | 'shake'; label: string }[] = [
+  { k: 'master', label: '전체 음량' },
+  { k: 'sfx', label: '효과음 음량' },
+  { k: 'shake', label: '카메라 흔들림' },
+];
+
+/** 소리·손맛 설정 HTML. bindFxControls 로 연결 */
+export function fxControlsHtml(): string {
+  const rows = FX_SLIDERS.map(
+    ({ k, label }) =>
+      `<div class="sens fx-row"><label for="fx-${k}">${label}</label><input type="range" id="fx-${k}" min="0" max="1" step="0.05" value="${fxSettings[k]}" /><output id="fx-${k}-out">${Math.round(fxSettings[k] * 100)}%</output></div>`,
+  ).join('');
+  return `
+    <div class="fx-settings">
+      ${rows}
+      <label class="cam-check"><input type="checkbox" id="fx-dmg" ${fxSettings.dmgNumbers ? 'checked' : ''} /> 데미지 숫자 표시</label>
+    </div>`;
+}
+
+export function bindFxControls(root: HTMLElement): void {
+  const box = root.querySelector<HTMLElement>('.fx-settings');
+  if (!box) return;
+  for (const { k } of FX_SLIDERS) {
+    const range = box.querySelector<HTMLInputElement>(`#fx-${k}`)!;
+    range.addEventListener('input', () => {
+      fxSettings[k] = Math.max(0, Math.min(1, Number(range.value)));
+      box.querySelector<HTMLOutputElement>(`#fx-${k}-out`)!.textContent = `${Math.round(fxSettings[k] * 100)}%`;
+      saveFx();
+    });
+  }
+  box.querySelector<HTMLInputElement>('#fx-dmg')!.addEventListener('change', (e) => {
+    fxSettings.dmgNumbers = (e.target as HTMLInputElement).checked;
+    saveFx();
   });
 }

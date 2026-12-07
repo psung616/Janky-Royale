@@ -11,13 +11,15 @@ import { DATA, type GameData, type SkinDef } from '../core/data.ts';
 import { isTouch } from './platform.ts';
 import { Humanoid, makeGun, makeMeleeModels, type HeldKind, type Pose, DEATH_KNEEL, DEATH_TIME } from './humanoid.ts';
 import { applyQuality, qualityProfile, refreshMaterials, setupRenderer, skyEnvironment, SUN_DIR, tuneShadow, type QualityProfile } from './lighting.ts';
-import { cameraSettings, canvasMsaa, gfxSettings, onGfxChange } from './settings.ts';
+import { cameraSettings, canvasMsaa, fxSettings, gfxSettings, onGfxChange } from './settings.ts';
 import type { GfxSettings } from './gfx_presets.ts';
 import { HORIZON, Sky } from './sky.ts';
 import { PerfOverlay } from './perf_overlay.ts';
 import { FirstPersonRig } from './first_person.ts';
 import type { PostFx } from './post.ts';
 import { CAMERA } from './camera_config.ts';
+import { Fx } from './fx.ts';
+import { decayShake, SHAKE_BY_WEAPON } from './feedback.ts';
 import { blend, cameraPosition, clampVerticalFov, forward, solveShoulder, type RayFn } from './camera_rig.ts';
 
 export interface RenderPlayer {
@@ -127,6 +129,7 @@ export class World {
     sc.far = 260;
     this.scene.add(this.sun, this.sun.target);
     this.scene.add(this.root);
+    this.scene.add(this.fx.root);
     // 1인칭 손·총 (카메라에 붙인다)
     this.scene.add(this.camera);
     this.camera.add(this.fp.root);
@@ -429,10 +432,28 @@ export class World {
   }
 
   /** 총알 궤적. 판정 광선은 눈에서 나가지만, 쏜 사람의 총이 보이면 총구에서 그린다(보이기만) */
-  addTracer(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, shooter?: number): void {
+  addTracer(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, shooter?: number, weapon?: string): void {
     const start = new THREE.Vector3(x0, y0 - 0.3, z0);
     const pm = shooter !== undefined ? this.players.get(shooter) : undefined;
-    if (pm?.group.visible) pm.human.muzzleWorld(start);
+    const big = weapon === 'shotgun' || weapon === 'sniper';
+    // 총구 화염 (RC-031): 보이는 사람은 총구, 1인칭 내 총은 화면의 총 끝
+    if (pm?.group.visible) {
+      pm.human.muzzleWorld(start);
+      this.fx.flash(start, big);
+    } else if (shooter !== undefined && shooter === this.localId && this.fp.root.visible) {
+      this.fx.flash(this.camera.localToWorld(new THREE.Vector3(0.12, -0.11, -0.78)), big);
+    }
+    // 맞은 곳 조각: 사람 몸 근처면 붉게
+    let onPlayer = false;
+    for (const p of this.players.values()) {
+      if (!p.group.visible) continue;
+      const gp = p.group.position;
+      if ((gp.x - x1) ** 2 + (gp.z - z1) ** 2 < 0.5 && y1 > gp.y - 0.1 && y1 < gp.y + 2) {
+        onPlayer = true;
+        break;
+      }
+    }
+    if ((x1 - this.camera.position.x) ** 2 + (z1 - this.camera.position.z) ** 2 < 120 * 120) this.fx.impact(x1, y1, z1, onPlayer);
     const geo = new THREE.BufferGeometry().setFromPoints([start, new THREE.Vector3(x1, y1, z1)]);
     const line = new THREE.Line(geo, this.tracerMat.clone());
     this.root.add(line);
@@ -506,12 +527,34 @@ export class World {
     if (local) this.fp.attack();
   }
 
-  kick(): void {
+  /** 3D 위치 → 화면 좌표(px). on: 카메라 앞이고 화면 안 */
+  project(x: number, y: number, z: number): { x: number; y: number; on: boolean } {
+    const v = this._proj.set(x, y, z).project(this.camera);
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    return { x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H, on: v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1 };
+  }
+  private readonly _proj = new THREE.Vector3();
+
+  /** 내 사격: 1인칭 반동 + 카메라 흔들림(무기별 세기 × 설정, RC-031) */
+  kick(weapon?: string): void {
     this.fp.kick();
+    this.shake = Math.min(1.2, this.shake + (SHAKE_BY_WEAPON[weapon ?? ''] ?? 0.3) * fxSettings.shake);
+  }
+
+  /** 카메라 흔들림: 위치는 그대로, 방향만 아주 살짝 (감쇠) */
+  private applyShake(dt: number): void {
+    if (this.shake < 0.002) return;
+    const k = this.shake;
+    this.camera.rotateX((Math.random() - 0.3) * 0.022 * k);
+    this.camera.rotateY((Math.random() - 0.5) * 0.014 * k);
+    this.camera.rotateZ((Math.random() - 0.5) * 0.01 * k);
+    this.shake = decayShake(this.shake, dt);
   }
 
   updateWorld(dt: number, plane: { x: number; z: number; t: number; yaw: number }, zone: { x: number; z: number; r: number; toX: number; toZ: number; toR: number }): void {
     this.time += dt;
+    this.fx.update(dt);
     if (this.plane) {
       this.plane.visible = plane.t < 1;
       this.plane.position.set(plane.x, this.data.match.plane.altitude + 4, plane.z);
@@ -589,6 +632,7 @@ export class World {
     this.fp.setSkin(this.localId !== null ? this.players.get(this.localId)?.human : undefined);
     this.fp.update(dt, yaw, pitch, moveSpeed, sprinting);
     this.setFov(sprinting && moveSpeed > 5 ? CAMERA.firstPersonSprintFov : CAMERA.firstPersonFov, dt);
+    this.applyShake(dt);
     this.placeSun(x, alt, z);
   }
 
@@ -612,6 +656,9 @@ export class World {
   private aimBlend = 0;
   private shoulderBlend = 1;
   private shoulderSide = 1;
+  /** 카메라 흔들림 세기 (RC-031) */
+  private shake = 0;
+  private readonly fx = new Fx();
   private camSide: number = CAMERA.shoulder;
   private localId: number | null = null;
   /** 카메라에 가까워 반투명하게 만든 나무 잎 (인스턴스 번호) */
@@ -697,6 +744,7 @@ export class World {
       this.setSelfFade(1);
       this.fadeLeavesNear(null, null);
     }
+    if (ground) this.applyShake(dt);
     this.placeSun(x, alt, z);
   }
 

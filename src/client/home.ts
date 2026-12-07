@@ -6,7 +6,7 @@
 import { DATA } from '../core/data.ts';
 import { authProfile, logout } from './auth.ts';
 import { escapeHtml } from './hud.ts';
-import { bindCameraControls, bindGfxControls, bindSensControls, cameraControlsHtml, gfxControlsHtml, sensControlsHtml } from './settings.ts';
+import { bindCameraControls, bindFxControls, bindGfxControls, bindSensControls, cameraControlsHtml, fxControlsHtml, gfxControlsHtml, sensControlsHtml } from './settings.ts';
 import { coinText, earnHelp, mountShop } from './shop.ts';
 import { GAME_TITLE } from '../branding.ts';
 
@@ -95,6 +95,11 @@ function renderSettings(pane: HTMLElement, opts: HomeOptions): void {
         <p class="note">우클릭(휴대폰은 '조준' 버튼)으로 확대 조준, 어깨 전환 키로 카메라를 왼쪽·오른쪽 어깨로 옮겨요. 경기 중에도 Esc 메뉴에서 바꿀 수 있어요.</p>
       </section>
       <section class="card">
+        <h3>소리·손맛</h3>
+        ${fxControlsHtml()}
+        <p class="note">전체·효과음 음량, 사격할 때 카메라 흔들림 세기, 맞힌 사람 머리 위 데미지 숫자(기본 꺼짐). 바로 적용돼요.</p>
+      </section>
+      <section class="card">
         <h3>그래픽</h3>
         ${gfxControlsHtml()}
         <p class="note">고화질: 부드러운 그림자·하늘 반사·선명한 해상도. 저사양: 그림자와 반사를 끄고 해상도를 낮춰 느린 PC·휴대폰에서도 부드럽게. 바로 적용되고, 가장자리 매끄럽게(안티앨리어싱)는 새로고침 뒤 반영돼요.</p>
@@ -107,6 +112,7 @@ function renderSettings(pane: HTMLElement, opts: HomeOptions): void {
   bindSensControls(pane);
   bindGfxControls(pane);
   bindCameraControls(pane);
+  bindFxControls(pane);
 }
 
 function renderAccount(pane: HTMLElement, opts: HomeOptions): void {

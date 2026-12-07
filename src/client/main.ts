@@ -18,7 +18,8 @@ import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
 import { clientInfo, enterMobileFullscreen, isTouch, registerServiceWorker } from './platform.ts';
 import { TouchControls } from './touch.ts';
-import { bindCameraControls, bindGfxControls, bindSensControls, cameraControlsHtml, cameraSettings, gfxControlsHtml, keyLabel, sensControlsHtml, SHOULDER_TOGGLE } from './settings.ts';
+import { bindCameraControls, bindFxControls, bindGfxControls, bindSensControls, cameraControlsHtml, cameraSettings, fxControlsHtml, fxSettings, gfxControlsHtml, keyLabel, onFxChange, sensControlsHtml, SHOULDER_TOGGLE } from './settings.ts';
+import { hitAngle, isHeadHit, stepLength, STREAK_WINDOW, surfaceAt } from './feedback.ts';
 import { CAMERA } from './camera_config.ts';
 import { aimAt } from './camera_rig.ts';
 import { Splash } from './splash.ts';
@@ -41,7 +42,8 @@ const HELD: HeldInfo[] = weaponIndex({ data: DATA }).map((id) => {
   return { kind: id === 'fists' ? 'fists' : 'melee', id, color: DATA.items.melee[id]!.color };
 });
 const weaponName = (id: string | null) => (id ? (DATA.items.weapons[id]?.name ?? DATA.items.melee[id]?.name ?? id) : '');
-const SHOT_SFX: Record<string, Sfx> = { light: 'shot-light', heavy: 'shot-heavy', shell: 'shot-shell' };
+/** 무기별 총소리 (RC-031) */
+const shotSfx = (w: string): Sfx => (['pistol', 'smg', 'rifle', 'shotgun', 'sniper'].includes(w) ? (`shot-${w}` as Sfx) : 'shot-rifle');
 
 interface ParsedSnap {
   time: number;
@@ -115,7 +117,17 @@ if (touch) {
 }
 const sound = new Sound();
 // 주소에 ?mute 를 붙이면 소리 없이 실행 (자동화 테스트용)
-if (new URLSearchParams(location.search).has('mute')) sound.volume = 0;
+const MUTED = new URLSearchParams(location.search).has('mute');
+// 음량: 설정(전체·효과음), ?mute 면 0 (RC-031)
+const applySoundVolume = () => sound.setVolume(MUTED ? 0 : fxSettings.master, fxSettings.sfx);
+applySoundVolume();
+onFxChange(applySoundVolume);
+/** 손맛 상태: 마지막 내 사격 탄착점(머리 명중 추정), 연속 처치, 발소리, 낙하산·빈 탄창 */
+let lastMyShot: { y1: number; at: number } | null = null;
+let streak = { n: 0, at: -99 };
+const stepAcc = new Map<number, { x: number; z: number; acc: number }>();
+let chuteSounded = false;
+let prevFire = false;
 const hud = new Hud(DATA);
 let world: World | null = null;
 let game: GameState | null = null;
@@ -386,9 +398,10 @@ function showResults(winner: number | null, rows: ResultRow[], reason: EndReason
   const winnerName = winner ? (game.roster.get(winner)?.name ?? '?') : '없음';
   overlay.hidden = false;
   overlay.innerHTML = `
-    <div class="panel results">
+    <div class="panel results${won ? ' won' : ''}">
       <h2 class="${won ? 'win' : ''}">${won ? '최후의 생존자!' : mine ? `#${mine.placement} / ${rows.length}` : '경기 종료'}</h2>
-      <p class="sub">${humansOut ? `플레이어가 모두 탈락해 경기를 끝냅니다 · 봇 ${survivors}명 생존` : `우승: ${escapeHtml(winnerName)}`}${mine ? ` · 내 처치 ${mine.kills} · 피해량 ${mine.damage}` : ''}</p>
+      <p class="sub">${humansOut ? `플레이어가 모두 탈락해 경기를 끝냅니다 · 봇 ${survivors}명 생존` : `우승: ${escapeHtml(winnerName)}`}${mine && !won ? ` · 내 처치 ${mine.kills} · 피해량 ${mine.damage}` : ''}</p>
+      ${won && mine ? `<div class="win-cards"><div><b>#1</b><span>순위 / ${rows.length}</span></div><div><b>${mine.kills}</b><span>처치</span></div><div><b>${mine.damage}</b><span>피해량</span></div></div>` : ''}
       <table>
         <tr><th>순위</th><th>이름</th><th>처치</th><th>피해량</th></tr>
         ${rows
@@ -473,6 +486,14 @@ function distToMe(x: number, z: number): number {
   return p ? Math.hypot(p.x - x, p.z - z) : 0;
 }
 
+/** 소리 자리: 거리 + 내가 보는 방향 기준 좌우 (RC-031) */
+function soundAt(x: number, z: number): { dist: number; pan: number } {
+  const p = game ? viewTarget() : null;
+  if (!p) return { dist: 0, pan: 0 };
+  const dist = Math.hypot(p.x - x, p.z - z);
+  return { dist, pan: dist < 0.5 ? 0 : Math.sin(hitAngle(p.x, p.z, input.yaw, x, z)) * 0.8 };
+}
+
 function handleSnap(s: Snapshot): void {
   const g = game;
   if (!g) return;
@@ -497,31 +518,42 @@ function handleSnap(s: Snapshot): void {
         world?.removeItem(e.id);
         break;
       case 'shot': {
-        world?.addTracer(e.x0, e.y0, e.z0, e.x1, e.y1, e.z1, e.id);
-        if (e.id === g.you) world?.kick();
-        const def = DATA.items.weapons[e.w];
-        sound.play(e.w === 'sniper' ? 'shot-sniper' : SHOT_SFX[def?.ammo ?? 'light']!, e.id === g.you ? 0 : distToMe(e.x0, e.z0));
+        world?.addTracer(e.x0, e.y0, e.z0, e.x1, e.y1, e.z1, e.id, e.w);
+        if (e.id === g.you) {
+          world?.kick(e.w);
+          lastMyShot = { y1: e.y1, at: performance.now() };
+          sound.play(shotSfx(e.w));
+          sound.play('shell');
+        } else sound.play(shotSfx(e.w), soundAt(e.x0, e.z0));
         break;
       }
       case 'melee': {
         const local = e.id === g.you;
         const sp = g.snaps.at(-1)?.players.get(e.id);
-        const dist = local ? 0 : sp ? distToMe(sp.x, sp.z) : 50;
+        const dist = local ? 0 : sp ? soundAt(sp.x, sp.z) : 50;
         world?.attack(e.id, local);
         sound.play('swing', dist);
         if (e.hit) sound.play(e.w === 'fists' ? 'punch' : e.w === 'machete' ? 'clang' : 'punch', dist);
         break;
       }
-      case 'hit':
-        if (e.by === g.you) {
-          hud.hitMarker(false);
-          sound.play('hit');
+      case 'hit': {
+        const victim = g.snaps.at(-1)?.players.get(e.id);
+        if (e.by === g.you && e.id !== g.you) {
+          // 머리 명중 추정: 방금 내 사격의 탄착점 높이 (서버 사건에는 머리 여부가 없다)
+          const head = !!victim && !!lastMyShot && performance.now() - lastMyShot.at < 400 && isHeadHit(lastMyShot.y1, victim.alt, DATA.match.player.headHeight);
+          hud.hitMarker(head ? 'head' : 'body');
+          sound.play(head ? 'hit-head' : 'hit');
+          if (fxSettings.dmgNumbers && victim) hud.addDamage(victim.x, victim.alt + 2.05, victim.z, e.dmg, head);
         }
         if (e.id === g.you) {
-          hud.damageFlash();
+          // 맞은 방향: 공격한 사람 위치 → 화면 가장자리 붉은 호
+          const atk = g.snaps.at(-1)?.players.get(e.by);
+          const me = viewTarget();
+          hud.damageFlash(atk && me && e.by !== e.id ? hitAngle(me.x, me.z, input.yaw, atk.x, atk.z) : undefined);
           sound.play('hurt');
         }
         break;
+      }
       case 'kill': {
         const weapon = weaponName(e.weapon);
         const leave = e.weapon === LEAVE_WEAPON;
@@ -533,8 +565,12 @@ function handleSnap(s: Snapshot): void {
           mine: e.killer === g.you && e.victim !== g.you ? 'kill' : e.victim === g.you ? 'death' : null,
         });
         if (e.killer === g.you && e.victim !== g.you) {
-          hud.hitMarker(true);
+          hud.hitMarker('kill');
           sound.play('kill');
+          // 처치 알림 (연속 처치는 STREAK_WINDOW 초 안)
+          const now = performance.now() / 1000;
+          streak = { n: now - streak.at < STREAK_WINDOW ? streak.n + 1 : 1, at: now };
+          hud.killBanner(weapon || '맨손', g.roster.get(e.victim)?.name ?? '?', streak.n);
         }
         if (e.victim === g.you) g.spectate = e.killer;
         break;
@@ -708,11 +744,12 @@ function openLeaveConfirm(): void {
         <button id="leave-yes" class="primary danger">나가기</button>
         <button id="leave-no" class="primary">계속하기</button>
       </div>
-      <div class="settings-box">${sensControlsHtml(isTouch ? 'touch' : 'mouse')}${gfxControlsHtml()}${cameraControlsHtml()}</div>
+      <div class="settings-box">${sensControlsHtml(isTouch ? 'touch' : 'mouse')}${gfxControlsHtml()}${cameraControlsHtml()}${fxControlsHtml()}</div>
     </div>`;
   bindSensControls(overlay);
   bindGfxControls(overlay);
   bindCameraControls(overlay);
+  bindFxControls(overlay);
   $('leave-yes').onclick = () => leaveGame();
   $('leave-no').onclick = () => {
     leaveConfirmOpen = false;
@@ -863,6 +900,34 @@ function viewTarget(): { x: number; z: number; alt: number; yaw: number; life: n
   return target;
 }
 
+/** 발소리 (RC-031): 땅 위 사람이 걸음 간격(stepLength)만큼 갈 때마다, 땅 종류별 소리. 30m 안 가까운 6명까지 */
+function playFootsteps(g: GameState, list: RenderPlayer[], dt: number): void {
+  const me = viewTarget();
+  if (!me || dt <= 0) return;
+  const near = list
+    .filter((p) => p.life === 2 && (p.x - me.x) ** 2 + (p.z - me.z) ** 2 < 30 * 30)
+    .sort((a, b) => (a.x - me.x) ** 2 + (a.z - me.z) ** 2 - ((b.x - me.x) ** 2 + (b.z - me.z) ** 2))
+    .slice(0, 6);
+  const seen = new Set<number>();
+  for (const p of near) {
+    seen.add(p.id);
+    const st = stepAcc.get(p.id) ?? { x: p.x, z: p.z, acc: 0 };
+    const d = Math.hypot(p.x - st.x, p.z - st.z);
+    st.x = p.x;
+    st.z = p.z;
+    if (d > 2) st.acc = 0; // 순간 이동·보정은 무시
+    else st.acc += d;
+    const speed = p.id === g.you ? myMoveSpeed : d / dt;
+    const len = stepLength(Math.max(1, speed));
+    if (st.acc >= len) {
+      st.acc = 0;
+      sound.play(`step-${surfaceAt(g.map, p.x, p.z, p.alt)}` as Sfx, p.id === g.you ? 0 : soundAt(p.x, p.z));
+    }
+    stepAcc.set(p.id, st);
+  }
+  for (const id of stepAcc.keys()) if (!seen.has(id)) stepAcc.delete(id);
+}
+
 function frame(now: number): void {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - lastFrame) / 1000);
@@ -897,12 +962,24 @@ function frame(now: number): void {
     const aim = g.aim ?? { yaw: input.yaw, pitch: input.pitch };
     if (mine) Object.assign(mine, { x: view.x, z: view.z, alt: view.alt, yaw: aim.yaw, pitch: aim.pitch, life: view.life });
   }
+  playFootsteps(g, list, dt);
   const meAliveNow = g.you !== null && !!g.body && g.body.life !== 'dead';
   const firstPerson = viewMode === 'first' && meAliveNow && g.body!.life === 'ground';
   if (view && meAliveNow) {
     const d = lastMyPos ? Math.hypot(view.x - lastMyPos.x, view.z - lastMyPos.z) : 0;
     myMoveSpeed += (Math.min(12, dt > 0 ? d / dt : 0) - myMoveSpeed) * Math.min(1, dt * 10);
     lastMyPos = { x: view.x, z: view.z };
+    // 낙하산 펴는 소리 (한 번), 빈 탄창 '딸깍' (방아쇠를 새로 당길 때)
+    const b = g.body!;
+    if (b.life === 'air' && b.alt < DATA.match.player.parachuteAltitude && !chuteSounded) {
+      chuteSounded = true;
+      sound.play('chute');
+    }
+    if (b.life !== 'air') chuteSounded = b.life === 'ground';
+    const me = g.me;
+    const w = me && me.slot < 2 ? me.weapons[me.slot] : null;
+    if (input.fire && !prevFire && b.life === 'ground' && w && w.mag === 0) sound.play('dry');
+    prevFire = input.fire;
   }
   w.updatePlayers(dt, list, g.you, HELD, firstPerson);
   const myHeldIdx = g.you !== null ? latest?.players.get(g.you)?.weapon : undefined;
@@ -927,6 +1004,7 @@ function frame(now: number): void {
     // 조준 중 감도: 시야각이 좁아진 만큼 덜 돌게 (설정에서 끌 수 있음)
     input.lookScale = cameraSettings.aimSensMatch && !firstPerson ? Math.min(1, w.zoomRatio) : 1;
   }
+  hud.updateWorldText(dt, (x, y, z) => w.project(x, y, z));
   w.render();
 
   // HUD
