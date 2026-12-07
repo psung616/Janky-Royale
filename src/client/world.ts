@@ -15,6 +15,7 @@ import { cameraSettings, canvasMsaa, gfxSettings, onGfxChange } from './settings
 import type { GfxSettings } from './gfx_presets.ts';
 import { HORIZON, Sky } from './sky.ts';
 import { PerfOverlay } from './perf_overlay.ts';
+import { FirstPersonRig } from './first_person.ts';
 import type { PostFx } from './post.ts';
 import { CAMERA } from './camera_config.ts';
 import { blend, cameraPosition, clampVerticalFov, forward, solveShoulder, type RayFn } from './camera_rig.ts';
@@ -119,45 +120,7 @@ export class World {
     this.scene.add(this.root);
     // 1인칭 손·총 (카메라에 붙인다)
     this.scene.add(this.camera);
-    const vm = makeGun(0x888888);
-    this.viewGun = vm.group;
-    this.viewGunAccent = vm.accent;
-    this.viewModel.add(this.viewGun);
-    const skin = new THREE.MeshLambertMaterial({ color: 0xe0ac83 });
-    for (const [x, z, rx] of [[0.06, 0.05, 0], [0.02, 0.32, 0.15]] as const) {
-      const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.04, 0.28, 3, 8), skin);
-      arm.rotation.x = Math.PI / 2 + rx;
-      arm.position.set(x, -0.08, z - 0.18);
-      this.viewModel.add(arm);
-    }
-    this.viewModel.position.set(0.2, -0.2, -0.55);
-    this.viewModel.scale.setScalar(0.65);
-    this.viewModel.rotation.y = Math.PI; // 총구가 카메라 앞(-z)을 향하게
-    this.viewModel.visible = false;
-    this.camera.add(this.viewModel);
-    // 1인칭 주먹: 아래쪽 양옆의 팔뚝 + 주먹
-    for (const [fist, x] of [[this.fpFistL, -0.22], [this.fpFistR, 0.22]] as const) {
-      const fore = new THREE.Mesh(new THREE.CapsuleGeometry(0.045, 0.3, 3, 8), skin);
-      fore.rotation.x = Math.PI / 2;
-      fore.position.z = 0.18;
-      const knuckle = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.09, 0.1), skin);
-      fist.add(fore, knuckle);
-      fist.position.set(x, -0.22, -0.42);
-      this.fpFists.add(fist);
-    }
-    this.fpFists.visible = false;
-    this.camera.add(this.fpFists);
-    for (const g of this.fpMeleeModels.values()) {
-      g.rotation.x = Math.PI; // 날이 앞(-z)을 향하게
-      g.visible = false;
-      this.fpMelee.add(g);
-    }
-    const fpHand = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), skin);
-    fpHand.scale.set(1, 0.9, 1.3);
-    this.fpMelee.add(fpHand);
-    this.fpMelee.position.set(0.25, -0.25, -0.4);
-    this.fpMelee.visible = false;
-    this.camera.add(this.fpMelee);
+    this.camera.add(this.fp.root);
     this.applyGfx(gfxSettings());
     onGfxChange((s) => this.applyGfx(s));
     window.addEventListener('resize', () => this.resize());
@@ -505,24 +468,17 @@ export class World {
 
   /** 1인칭 손에 든 것 */
   setViewModel(visible: boolean, held: HeldInfo | null): void {
-    this.viewModel.visible = visible && held?.kind === 'gun';
-    if (held?.kind === 'gun') this.viewGunAccent.color.set(held.color);
-    this.fpFists.visible = visible && held?.kind === 'fists';
-    this.fpMelee.visible = visible && held?.kind === 'melee';
-    for (const [id, g] of this.fpMeleeModels) g.visible = held?.kind === 'melee' && held.id === id;
+    this.fp.setHeld(visible, held?.kind === 'gun' ? { kind: 'gun', color: held.color } : held?.kind === 'melee' ? { kind: 'melee', id: held.id } : held?.kind === 'fists' ? { kind: 'fists' } : null);
   }
 
   /** 누군가 주먹·근접 공격을 했다 */
   attack(playerId: number, local: boolean): void {
     this.players.get(playerId)?.human.attack();
-    if (local) {
-      this.fpSwing = 1;
-      this.fpPunchRight = !this.fpPunchRight;
-    }
+    if (local) this.fp.attack();
   }
 
   kick(): void {
-    this.recoil = Math.min(1, this.recoil + 0.6);
+    this.fp.kick();
   }
 
   updateWorld(dt: number, plane: { x: number; z: number; t: number; yaw: number }, zone: { x: number; z: number; r: number; toX: number; toZ: number; toR: number }): void {
@@ -585,17 +541,8 @@ export class World {
   private leafTrees: { x: number; z: number; h: number }[] = [];
   private leafMatrices: THREE.Matrix4[] = [];
   private leafGhosts: THREE.Mesh[] = [];
-  private readonly viewModel = new THREE.Group();
-  private readonly viewGun: THREE.Group;
-  private readonly viewGunAccent: THREE.MeshStandardMaterial;
-  private recoil = 0;
-  private readonly fpFists = new THREE.Group();
-  private readonly fpMelee = new THREE.Group();
-  private readonly fpMeleeModels = makeMeleeModels();
-  private readonly fpFistL = new THREE.Group();
-  private readonly fpFistR = new THREE.Group();
-  private fpSwing = 0;
-  private fpPunchRight = true;
+  /** 1인칭 손 (first_person.ts) */
+  private readonly fp = new FirstPersonRig();
   private bobPhase = 0;
   private fov = 70;
 
@@ -609,22 +556,18 @@ export class World {
     this.camera.position.set(x + fx * 0.15, eye, z + fz * 0.15);
     const cp = Math.cos(pitch);
     this.camera.lookAt(x + fx * 0.15 + fx * cp * 10, eye + Math.sin(pitch) * 10, z + fz * 0.15 + fz * cp * 10);
-    this.recoil = Math.max(0, this.recoil - dt * 6);
-    this.viewModel.position.set(0.2 + Math.sin(this.bobPhase) * 0.01, -0.2 + bob * 0.5 - (sprinting ? 0.06 : 0), -0.55 + this.recoil * 0.05);
-    this.viewModel.rotation.set(this.recoil * 0.12 + (sprinting ? -0.35 : 0), Math.PI + (sprinting ? 0.5 : 0), 0);
+    this.setNear(CAMERA.firstPersonNear);
+    this.fp.setSkin(this.localId !== null ? this.players.get(this.localId)?.human : undefined);
+    this.fp.update(dt, yaw, pitch, moveSpeed, sprinting);
     this.setFov(sprinting && moveSpeed > 5 ? CAMERA.firstPersonSprintFov : CAMERA.firstPersonFov, dt);
-    // 주먹·근접 휘두르기
-    this.fpSwing = Math.max(0, this.fpSwing - dt / 0.32);
-    const atk = this.fpSwing > 0 ? Math.sin((1 - this.fpSwing) * Math.PI) : 0;
-    const guardY = -0.22 + bob * 0.5 - (sprinting ? 0.08 : 0);
-    this.fpFistL.position.set(-0.22, guardY, -0.42 - (!this.fpPunchRight ? atk * 0.35 : 0));
-    this.fpFistR.position.set(0.22, guardY, -0.42 - (this.fpPunchRight ? atk * 0.35 : 0));
-    this.fpFistL.position.x += !this.fpPunchRight ? atk * 0.15 : 0;
-    this.fpFistR.position.x -= this.fpPunchRight ? atk * 0.15 : 0;
-    this.fpMelee.position.set(0.25 - atk * 0.15, -0.25 + bob * 0.5 + 0.1 - atk * 0.15, -0.4 - atk * 0.1);
-    // 평소엔 비스듬히 세워 들고, 휘두르면 앞으로 내리친다
-    this.fpMelee.rotation.set(0.9 - atk * 1.4, 0.3, 0.4 - atk * 0.3);
     this.placeSun(x, alt, z);
+  }
+
+  /** 카메라 near: 1인칭은 아주 가깝게(벽에 붙어도 손이 안 잘리게), 3인칭은 기본 */
+  private setNear(near: number): void {
+    if (this.camera.near === near) return;
+    this.camera.near = near;
+    this.camera.updateProjectionMatrix();
   }
 
   private setFov(target: number, dt: number): void {
@@ -674,21 +617,29 @@ export class World {
     const k = this.aimBlend;
     const fov = cameraSettings.fov + (C.aimFov - cameraSettings.fov) * k + (sprinting && k < 0.5 ? C.sprintFovAdd : 0);
     this.setFov(fov, dt);
+    this.setNear(C.thirdPersonNear);
     if (ground) {
-      const pivot = { x, y: alt + C.height, z };
       const ray: RayFn = (ox, oy, oz, dx, dy, dz, max) => raycast(map, ox, oy, oz, dx, dy, dz, max);
+      // 카메라를 조금 더 올린다(천장이 낮으면 그만큼만) — 방향은 그대로라 조준점은 맞고 캐릭터만 화면 아래로
+      const head = alt + C.height;
+      const lift = Math.max(0, Math.min(cameraSettings.lift, ray(x, head, z, 0, 1, 0, cameraSettings.lift + 0.3) - 0.3));
+      const pivot = { x, y: head + lift, z };
       const wantDist = cameraSettings.distance + (C.aimDistance - cameraSettings.distance) * k;
-      const wantSide = (cameraSettings.shoulder + (C.aimShoulder - cameraSettings.shoulder) * k) * this.shoulderBlend;
+      // 벽에 많이 당겨졌을수록 어깨를 더 벌린다 (지난 프레임 거리 기준)
+      const pulled = Math.max(0, Math.min(1, 1 - this.camDist / wantDist));
+      const wantSide = (cameraSettings.shoulder + (C.aimShoulder - cameraSettings.shoulder) * k + C.closeShoulderAdd * pulled) * this.shoulderBlend;
       const s = solveShoulder({ pivot, yaw, pitch, distance: wantDist, shoulder: wantSide, ray, margin: C.wallMargin, probe: C.probeRadius, minDistance: C.minDistance, groundClearance: C.groundClearance });
-      // 막히면 바로 당기고, 풀리면 천천히 (조준 전환 중에는 전환 속도로)
+      // 막히면 아주 빠르게(약 0.06초) 부드럽게 당기되 벽 앞 여유보다 뒤로는 절대 안 간다, 풀리면 천천히 (조준 전환 중에는 전환 속도로)
       const back = Math.max(C.returnRate, C.blendRate * (k > 0.01 && k < 0.99 ? 1 : 0));
-      this.camDist = s.distance < this.camDist ? s.distance : this.camDist + (s.distance - this.camDist) * blend(back, dt);
+      if (s.distance < this.camDist) this.camDist = Math.min(this.camDist + (s.distance - this.camDist) * blend(C.pullRate, dt), s.distance + C.wallMargin * 0.9);
+      else this.camDist += (s.distance - this.camDist) * blend(back, dt);
       this.camSide = Math.abs(s.side) < Math.abs(this.camSide) ? s.side : this.camSide + (s.side - this.camSide) * blend(C.returnRate * 2, dt);
       const p = cameraPosition(pivot, yaw, pitch, this.camSide, this.camDist, alt + C.groundClearance);
       const f = forward(yaw, pitch);
       this.camera.position.set(p.x, p.y, p.z);
       this.camera.lookAt(p.x + f.x * 10, p.y + f.y * 10, p.z + f.z * 10);
-      this.setSelfFade(this.camDist < C.fadeDistance ? C.fadeOpacity : 1);
+      const f01 = Math.max(0, Math.min(1, (this.camDist - C.fadeEnd) / (C.fadeStart - C.fadeEnd)));
+      this.setSelfFade(C.fadeOpacity + (1 - C.fadeOpacity) * f01);
       this.fadeLeavesNear(p, pivot);
     } else {
       const fx = Math.sin(yaw);

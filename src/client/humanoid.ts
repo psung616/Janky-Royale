@@ -5,6 +5,7 @@
  * 회전 규칙: 아래로 늘어진 팔다리에서 rotation.x 음수 = 앞(+z)으로 든다, 양수 = 뒤로.
  */
 import * as THREE from 'three';
+import { reach } from './ik.ts';
 import { DATA, type SkinDef } from '../core/data.ts';
 import { buildOutfit, fabricTexture, type Bone, type OutfitColors } from './outfit.ts';
 
@@ -15,22 +16,12 @@ const PANTS = [0x2f3b4c, 0x3d3a33, 0x4a4f3a, 0x262626, 0x5a4636];
 
 export type Pose = 'ground' | 'fall' | 'chute' | 'dead';
 
-// 팔 IK 계산용 (매 프레임 새로 만들지 않게)
-const UPPER_ARM = 0.3;
-const FOREARM = 0.295;
-const _d = new THREE.Vector3();
-const _x = new THREE.Vector3();
-const _y = new THREE.Vector3();
-const _z = new THREE.Vector3();
-const _m = new THREE.Matrix4();
-const _q = new THREE.Quaternion();
+// 팔 IK (ik.ts)
 const _t = new THREE.Vector3();
-const X_AXIS = new THREE.Vector3(1, 0, 0);
 const POLE = new THREE.Vector3(0, 0.25, 1);
 /** 총에서 손이 갈 곳 (총 좌표): 오른손 = 손잡이, 왼손 = 총열 아래 */
-const GRIP = new THREE.Vector3(0, -0.1, -0.06);
-const FOREGRIP = new THREE.Vector3(0, -0.05, 0.19);
-const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
+export const GRIP = new THREE.Vector3(0, -0.1, -0.06);
+export const FOREGRIP = new THREE.Vector3(0, -0.05, 0.19);
 export type HeldKind = 'gun' | 'melee' | 'fists' | null;
 
 /** 근접 무기 모델 (손잡이가 원점, 길이 방향 +z) */
@@ -137,6 +128,11 @@ export class Humanoid {
   private aiming = false;
 
   /** outfit: 상점 스킨. 없으면 기본 스킨. 스킨의 null 색은 판마다 정해지는 색(상의 = 플레이어 색) */
+  /** 팔 모양(스킨대로, 형태 캐시 공유) — 1인칭 팔이 그대로 쓴다 */
+  readonly armParts: Partial<Record<'armL' | 'armR' | 'elbowL' | 'elbowR', THREE.BufferGeometry>>;
+  /** 스킨·색이 같으면 같은 값 (1인칭 팔을 다시 만들지 판단) */
+  readonly skinKey: string;
+
   constructor(id: number, color: number, outfit?: SkinDef) {
     const def = outfit ?? DATA.economy.skins[DATA.economy.defaultSkin]!;
     const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
@@ -147,6 +143,8 @@ export class Humanoid {
       bottom: def.bottomColor ?? hex(PANTS[(id * 3) % PANTS.length]!),
     };
     const built = buildOutfit(def, colors);
+    this.armParts = { armL: built.parts.armL, armR: built.parts.armR, elbowL: built.parts.elbowL, elbowR: built.parts.elbowR };
+    this.skinKey = JSON.stringify([def, colors]);
     this.body = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0, map: fabricTexture() });
 
     // 뼈대
@@ -321,25 +319,6 @@ export class Humanoid {
     }
   }
 
-  /** 두 관절 IK: 손(아래팔 끝)이 몸통 좌표 target 에 닿게 어깨·팔꿈치를 굽힌다. 팔꿈치는 바깥·아래로 */
-  private reach(arm: THREE.Group, elbow: THREE.Group, target: THREE.Vector3): void {
-    const a = UPPER_ARM;
-    const b = FOREARM;
-    _d.subVectors(target, arm.position);
-    const L = Math.min(Math.max(_d.length(), 0.1), a + b - 0.001);
-    _d.normalize();
-    const bend = Math.PI - Math.acos(clamp1((a * a + b * b - L * L) / (2 * a * b)));
-    const alpha = Math.acos(clamp1((a * a + L * L - b * b) / (2 * a * L)));
-    // 팔의 -y 가 목표를 향하고, +z(아래팔이 굽는 쪽)는 앞쪽에 가깝게
-    _y.copy(_d).negate();
-    _z.copy(POLE).addScaledVector(_y, -POLE.dot(_y)).normalize();
-    _x.crossVectors(_y, _z);
-    _m.makeBasis(_x, _y, _z);
-    arm.quaternion.setFromRotationMatrix(_m);
-    arm.quaternion.multiply(_q.setFromAxisAngle(X_AXIS, alpha));
-    elbow.rotation.set(-bend, 0, 0);
-  }
-
   /** 땅 위 자세 (걷기·달리기·무기별 팔) */
   private groundPose(dt: number): void {
     const armed = this.held === 'gun';
@@ -412,8 +391,8 @@ export class Humanoid {
       this.gun.position.set(-0.07, 0.2 + bob, 0.25);
       this.gun.rotation.set(0.38, 0.4, -0.15);
       this.gun.updateMatrix();
-      this.reach(this.armR, this.elbowR, _t.copy(GRIP).applyMatrix4(this.gun.matrix));
-      this.reach(this.armL, this.elbowL, _t.copy(FOREGRIP).applyMatrix4(this.gun.matrix));
+      reach(this.armR, this.elbowR, _t.copy(GRIP).applyMatrix4(this.gun.matrix), POLE);
+      reach(this.armL, this.elbowL, _t.copy(FOREGRIP).applyMatrix4(this.gun.matrix), POLE);
       return;
     }
     if (armed && run < 0.5) {

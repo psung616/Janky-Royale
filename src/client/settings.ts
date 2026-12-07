@@ -163,13 +163,15 @@ export interface CameraSettings {
   fov: number;
   distance: number;
   shoulder: number;
+  /** 카메라 높이(회전 중심보다 더 올림) */
+  lift: number;
   /** 어깨 좌우 전환 키 (KeyboardEvent.code) */
   shoulderKey: string;
   /** 조준(우클릭) 중 감도를 시야각 비율만큼 낮춘다 */
   aimSensMatch: boolean;
 }
 const CAM_KEY = 'janky_royale.camera';
-const camDefaults = (): CameraSettings => ({ fov: CAMERA.fov, distance: CAMERA.distance, shoulder: CAMERA.shoulder, shoulderKey: CAMERA.shoulderKey, aimSensMatch: true });
+const camDefaults = (): CameraSettings => ({ fov: CAMERA.fov, distance: CAMERA.distance, shoulder: CAMERA.shoulder, lift: CAMERA.lift, shoulderKey: CAMERA.shoulderKey, aimSensMatch: true });
 const clampTo = (v: unknown, [lo, hi]: readonly [number, number], d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
 
 function loadCamera(): CameraSettings {
@@ -180,6 +182,7 @@ function loadCamera(): CameraSettings {
       fov: clampTo(o.fov, CAMERA.limits.fov, d.fov),
       distance: clampTo(o.distance, CAMERA.limits.distance, d.distance),
       shoulder: clampTo(o.shoulder, CAMERA.limits.shoulder, d.shoulder),
+      lift: clampTo(o.lift, CAMERA.limits.lift, d.lift),
       shoulderKey: typeof o.shoulderKey === 'string' && /^[A-Za-z0-9]+$/.test(o.shoulderKey) ? o.shoulderKey : d.shoulderKey,
       aimSensMatch: typeof o.aimSensMatch === 'boolean' ? o.aimSensMatch : d.aimSensMatch,
     };
@@ -205,11 +208,12 @@ export function keyLabel(code: string): string {
   return code;
 }
 
-type CamNum = 'fov' | 'distance' | 'shoulder';
+type CamNum = 'fov' | 'distance' | 'shoulder' | 'lift';
 const CAM_SLIDERS: { k: CamNum; label: string; step: number; fmt: (v: number) => string }[] = [
   { k: 'fov', label: '시야각', step: 1, fmt: (v) => `${v.toFixed(0)}°` },
   { k: 'distance', label: '카메라 거리', step: 0.1, fmt: (v) => `${v.toFixed(1)}m` },
   { k: 'shoulder', label: '어깨 오프셋', step: 0.05, fmt: (v) => `${v.toFixed(2)}m` },
+  { k: 'lift', label: '카메라 높이', step: 0.05, fmt: (v) => `+${v.toFixed(2)}m` },
 ];
 
 /** 카메라 설정 HTML (시야각·거리·어깨 오프셋 슬라이더, 어깨 전환 키, 조준 감도 맞춤). bindCameraControls 로 연결 */

@@ -24,6 +24,8 @@ src/client/      브라우저
   world.ts       three.js 장면(지형·플레이어·아이템·자기장·궤적), 3인칭(어깨 너머, 3D 충돌)·1인칭 카메라, 1인칭 손·총
   buildings.ts   core 건물 조각을 종류별 외벽 텍스처 + 정점색 메시로 합쳐 그림, 박공 지붕·차양·굴뚝 장식
   humanoid.ts    관절 사람 모델(뼈대) + 자세 애니메이션, 조준 상하 각(applyAim: 상체 40%·머리 60%·팔과 총)
+  first_person.ts 1인칭 손: 스킨 팔 + IK(총·주먹·근접) + bob·sway·반동 (RC-028)
+  ik.ts          팔 두 관절 IK (humanoid·1인칭 공용)
   camera_config.ts  3인칭 숄더뷰 카메라 수치 한 곳 (fov·거리·높이·어깨·조준·충돌·설정 범위)
   camera_rig.ts  숄더뷰 계산 순수 함수 (벽 충돌·위치·보간·조준 각) — tests/client
   sky.ts         하늘 돔(그라데이션 셰이더)+로우폴리 구름, 지평선 색 = 안개 색 (RC-027)

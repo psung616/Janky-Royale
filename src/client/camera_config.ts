@@ -14,27 +14,33 @@ export const CAMERA = {
   distance: 2.6,
   /** 회전 중심 높이(발 기준) — 어깨~머리 */
   height: 1.65,
-  /** 오른쪽 어깨 오프셋 (어깨 전환하면 왼쪽) */
-  shoulder: 0.6,
+  /** 오른쪽 어깨 오프셋 (어깨 전환하면 왼쪽). RC-028: 0.6 → 0.7 (캐릭터 중심이 화면 왼쪽 1/3 선) */
+  shoulder: 0.7,
+  /** 카메라를 회전 중심보다 더 올리는 높이 — 바라보는 방향은 그대로라 조준점은 맞고 캐릭터만 화면 아래로 (RC-028) */
+  lift: 0.2,
 
   /** 우클릭 조준 */
   aimFov: 40,
   aimDistance: 1.4,
-  aimShoulder: 0.45,
+  aimShoulder: 0.55,
 
-  /** 전환 속도(1/초, 클수록 빠름): 시야각·거리 / 어깨 좌우 / 벽에서 다시 멀어질 때 */
+  /** 전환 속도(1/초, 클수록 빠름): 시야각·거리 / 어깨 좌우 / 벽에서 다시 멀어질 때 / 벽에 막혀 당길 때 */
   blendRate: 10,
   shoulderRate: 12,
   returnRate: 4,
+  pullRate: 18,
 
   /** 벽 충돌: 벽 앞 여유, 두께 탐색 반지름(광선 5개), 최소 거리, 땅 위 최소 높이 */
   wallMargin: 0.2,
   probeRadius: 0.2,
-  minDistance: 0.35,
+  minDistance: 0.6,
   groundClearance: 0.2,
-  /** 카메라가 이만큼보다 가까워지면 내 캐릭터를 반투명하게 */
-  fadeDistance: 0.8,
+  /** 카메라가 fadeStart 보다 가까워지면 내 캐릭터가 서서히 투명해져 fadeEnd 에서 fadeOpacity */
+  fadeStart: 1.2,
+  fadeEnd: 0.6,
   fadeOpacity: 0.3,
+  /** 벽에 막혀 많이 당겨질수록 어깨 오프셋을 더해 캐릭터가 조준점에서 비켜나게 (최대 추가 m) */
+  closeShoulderAdd: 0.2,
 
   /** 조준점 보정: 맞은 지점이 이보다 가까우면 카메라 광선 위 nearAimPoint 지점을 목표로 */
   nearAimFallback: 0.5,
@@ -43,12 +49,16 @@ export const CAMERA = {
   /** 1인칭 시야각 (기존 값 유지) */
   firstPersonFov: 72,
   firstPersonSprintFov: 80,
+  /** 카메라 near: 1인칭은 손이 벽에 잘리지 않게 아주 가깝게, 3인칭은 기본 */
+  firstPersonNear: 0.03,
+  thirdPersonNear: 0.1,
 
   /** 설정 메뉴 범위 */
   limits: {
     fov: [45, 70],
     distance: [1.8, 3.5],
     shoulder: [0.3, 0.9],
+    lift: [0, 0.5],
   },
   /** 어깨 좌우 전환 기본 키 */
   shoulderKey: 'KeyQ',
