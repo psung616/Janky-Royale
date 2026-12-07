@@ -64,11 +64,11 @@ button.primary:disabled { opacity: .5; cursor: default; }
 #outside-warn { position: absolute; top: 50px; left: 50%; transform: translateX(-50%); color: #fff; font-weight: 800;
   background: rgba(40,110,255,.7); padding: 6px 16px; border-radius: 8px; animation: pulse 1s infinite; }
 @keyframes pulse { 50% { opacity: .6; } }
-/* 오른쪽 위: 생존 수 → 미니맵, 그 아래 킬로그 (RC-030) */
+/* 오른쪽 위: 생존 수, 그 아래 킬로그. PC 미니맵은 오른쪽 아래 (RC-035, 휴대폰은 버튼 자리라 오른쪽 위 그대로) */
 #top-right { position: absolute; top: calc(var(--hud-edge) + var(--safe-t)); right: calc(var(--hud-edge) + var(--safe-r));
   display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 #alive { font-size: 15px; font-weight: 800; background: var(--hud-bg); padding: 3px 10px; border-radius: var(--hud-radius); }
-#feed { position: absolute; top: calc(var(--hud-edge) + var(--safe-t) + 34px + var(--mini) + 10px); right: calc(var(--hud-edge) + var(--safe-r));
+#feed { position: absolute; top: calc(var(--hud-edge) + var(--safe-t) + 40px); right: calc(var(--hud-edge) + var(--safe-r));
   display: flex; flex-direction: column; gap: 3px; font-size: var(--hud-fs); align-items: flex-end; max-width: 46vw; }
 #feed > div { background: var(--hud-bg-soft); padding: 2px 9px; border-radius: var(--hud-radius-sm); display: flex; align-items: center; gap: 6px;
   white-space: nowrap; border: 1px solid transparent; }
@@ -121,6 +121,7 @@ button.primary:disabled { opacity: .5; cursor: default; }
 #inv { display: flex; gap: 12px; font-size: var(--hud-fs-sm); color: var(--hud-dim); }
 #inv kbd { font-size: 10px; padding: 0 4px; }
 #minimap { width: var(--mini); height: var(--mini); border-radius: var(--hud-radius); border: 1.5px solid var(--hud-line); }
+body:not(.touch) #minimap { position: fixed; right: calc(var(--hud-edge) + var(--safe-r)); bottom: calc(var(--hud-edge) + var(--safe-b)); }
 #damage-flash { position: absolute; inset: 0; opacity: 0; box-shadow: inset 0 0 160px 40px rgba(220,0,0,.8); }
 /* 조준점을 가리지 않게 핫바 위로, 작게. 3초 뒤 옅어진다 (RC-028) */
 #lock-hint { position: absolute; bottom: calc(96px + var(--safe-b)); left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.38);
