@@ -369,7 +369,10 @@ export class World {
 
   private addPlayer(id: number, name: string, color: number, bot: boolean, outfit?: SkinDef): void {
     const group = new THREE.Group();
-    const human = new Humanoid(id, color, outfit);
+    // 봇이 기본 캐릭터면 티셔츠 색을 판마다 다르게 (100명이 모두 흰 티가 되지 않게, RC-029)
+    const basic = DATA.economy.skins[DATA.economy.defaultSkin]!;
+    const look = bot && (!outfit || outfit === basic) ? { ...basic, topColor: null } : outfit;
+    const human = new Humanoid(id, color, look);
     const chute = new THREE.Mesh(
       new THREE.SphereGeometry(2.4, 16, 6, 0, Math.PI * 2, 0, Math.PI / 2.6),
       new THREE.MeshLambertMaterial({ color: 0xf2f2f2, side: THREE.DoubleSide, emissive: color, emissiveIntensity: 0.3 }),

@@ -32,11 +32,37 @@ export interface BuiltOutfit {
 
 type V3 = [number, number, number];
 
+/**
+ * 표면 종류 (RC-029): 도형마다 정점 속성 'surf' 로 기록하고 셰이더(applySurfaces)가 거칠기·금속감을 다르게 준다.
+ * 재질은 캐릭터당 하나 그대로라 드로우콜이 늘지 않는다. 옷감 결(잡음 텍스처)은 천에만.
+ */
+export const SURF = { cloth: 0, skin: 1, hair: 2, leather: 3, metal: 4, padded: 5, gloss: 6 } as const;
+export type Surf = keyof typeof SURF;
+/** 표면별 거칠기·금속감 (SURF 순서) */
+const SURF_ROUGH = [0.84, 0.55, 0.62, 0.42, 0.32, 0.48, 0.2];
+const SURF_METAL = [0, 0, 0, 0, 0.85, 0, 0.1];
+
 /** 조각 모음: 도형을 놓고 색을 칠한 뒤 하나로 합친다 */
 class Parts {
   private readonly list: THREE.BufferGeometry[] = [];
+  /** 색 → 표면 (색만 보고 자동으로 정한다. 따로 정하려면 add 의 마지막 인자) */
+  private readonly surfOf = new Map<string, number>();
 
-  add(g: THREE.BufferGeometry, color: THREE.ColorRepresentation, p: V3 = [0, 0, 0], r: V3 = [0, 0, 0], s: V3 = [1, 1, 1]): void {
+  constructor(sk: SkinDef, c: OutfitColors) {
+    const put = (col: THREE.ColorRepresentation, k: Surf) => this.surfOf.set(new THREE.Color(col).getHexString(), SURF[k]);
+    // 뒤에 넣은 것이 이긴다 (피부·머리가 가장 우선)
+    if (sk.top === 'puffer') for (const f of [1, 0.86, 0.9]) put(shade(c.top, f), 'padded');
+    if (sk.top === 'coat') for (const f of [1, 0.82, 0.7]) put(shade(c.top, f), 'leather');
+    for (const f of [1, 0.7, 0.55]) put(shade(sk.boots, f), 'leather');
+    for (const k of [GLOVE, BELT, STRAP, '#2b2823', '#161616', '#e9e7e2']) put(k, 'leather');
+    for (const k of [METAL, '#c8a640', '#4a4a4a']) put(k, 'metal');
+    for (const k of ['#0f1012', '#2a2a2a', '#f2efe9', '#3a2a1e']) put(k, 'gloss');
+    for (const f of [1, 0.9]) put(shade(c.hair, f), 'hair');
+    for (const f of [1, 0.95, 0.97, 0.75]) put(shade(c.skin, f), 'skin');
+    put('#b4626a', 'skin');
+  }
+
+  add(g: THREE.BufferGeometry, color: THREE.ColorRepresentation, p: V3 = [0, 0, 0], r: V3 = [0, 0, 0], s: V3 = [1, 1, 1], surf?: Surf): void {
     const m = new THREE.Matrix4().compose(new THREE.Vector3(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...r)), new THREE.Vector3(...s));
     g.applyMatrix4(m);
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
@@ -49,6 +75,8 @@ class Parts {
       arr[i * 3 + 2] = c.b;
     }
     g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    const id = surf !== undefined ? SURF[surf] : (this.surfOf.get(c.getHexString()) ?? SURF.cloth);
+    g.setAttribute('surf', new THREE.BufferAttribute(new Float32Array(n).fill(id), 1));
     this.list.push(g);
   }
 
@@ -79,6 +107,8 @@ const HALF_PI = Math.PI / 2;
 const GLOVE = '#1e1d1c';
 const PAD = '#262626';
 const METAL = '#9a9a96';
+const BELT = '#1f1b17';
+const STRAP = '#2a2722';
 
 /** 긴소매 상의인가 (아래팔까지 옷) */
 const longSleeve = (s: SkinDef) => ['hoodie', 'jacket', 'tactical', 'track', 'coat', 'puffer', 'ghillie'].includes(s.top);
@@ -100,7 +130,7 @@ function ghillieColors(s: SkinDef, top: string): THREE.ColorRepresentation[] {
 
 // ---------- 머리 ----------
 function buildHead(s: SkinDef, c: OutfitColors): Parts {
-  const P = new Parts();
+  const P = new Parts(s, c);
   const female = s.body === 'female';
   // 머리통·턱·귀·코·입
   // 머리통 하나(달걀형) — 도형을 겹치면 면이 얼룩져서 하나로
@@ -166,7 +196,7 @@ function buildHead(s: SkinDef, c: OutfitColors): Parts {
 
 // ---------- 몸통 ----------
 function buildTorso(s: SkinDef, c: OutfitColors): Parts {
-  const P = new Parts();
+  const P = new Parts(s, c);
   const female = s.body === 'female';
   const top = c.top;
   const dark = shade(top, 0.82);
@@ -262,7 +292,7 @@ function buildTorso(s: SkinDef, c: OutfitColors): Parts {
   }
   // 전술 하네스: 앞은 어깨에서 벨트까지 두 줄 + 가슴 버클, 뒤는 X 자
   if (s.harness) {
-    const st = '#2a2722';
+    const st = STRAP;
     for (const x of [-1, 1]) {
       P.add(box(0.034, 0.36, 0.012), st, [x * 0.085, 0.29, front(0.3) + 0.016], [0.02, 0, x * 0.1]);
       P.add(box(0.034, 0.012, 0.2), st, [x * 0.1, 0.475, 0], [0, 0, x * 0.25]);
@@ -280,7 +310,7 @@ function buildTorso(s: SkinDef, c: OutfitColors): Parts {
 
 // ---------- 골반 ----------
 function buildHips(s: SkinDef, c: OutfitColors): Parts {
-  const P = new Parts();
+  const P = new Parts(s, c);
   const female = s.body === 'female';
   const w = female ? 0.162 : 0.155;
   P.add(cyl(w, w * 0.92, 0.17, 12), c.bottom, [0, -0.01, 0], [0, 0, 0], [1, 1, 0.68]);
@@ -292,7 +322,7 @@ function buildHips(s: SkinDef, c: OutfitColors): Parts {
   }
   if (s.top === 'coat') P.add(cyl(0.17, 0.2, 0.2, 12, true), c.top, [0, -0.07, 0], [0, 0, 0], [1, 1, 0.72]);
   if (s.belt || s.top === 'tactical') {
-    P.add(cyl(w + 0.004, w + 0.004, 0.035, 12), '#1f1b17', [0, 0.06, 0], [0, 0, 0], [1, 1, 0.7]);
+    P.add(cyl(w + 0.004, w + 0.004, 0.035, 12), BELT, [0, 0.06, 0], [0, 0, 0], [1, 1, 0.7]);
     P.add(box(0.045, 0.03, 0.012), METAL, [0, 0.06, w * 0.7 + 0.004]);
   }
   if (s.top === 'tactical') for (const x of [-1, 1]) P.add(box(0.05, 0.06, 0.04), shade(c.top, 0.85), [x * 0.11, 0.04, 0.07], [0, x * 0.5, 0]);
@@ -313,7 +343,7 @@ function buildHips(s: SkinDef, c: OutfitColors): Parts {
 
 // ---------- 팔 ----------
 function buildUpperArm(s: SkinDef, c: OutfitColors, side: number): Parts {
-  const P = new Parts();
+  const P = new Parts(s, c);
   const puffer = s.top === 'puffer';
   const sleeve = s.top === 'tactical' ? s.accent : c.top;
   const r = puffer ? 0.066 : 0.054;
@@ -333,7 +363,7 @@ function buildUpperArm(s: SkinDef, c: OutfitColors, side: number): Parts {
 }
 
 function buildForearm(s: SkinDef, c: OutfitColors, side: number): Parts {
-  const P = new Parts();
+  const P = new Parts(s, c);
   const long = longSleeve(s);
   const sleeve = s.top === 'tactical' ? s.accent : c.top;
   const puffer = s.top === 'puffer';
@@ -353,7 +383,7 @@ function buildForearm(s: SkinDef, c: OutfitColors, side: number): Parts {
 
 // ---------- 다리 ----------
 function buildThigh(s: SkinDef, c: OutfitColors, side: number): Parts {
-  const P = new Parts();
+  const P = new Parts(s, c);
   const female = s.body === 'female';
   if (s.bottom === 'shorts') {
     P.add(cyl(0.088, 0.08, 0.17, 10), c.bottom, [0, -0.07, 0]);
@@ -368,11 +398,11 @@ function buildThigh(s: SkinDef, c: OutfitColors, side: number): Parts {
   if (s.bottom === 'track') P.add(box(0.012, 0.44, 0.014), s.accent, [side * 0.076, -0.22, 0]);
   if (s.bottom === 'jeans') P.add(box(0.004, 0.42, 0.004), shade(c.bottom, 1.25), [side * 0.077, -0.22, 0]);
   if (s.holster && side < 0) {
-    P.add(torus(0.084, 0.012), '#2a2722', [0, -0.13, 0], [HALF_PI, 0, 0]);
-    P.add(torus(0.08, 0.012), '#2a2722', [0, -0.26, 0], [HALF_PI, 0, 0]);
+    P.add(torus(0.084, 0.012), STRAP, [0, -0.13, 0], [HALF_PI, 0, 0]);
+    P.add(torus(0.08, 0.012), STRAP, [0, -0.26, 0], [HALF_PI, 0, 0]);
     P.add(box(0.05, 0.19, 0.1), '#2b2823', [-0.088, -0.19, 0.005]);
     P.add(box(0.035, 0.07, 0.05), '#161616', [-0.09, -0.06, -0.01]);
-    P.add(box(0.012, 0.16, 0.012), '#2a2722', [-0.07, -0.02, 0], [0, 0, 0.15]);
+    P.add(box(0.012, 0.16, 0.012), STRAP, [-0.07, -0.02, 0], [0, 0, 0.15]);
   }
   // 코트 자락: 허벅지에 붙어 같이 흔들린다
   if (s.top === 'coat') P.add(cyl(0.1, 0.112, 0.56, 10, true, side > 0 ? -0.2 : Math.PI * 0.9, Math.PI * 1.3), c.top, [side * 0.01, -0.27, -0.005]);
@@ -381,7 +411,7 @@ function buildThigh(s: SkinDef, c: OutfitColors, side: number): Parts {
 }
 
 function buildShin(s: SkinDef, c: OutfitColors, side: number): Parts {
-  const P = new Parts();
+  const P = new Parts(s, c);
   const bare = s.bottom === 'shorts';
   P.add(sph(bare ? 0.056 : 0.064, 10, 8), bare ? c.skin : c.bottom, [0, 0, 0]);
   P.add(cap(bare ? 0.056 : 0.064, 0.44), bare ? c.skin : c.bottom, [0, -0.2, 0]);
@@ -389,7 +419,7 @@ function buildShin(s: SkinDef, c: OutfitColors, side: number): Parts {
   if (s.kneePads) {
     P.add(sph(0.058, 10, 8), PAD, [0, -0.02, 0.052], [0, 0, 0], [1, 1.15, 0.55]);
     P.add(box(0.05, 0.03, 0.012), shade(PAD, 1.4), [0, -0.02, 0.083]);
-    for (const y of [0.03, -0.075]) P.add(torus(0.067, 0.009), '#2a2722', [0, y, 0], [HALF_PI, 0, 0]);
+    for (const y of [0.03, -0.075]) P.add(torus(0.067, 0.009), STRAP, [0, y, 0], [HALF_PI, 0, 0]);
   }
   if (s.bottom === 'ghillie') strands(P, 18, 0.068, -0.34, 0, ghillieColors(s, c.bottom), 0, 0, 0.09);
   // 신발: 목 + 발 + 앞코 + 밑창
@@ -455,4 +485,23 @@ export function fabricTexture(): THREE.Texture {
   fabric.repeat.set(3, 3);
   fabric.colorSpace = THREE.SRGBColorSpace;
   return fabric;
+}
+
+/** 캐릭터 재질에 표면 종류(SURF)별 거칠기·금속감을 입힌다. 옷감 결은 천에만 */
+export function applySurfaces(mat: THREE.MeshStandardMaterial): void {
+  const arr = (a: number[]) => `float[${a.length}](${a.map((v) => v.toFixed(3)).join(', ')})`;
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float surf;\nvarying float vSurf;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSurf = surf;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying float vSurf;\nconst float SURF_R[7] = ${arr(SURF_ROUGH)};\nconst float SURF_M[7] = ${arr(SURF_METAL)};`)
+      .replace(
+        '#include <map_fragment>',
+        '#ifdef USE_MAP\n  vec4 sampledDiffuseColor = texture2D( map, vMapUv );\n  diffuseColor *= mix( vec4( 1.0 ), sampledDiffuseColor, vSurf < 0.5 ? 1.0 : 0.0 );\n#endif',
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nint surfId = clamp( int( vSurf + 0.5 ), 0, 6 );\nroughnessFactor = SURF_R[ surfId ];')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = SURF_M[ surfId ];');
+  };
+  mat.customProgramCacheKey = () => 'surf1';
 }

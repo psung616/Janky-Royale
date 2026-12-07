@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { FOREGRIP, GRIP, makeGun, makeMeleeModels, type Humanoid } from './humanoid.ts';
 import { reach } from './ik.ts';
+import { applySurfaces } from './outfit.ts';
 
 /** 1인칭 손 수치 (미터·라디안·1/초) */
 export const FP = {
@@ -75,6 +76,7 @@ export class FirstPersonRig {
   private readonly meleeModels = makeMeleeModels();
   private readonly mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0 });
   private skinKey = '';
+  private surfaced = false;
   private held: FpHeld = null;
   private readonly sway: Sway = { yaw: 0, pitch: 0 };
   private lastYaw: number | null = null;
@@ -121,6 +123,10 @@ export class FirstPersonRig {
     for (const m of this.armMeshes) m.removeFromParent();
     this.armMeshes.length = 0;
     this.mat.map = h.body.map;
+    if (!this.surfaced) {
+      applySurfaces(this.mat);
+      this.surfaced = true;
+    }
     this.mat.needsUpdate = true;
     const put = (geo: THREE.BufferGeometry | undefined, bone: THREE.Group) => {
       if (!geo) return;

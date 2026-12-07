@@ -7,9 +7,11 @@
 import * as THREE from 'three';
 import { reach } from './ik.ts';
 import { DATA, type SkinDef } from '../core/data.ts';
-import { buildOutfit, fabricTexture, type Bone, type OutfitColors } from './outfit.ts';
+import { applySurfaces, buildOutfit, fabricTexture, type Bone, type OutfitColors } from './outfit.ts';
 
 const ATTACK_TIME = 0.32;
+/** 맨손: 때린 뒤 가드를 올리고 있는 시간(초) */
+const GUARD_HOLD = 1.5;
 const SKIN = [0xf1c9a5, 0xe0ac83, 0xc68863, 0x8d5a3b, 0xf6d7bd];
 const HAIR = [0x2b1d14, 0x4a3020, 0x6b4a2a, 0x111111, 0xb08850, 0x7a3b20];
 const PANTS = [0x2f3b4c, 0x3d3a33, 0x4a4f3a, 0x262626, 0x5a4636];
@@ -118,6 +120,9 @@ export class Humanoid {
   private readonly meleeHolder = new THREE.Group();
   private held: HeldKind = null;
   private attackT = 0;
+  /** 맨손: 때린 뒤 가드를 올리고 있는 시간 · 가드 정도(0 내림 ~ 1 올림) */
+  private guardHold = 0;
+  private guard = 0;
   private punchRight = true;
   private phase = 0;
   private speed = 0;
@@ -146,6 +151,7 @@ export class Humanoid {
     this.armParts = { armL: built.parts.armL, armR: built.parts.armR, elbowL: built.parts.elbowL, elbowR: built.parts.elbowR };
     this.skinKey = JSON.stringify([def, colors]);
     this.body = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0, map: fabricTexture() });
+    applySurfaces(this.body);
 
     // 뼈대
     this.hips.position.y = 0.95;
@@ -237,6 +243,7 @@ export class Humanoid {
   /** 주먹·근접 공격 동작 시작 */
   attack(): void {
     this.attackT = ATTACK_TIME;
+    this.guardHold = GUARD_HOLD;
     this.punchRight = !this.punchRight;
   }
 
@@ -246,6 +253,7 @@ export class Humanoid {
     this.speed += (Math.min(instSpeed, 12) - this.speed) * Math.min(1, dt * 10);
     this.breath += dt;
     this.attackT = Math.max(0, this.attackT - dt);
+    this.guardHold = Math.max(0, this.guardHold - dt);
     const L = this.legL.rotation;
     const R = this.legR.rotation;
     const AL = this.armL.rotation;
@@ -351,20 +359,25 @@ export class Humanoid {
 
     // 공격 진행도: 0 → 1 (앞으로 뻗음) → 0
     const atk = this.attackT > 0 ? Math.sin((1 - this.attackT / ATTACK_TIME) * Math.PI) : 0;
-    if (this.held === 'fists' && (run < 0.5 || atk > 0)) {
-      // 가드 자세: 두 주먹을 얼굴 앞에. 공격하면 한쪽 팔을 쭉 뻗는다
-      this.aiming = true;
-      AL.x = -1.1;
-      AR.x = -1.1;
-      AL.z = -0.25;
-      AR.z = 0.25;
-      this.elbowL.rotation.x = -1.7;
-      this.elbowR.rotation.x = -1.7;
+    if (this.held === 'fists') {
+      // 평소엔 팔을 자연스럽게 내리고(손만 가볍게 쥠) 걸음에 맞춰 흔든다.
+      // 때리면 가드를 올리고 한 손을 뻗었다가, 잠시(GUARD_HOLD) 뒤 다시 내린다 (RC-029)
+      const up = atk > 0 || (this.guardHold > 0 && run < 0.5) ? 1 : 0;
+      this.guard += (up - this.guard) * (1 - Math.exp(-(up ? 22 : 6) * dt));
+      const gw = this.guard;
+      const lerp = (a: number, b: number) => a + (b - a) * gw;
+      AL.x = lerp(s * amp * 0.9, -1.1);
+      AR.x = lerp(-s * amp * 0.9, -1.1);
+      AL.z = lerp(0.1, -0.25);
+      AR.z = lerp(-0.1, 0.25);
+      this.elbowL.rotation.x = lerp(-0.35 - run * 1.1, -1.7);
+      this.elbowR.rotation.x = lerp(-0.35 - run * 1.1, -1.7);
+      this.aiming = gw > 0.5;
       if (atk > 0) {
         const [arm, elbow] = this.punchRight ? [AR, this.elbowR.rotation] : [AL, this.elbowL.rotation];
-        arm.x = -1.1 - atk * 0.45;
+        arm.x += (-1.55 - arm.x) * atk;
         arm.z *= 1 - atk;
-        elbow.x = -1.7 + atk * 1.6;
+        elbow.x += (-0.1 - elbow.x) * atk;
         this.torso.rotation.y += (this.punchRight ? 1 : -1) * atk * 0.35;
       }
       return;
