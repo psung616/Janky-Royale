@@ -4,11 +4,19 @@
 import type { GameData } from '../core/data.ts';
 import type { Item } from '../core/match.ts';
 import type { MapData } from '../core/map.ts';
-import type { SelfState } from '../core/protocol.ts';
+import type { ClientInfo, SelfState } from '../core/protocol.ts';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** 접속 환경 이모지: 🖥️ 컴퓨터 / 📱 모바일. 마우스를 올리면 웹·앱까지 보인다. 모르면(봇 등) 빈 글자 */
+export function deviceIcon(ci: ClientInfo | undefined): string {
+  if (!ci) return '';
+  const mobile = ci.device === 'mobile';
+  const label = `${mobile ? '모바일' : '컴퓨터'} · ${ci.kind === 'app' ? '앱' : '웹'}`;
+  return `<span class="dev" title="${label}" aria-label="${label}">${mobile ? '📱' : '🖥️'}</span>`;
+}
 
 export const fmtTime = (sec: number) => {
   const s = Math.max(0, Math.ceil(sec));

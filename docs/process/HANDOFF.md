@@ -10,7 +10,7 @@
 - 이전 PC 의 Claude 메모리는 따라오지 않는다 — 필요한 규칙은 모두 `CLAUDE.md` 에 옮겨 두었다
 - 이전 게임 백업 `../claude_game_bungbung/` 은 원래 PC 에만 있다 (저장소에 없음, 이 게임과 무관)
 
-## 현재 상태 (2026-12-07, v0.5, 마지막 변경 RC-014)
+## 현재 상태 (2026-12-07, v0.5, 마지막 변경 RC-015)
 | 영역 | 상태 |
 |---|---|
 | 매치 | 대기실(상태 목록·준비·관전) → 수송기 → 강하 → 파밍 → 자기장 6단계 → 결과. 최대 100명, 빈 자리 봇 `[BOT]1~100`. 사람이 모두 탈락·나가면 즉시 종료. Esc → 나가기 |
@@ -20,14 +20,14 @@
 | 전투 | 3D 사격(위아래 조준, 눈높이에서 광선, 머리 ×1.75, 높이 엄폐), 근접 무기 3종 + 주먹, 방어구·회복 |
 | 자기장 | 첫 안전 구역은 시작 60초 뒤 공개(서버가 숨김), 섬을 다 덮는 동안 벽 숨김 |
 | 봇 | 문으로 건물 1층 출입, 3D 시야, 위아래 조준, 바깥 땅에 착지. 계단은 못 오름 |
-| 웹·앱 | 웹 브라우저 + 홈 화면 앱(PWA: manifest·sw.js·아이콘). 모바일은 터치 조작(조이스틱·시점 끌기·버튼), 세로면 가로 안내. 서버 로그에 접속 환경 `(웹·PC)`/`(앱·모바일)` |
-| 네트워크 | 프로토콜 v5 (hello.client = 웹/앱·PC/모바일, input.pitch, SelfState.vy). 30Hz 틱 / 15Hz 스냅숏, 예측·보정·보간. 큰 메시지만 압축 |
+| 웹·앱 | 웹 브라우저 + 홈 화면 앱(PWA: manifest·sw.js·아이콘). 모바일은 터치 조작(조이스틱·시점 끌기·버튼), 세로면 가로 안내. 서버 로그에 접속 환경 `(웹·PC)`/`(앱·모바일)`, 화면(대기실·처치 알림·결과)에 🖥️/📱 |
+| 네트워크 | 프로토콜 v6 (hello.client = 웹/앱·PC/모바일, lobby·roster 에 client, input.pitch, SelfState.vy). 30Hz 틱 / 15Hz 스냅숏, 예측·보정·보간. 큰 메시지만 압축 |
 | 검증 | `npm run check` 통과(테스트 44개), 봇 100명 시뮬 9~10분·틱당 0.05~0.1ms, 연기 테스트 점프 1.07m, 브라우저 rAF JS 약 9ms, LAN 접속 확인(`npm start` + 방화벽 Node 허용) |
 
 ### 사람이 아직 확인 못 한 것
 - 3인칭 조준감(어깨 너머 카메라 → 조준점 기준 각 재계산), 실내 카메라, 점프 체감 — **실제 플레이 필요**
 - 두 PC 동시 접속 플레이, 사람이 죽어서 끝나는 결과 화면(단위 테스트만)
-- **RC-014 터치 조작은 브라우저 화면 확인을 못 했다** (작업 PC 에 Chrome 확장 미연결) — 타입 검사·빌드·서버 로그·연기 테스트만 확인. 실제 휴대폰에서 조작감·버튼 배치·성능 확인 필요. PC 에서는 `?touch&mute` 로 화면 확인 가능
+- 터치 조작은 헤드리스 Chrome 모바일 흉내(780×360)로 화면 배치만 확인했다 — 실제 손가락 조작감·감도·성능은 휴대폰에서 확인 필요. PC 에서는 `?touch&mute` 로 화면 확인 가능
 - 앱 설치는 HTTPS 필요 → Render 배포 후 휴대폰으로 '홈 화면에 추가' 해서 `(앱·모바일)` 로그가 찍히는지 확인
 
 ## 다음 할 일
@@ -50,7 +50,7 @@
 - 총알 광선(`raycast`)은 경사로(계단)를 통과한다
 - 이동은 세로 속도 `vy` 를 갖는다(0 = 서 있음). 클라 예측 보정에 `me.vy` 가 필요 — Body 에 필드를 더하면 SelfState 에도 넣을 것
 - 스냅숏의 '든 것' 번호는 `protocol.weaponIndex()` = 총 id 다음 근접 id 순서. `data/items.json` 의 순서를 바꾸면 클라이언트도 같이 배포
-- 프로토콜을 바꾸면 `PROTOCOL_VERSION` 을 올린다 (지금 5). `scripts/smoke.ts` 의 hello 버전도 같이
+- 프로토콜을 바꾸면 `PROTOCOL_VERSION` 을 올린다 (지금 6). `scripts/smoke.ts` 의 hello 버전도 같이
 - 서비스 워커(`public/sw.js`)는 파일을 캐시하지 않는다 — 캐시를 넣으면 옛 화면이 남아 프로토콜이 어긋난다. 개발 서버(5173)에서는 등록 안 함
 - 터치 버튼은 키 코드를 `Input.press` 로 보낸다 → 새 키 기능은 키보드·터치에 자동으로 같이 붙는다. 버튼 추가는 `touch.ts` BUTTONS + `style.css` `.tbtn.t-*`
 - `HTMLElement.hidden` 타입이 `boolean | 'until-found'` 라 조건식엔 `=== true` 로 쓴다
@@ -62,4 +62,5 @@
 - 자동화 클릭으로는 포인터 잠금이 안 걸릴 수 있다. 사격은 잠금 없이도 되게 했다(시점 회전만 잠금 필요). 시점은 `__game.input.yaw/pitch` 로 직접 바꿀 수 있다
 - 자동화 Chrome 창이 뒤에 있으면 rAF 가 초당 1~3회로 묶인다(입력 전송도 rAF 에 묶임) → fps 대신 'rAF 콜백 JS 시간'을 잰다
 - 브라우저 JS 실행 한 번이 45초를 넘으면 타임아웃 → 긴 이동은 `setInterval` 로 걸어 두고 따로 확인
+- Chrome 확장이 없어도 화면 캡처 가능: Chrome 을 `--headless=new --remote-debugging-port` 로 띄우고 `ws` 로 DevTools 프로토콜(`Emulation.setDeviceMetricsOverride` mobile·`Runtime.evaluate`·`Page.captureScreenshot`)을 보낸다. WebGL 은 `--use-angle=swiftshader --enable-unsafe-swiftshader`. `npm start` 서버는 다시 빌드하면 재시작해야 새 화면
 - 대기실 흐름을 빠르게 확인: `ws` 로 두 클라이언트를 붙여 hello → ready → leave → spectate 순서로 보내 보면 된다

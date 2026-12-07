@@ -7,7 +7,7 @@ import { ACTIONS, aliveCount, heldId } from './match.ts';
 import type { LifeState } from './movement.ts';
 import type { AmmoType } from './data.ts';
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -34,6 +34,8 @@ export interface RosterInfo {
   name: string;
   color: number;
   bot: boolean;
+  /** 사람의 접속 환경 (화면에 🖥️/📱 로 표시). 봇·알 수 없으면 없음 */
+  client?: ClientInfo;
 }
 
 /** 대기실에 보이는 접속자 상태: 대기 중 · 준비 완료 · 경기 중(생존) · 경기 중(탈락) */
@@ -44,6 +46,8 @@ export interface LobbyPlayer {
   id: number;
   name: string;
   state: LobbyState;
+  /** 접속 환경 (대기실 목록의 🖥️/📱) */
+  client?: ClientInfo;
 }
 
 export interface LobbyInfo {

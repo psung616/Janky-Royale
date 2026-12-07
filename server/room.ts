@@ -47,6 +47,8 @@ export class Room {
   private postTimer = 0;
   private lobbySent = 0;
   private nextClientId = 1;
+  /** 이번 경기 참가자 번호(1부터) → 접속 환경. 봇은 null */
+  private matchClients: (ClientInfo | null)[] = [];
   private readonly dt = 1 / DATA.match.tickRate;
   private readonly snapEvery = Math.max(1, Math.round(DATA.match.tickRate / DATA.match.snapshotRate));
 
@@ -160,7 +162,7 @@ export class Room {
     }
     return {
       t: 'lobby',
-      players: this.humans().map((c) => ({ id: c.id, name: c.name!, state: this.lobbyState(c) })),
+      players: this.humans().map((c) => ({ id: c.id, name: c.name!, state: this.lobbyState(c), ...(c.client ? { client: c.client } : {}) })),
       countdown: this.countdown === null ? null : Math.ceil(this.countdown),
       matchRunning: this.state !== 'lobby',
       maxPlayers: DATA.match.maxPlayers,
@@ -178,7 +180,11 @@ export class Room {
     this.send(c, {
       t: 'start',
       seed: m.seed,
-      roster: m.players.map((p) => ({ id: p.id, name: p.name, color: p.color, bot: p.bot })),
+      // 접속 환경은 경기 시작 때 기록한 것 (나중에 나가서 봇이 이어받아도 원래 사람의 기기를 보여 준다)
+      roster: m.players.map((p) => {
+        const ci = this.matchClients[p.id - 1];
+        return { id: p.id, name: p.name, color: p.color, bot: p.bot, ...(ci ? { client: ci } : {}) };
+      }),
       // 좌표는 cm 까지만 (시작 메시지가 아이템 수천 개라 크다)
       items: m.items.map((it) => ({ ...it, x: Math.round(it.x * 100) / 100, z: Math.round(it.z * 100) / 100, y: Math.round(it.y * 100) / 100 })),
       you: c.playerId,
@@ -191,6 +197,7 @@ export class Room {
     const roster = humans.map((c) => ({ name: c.name!, bot: false }));
     for (let n = 1; DATA.match.fillWithBots && roster.length < DATA.match.maxPlayers; n++) roster.push({ name: botName(DATA, n), bot: true });
     this.match = createMatch(randomInt(1, 2 ** 31), roster, DATA);
+    this.matchClients = roster.map((_, i) => humans[i]?.client ?? null);
     humans.forEach((c, i) => {
       c.playerId = i + 1;
       c.queue = [];

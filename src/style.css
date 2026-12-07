@@ -151,3 +151,28 @@ body.touch .panel h1 { font-size: 34px; }
 body.touch .lobby-list { max-height: 40vh; min-width: 0; }
 body.touch .results table { min-width: 0; font-size: 13px; }
 body.touch #overlay { overflow-y: auto; }
+
+/* ---- 접속 기기 이모지 (🖥️ 컴퓨터 / 📱 모바일, RC-015) ---- */
+.dev { display: inline-block; margin-right: 4px; font-size: .95em; font-style: normal; cursor: default;
+  font-family: 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif; }
+.device-count { display: flex; gap: 14px; justify-content: center; margin: 0 0 8px; font-size: 13px; color: #c8d2db; }
+.device-count span { background: rgba(255,255,255,.06); padding: 3px 10px; border-radius: 99px; }
+/* 휴대폰 가로처럼 세로가 짧은 화면: 패널을 촘촘하게, 넘치면 위부터 스크롤 */
+#overlay { overflow-y: auto; place-items: safe center; }
+@media (max-height: 500px) {
+  .panel { padding: 12px 18px; }
+  .panel h1 { font-size: 30px; }
+  .panel h2 { font-size: 20px; margin-bottom: 4px; }
+  .panel label { margin: 10px 0 8px; }
+  .panel .sub { margin: 3px 0; font-size: 13px; }
+  .panel .small { display: none; }
+  .help { margin-top: 10px; line-height: 1.6; font-size: 12px; }
+  .lobby-status { margin: 4px 0 6px; padding: 5px 10px; }
+  .countdown { font-size: 17px; }
+  .device-count { margin-bottom: 4px; font-size: 12px; }
+  .lobby-list li { padding: 3px 10px; }
+  .lobby-list { max-height: 34vh; }
+  button.primary { font-size: 16px; padding: 8px 22px; }
+  .results table { margin: 6px auto; }
+  .results td, .results th { padding: 3px 8px; }
+}

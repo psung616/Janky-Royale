@@ -22,7 +22,7 @@ import { Net } from './net.ts';
 import { Sound, type Sfx } from './sound.ts';
 import { World, type HeldInfo, type RenderPlayer, type ViewMode } from './world.ts';
 import { weaponIndex } from '../core/protocol.ts';
-import { Hud, escapeHtml, fmtTime } from './hud.ts';
+import { Hud, deviceIcon, escapeHtml, fmtTime } from './hud.ts';
 
 const INTERP_DELAY = 0.12;
 const NAME_KEY = 'janky_royale.name';
@@ -236,13 +236,17 @@ function renderLobby(): void {
   const list = players
     .map((p) => {
       const [icon, text] = LOBBY_STATE_TEXT[p.state];
-      return `<li class="${p.state}${p.id === myClientId ? ' me' : ''}"><i>${icon}</i><b>${escapeHtml(p.name)}${p.id === myClientId ? ' (나)' : ''}</b><span>${text}</span></li>`;
+      return `<li class="${p.state}${p.id === myClientId ? ' me' : ''}"><i>${icon}</i><b>${deviceIcon(p.client)}${escapeHtml(p.name)}${p.id === myClientId ? ' (나)' : ''}</b><span>${text}</span></li>`;
     })
     .join('');
   const setHtml = (id: string, html: string) => {
     const el = $(id);
     if (el.innerHTML !== html) el.innerHTML = html;
   };
+  // 접속 기기 요약: 🖥️ 컴퓨터 n명 · 📱 모바일 n명
+  const mobiles = players.filter((p) => p.client?.device === 'mobile').length;
+  const pcs = players.length - mobiles;
+  status += players.length ? `<div class="device-count"><span title="컴퓨터로 접속">🖥️ 컴퓨터 ${pcs}명</span><span title="휴대폰·태블릿으로 접속">📱 모바일 ${mobiles}명</span></div>` : '';
   setHtml('lobby-status', status);
   setHtml('lobby-list', list);
   $('lobby-next').textContent = `다음 판: 사람 ${humansNext} + 봇 ${Math.max(0, max - humansNext)} (최대 ${max}명)`;
@@ -260,10 +264,14 @@ function showDeath(): void {
     <div class="panel death">
       <h2>탈락 · #${placement}</h2>
       <p>처치 ${game.me?.kills ?? 0}</p>
-      <p class="sub"><kbd>Space</kbd> 다른 생존자 관전</p>
-      <button id="death-leave" class="primary">대기실로 나가기</button>
+      <p class="sub">${isTouch ? '' : '<kbd>Space</kbd> 다른 생존자 관전'}</p>
+      <div class="row">
+        <button id="death-next" class="primary ghost">다음 생존자 보기</button>
+        <button id="death-leave" class="primary">대기실로 나가기</button>
+      </div>
     </div>`;
   $('death-leave').onclick = () => leaveGame();
+  $('death-next').onclick = () => cycleSpectate();
 }
 
 function showResults(winner: number | null, rows: ResultRow[], reason: EndReason): void {
@@ -285,7 +293,7 @@ function showResults(winner: number | null, rows: ResultRow[], reason: EndReason
         <tr><th>순위</th><th>이름</th><th>처치</th><th>피해량</th></tr>
         ${rows
           .slice(0, 10)
-          .map((r) => `<tr class="${r.id === game!.you ? 'me' : ''}">${humansOut && r.placement === 1 ? '<td class="survived">생존</td>' : `<td>#${r.placement}</td>`}<td>${escapeHtml(r.name)}${r.bot ? '' : ' <small>플레이어</small>'}</td><td>${r.kills}</td><td>${r.damage}</td></tr>`)
+          .map((r) => `<tr class="${r.id === game!.you ? 'me' : ''}">${humansOut && r.placement === 1 ? '<td class="survived">생존</td>' : `<td>#${r.placement}</td>`}<td>${r.bot ? '' : deviceIcon(game!.roster.get(r.id)?.client)}${escapeHtml(r.name)}${r.bot ? '' : ' <small>플레이어</small>'}</td><td>${r.kills}</td><td>${r.damage}</td></tr>`)
           .join('')}
       </table>
       <p class="sub">${DATA.match.postMatchSec}초 뒤 대기실로 돌아갑니다</p>
@@ -346,7 +354,7 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
   overlay.innerHTML = '';
   screen = 'game';
   if (msg.you === null) hud.addFeed('<i>관전 중 · 다음 판에 참가합니다</i>');
-  else hud.addFeed(`<i>수송기 탑승 · <kbd>Space</kbd> 로 뛰어내리세요</i>`);
+  else hud.addFeed(`<i>수송기 탑승 · ${isTouch ? '<b>점프</b> 버튼으로' : '<kbd>Space</kbd> 로'} 뛰어내리세요</i>`);
 }
 
 function feedName(id: number | null): string {
@@ -354,7 +362,7 @@ function feedName(id: number | null): string {
   const r = game.roster.get(id);
   const me = id === game.you;
   const bot = !!r?.bot;
-  return `<b class="${me ? 'me' : bot ? 'bot' : ''}">${escapeHtml(r?.name ?? '?')}</b>`;
+  return `<b class="${me ? 'me' : bot ? 'bot' : ''}">${bot ? '' : deviceIcon(r?.client)}${escapeHtml(r?.name ?? '?')}</b>`;
 }
 
 function distToMe(x: number, z: number): number {

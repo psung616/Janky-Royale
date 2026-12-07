@@ -4,7 +4,7 @@
 three.js 로우폴리 3D, 1·3인칭 시점, 서버 권위형 온라인 멀티플레이(최대 100명, 빈 자리는 봇 `[BOT]n`).
 섬 1600m, 마을·도시·공단 24곳, 들어갈 수 있는 건물(층·계단·옥상), 3D 사격(위아래 조준·헤드샷), 점프.
 
-> 상태: **v0.5** (2026-12-07, RC-014 까지 — 웹·홈 화면 앱(PWA)·모바일 터치). 저장소 https://github.com/psung616/Janky-Royale (`main`)
+> 상태: **v0.5** (2026-12-07, RC-015 까지 — 웹·홈 화면 앱(PWA)·모바일 터치·기기 이모지). 저장소 https://github.com/psung616/Janky-Royale (`main`)
 > 코드는 `docs/requirements/TASKS.md` 의 작업 ID 단위로, 기획 변경은 `CHANGES.md` 에 `RC-NNN` 으로 등록하고 작성한다.
 
 ## 반드시 먼저 읽을 문서
