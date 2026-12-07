@@ -1,7 +1,8 @@
 /**
- * 첫 화면 배경: 전장 풍경을 코드로 그린다 (외부 그림 없음 — D-005).
- * 노을빛 하늘 · 불타는 폐허 도시 · 연기 기둥 · 수송기와 낙하산 · 예광탄 · 폭발 섬광 · 불씨 · 언덕 위 병사 실루엣.
- * 움직이지 않는 층은 화면 크기가 바뀔 때만 미리 그려 두고, 매 프레임엔 연기·불·불씨·비행기만 그린다.
+ * 첫 화면 배경: 밝은 낮의 전장을 코드로 그린다 (외부 그림 없음 — D-005).
+ * 하늘엔 양 진영 전투기, 뒤쪽엔 포를 쏘는 탱크, 앞쪽엔 양쪽 참호에서 군인들이 "으아아아!" 하며
+ * 총검 단 소총과 군도를 들고 뛰쳐나와 가운데로 돌격한다. 진영은 색으로만 구분(실제 군대 표식 없음).
+ * 움직이지 않는 땅·하늘은 화면 크기가 바뀔 때만 미리 그리고, 매 프레임엔 움직이는 것만 그린다.
  */
 
 /** 그림 배치용 시드 난수 (매번 같은 풍경) */
@@ -16,21 +17,54 @@ function rng(seed: number): () => number {
   };
 }
 
-interface Fire {
-  x: number;
-  y: number;
-  r: number;
-  phase: number;
-  /** 가까운 폐허의 불: 앞층 위에 그린다 */
-  near: boolean;
+interface Side {
+  dir: 1 | -1;
+  uniform: string;
+  shade: string;
+  pants: string;
+  helmet: string;
+  tank: string;
+  tankShade: string;
+  plane: string;
 }
-interface Smoke {
+/** 왼쪽 진영(녹색)과 오른쪽 진영(청회색) */
+const GREEN: Side = { dir: 1, uniform: '#6b8a3e', shade: '#55702f', pants: '#5a7234', helmet: '#4c6129', tank: '#6f8442', tankShade: '#556632', plane: '#6f8f45' };
+const BLUE: Side = { dir: -1, uniform: '#5f7aa3', shade: '#4b6386', pants: '#4f6385', helmet: '#3f5274', tank: '#7d8ba0', tankShade: '#5f6c80', plane: '#6d86ad' };
+const SKINS = ['#f1c9a5', '#e0ac85', '#c68c63', '#9c6a48'];
+
+interface Soldier {
+  side: Side;
+  /** 0(먼 곳)~1(앞) 깊이 */
+  k: number;
+  speed: number;
+  offset: number;
+  skin: string;
+  kind: 'rifle' | 'saber';
+  /** 맨 앞줄: 머리 위에 "으아아아!" */
+  shout: boolean;
+}
+interface Puff {
   x: number;
   y: number;
   r: number;
+  vx: number;
+  vy: number;
   life: number;
+  max: number;
+  kind: 'dirt' | 'smoke';
+}
+interface Blast {
+  x: number;
+  y: number;
+  s: number;
+  t: number;
+}
+interface Plane {
+  side: Side;
+  y: number;
+  s: number;
   speed: number;
-  col: number;
+  offset: number;
 }
 interface Tracer {
   x: number;
@@ -44,32 +78,35 @@ export class Splash {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private back: HTMLCanvasElement | null = null;
-  private front: HTMLCanvasElement | null = null;
   private w = 0;
   private h = 0;
-  private fires: Fire[] = [];
-  private smokeSources: { x: number; y: number; size: number }[] = [];
-  private smoke: Smoke[] = [];
-  private embers: { x: number; y: number; vx: number; vy: number; life: number }[] = [];
-  private tracers: Tracer[] = [];
-  private flash = 0;
-  private flashX = 0;
-  private flashY = 0;
+  private horizon = 0;
   private t = 0;
   private raf = 0;
   private last = 0;
   private readonly rand = rng(20261207);
-  /** 부드러운 연기 한 덩이 (가장자리가 흐린 원) — 매번 그라디언트를 만들지 않으려고 한 번 그려 둔다 */
-  private readonly puff = Splash.makePuff();
+  private readonly soldiers: Soldier[] = [];
+  private readonly planes: Plane[] = [];
+  private clouds: { x: number; y: number; s: number; speed: number }[] = [];
+  private puffs: Puff[] = [];
+  private blasts: Blast[] = [];
+  private tracers: Tracer[] = [];
+  private readonly tankFire = [0, 0, 0, 0];
+  private readonly sprites = {
+    white: Splash.makePuff('255,255,255', '245,248,252'),
+    smoke: Splash.makePuff('150,150,150', '120,120,124'),
+    dirt: Splash.makePuff('120,86,52', '96,68,40'),
+  };
 
-  private static makePuff(): HTMLCanvasElement {
+  /** 가장자리가 흐린 원 한 덩이 (구름·연기·흙) — 매번 그라디언트를 만들지 않으려고 한 번 그려 둔다 */
+  private static makePuff(inner: string, outer: string): HTMLCanvasElement {
     const c = document.createElement('canvas');
     c.width = c.height = 128;
     const g = c.getContext('2d')!;
     const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-    grad.addColorStop(0, 'rgba(38,30,30,1)');
-    grad.addColorStop(0.45, 'rgba(34,26,27,.7)');
-    grad.addColorStop(1, 'rgba(30,22,24,0)');
+    grad.addColorStop(0, `rgba(${inner},1)`);
+    grad.addColorStop(0.5, `rgba(${outer},.75)`);
+    grad.addColorStop(1, `rgba(${outer},0)`);
     g.fillStyle = grad;
     g.fillRect(0, 0, 128, 128);
     return c;
@@ -78,6 +115,23 @@ export class Splash {
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
+    const r = rng(42);
+    // 군인: 양쪽 각 13명 + 맨 앞에서 함성 지르는 2명
+    for (const side of [GREEN, BLUE]) {
+      for (let i = 0; i < 13; i++) {
+        this.soldiers.push({ side, k: 0.12 + r() * 0.72, speed: 0.05 + r() * 0.03, offset: r(), skin: SKINS[Math.floor(r() * SKINS.length)]!, kind: r() < 0.12 ? 'saber' : 'rifle', shout: false });
+      }
+      for (let i = 0; i < 2; i++) {
+        this.soldiers.push({ side, k: 0.9 + i * 0.07, speed: 0.045 + r() * 0.01, offset: i * 0.45 + r() * 0.1, skin: SKINS[Math.floor(r() * SKINS.length)]!, kind: i === 0 ? 'saber' : 'rifle', shout: true });
+      }
+    }
+    this.soldiers.sort((a, b) => a.k - b.k);
+    this.planes.push(
+      { side: GREEN, y: 0.1, s: 1, speed: 0.045, offset: 0.1 },
+      { side: GREEN, y: 0.2, s: 0.75, speed: 0.04, offset: 0.55 },
+      { side: BLUE, y: 0.14, s: 0.9, speed: 0.05, offset: 0.3 },
+      { side: BLUE, y: 0.26, s: 0.65, speed: 0.038, offset: 0.8 },
+    );
     window.addEventListener('resize', () => this.resize());
     this.resize();
   }
@@ -106,353 +160,548 @@ export class Splash {
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     this.w = Math.max(1, window.innerWidth);
     this.h = Math.max(1, window.innerHeight);
+    this.horizon = this.h * 0.5;
     this.canvas.width = Math.round(this.w * dpr);
     this.canvas.height = Math.round(this.h * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.buildLayers(dpr);
+    const r = rng(9);
+    this.clouds = Array.from({ length: 7 }, () => ({ x: r() * this.w, y: this.h * (0.05 + r() * 0.28), s: 0.6 + r() * 0.9, speed: 4 + r() * 8 }));
+    this.buildBack(dpr);
     if (!this.raf) this.draw();
   }
 
-  /** 움직이지 않는 층: 하늘·먼 폐허(back), 가까운 폐허·언덕·병사(front) */
-  private buildLayers(dpr: number): void {
-    const { w, h } = this;
-    const r = rng(7);
-    const mk = () => {
-      const c = document.createElement('canvas');
-      c.width = Math.round(w * dpr);
-      c.height = Math.round(h * dpr);
-      const g = c.getContext('2d')!;
-      g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      return { c, g };
-    };
-    const horizon = h * 0.66;
+  // ---------- 원근 ----------
+  /** 깊이 k(0 먼 곳 ~ 1 앞) → 화면 y */
+  private yAt(k: number): number {
+    const top = this.horizon + this.h * 0.06;
+    return top + k * (this.h * 0.97 - top);
+  }
+  /** 깊이 k 에서 사람 키(px) */
+  private sizeAt(k: number): number {
+    return this.h * (0.045 + 0.2 * k * k);
+  }
+  /** 참호 위치 (먼 곳일수록 가운데로 모인다) */
+  private trenchX(side: Side, k: number): number {
+    const x = this.w * (0.36 - 0.27 * k);
+    return side.dir === 1 ? x : this.w - x;
+  }
 
-    // ---- 뒤층 ----
-    const B = mk();
-    const g = B.g;
+  // ---------- 움직이지 않는 층 ----------
+  private buildBack(dpr: number): void {
+    const { w, h, horizon } = this;
+    const r = rng(7);
+    const c = document.createElement('canvas');
+    c.width = Math.round(w * dpr);
+    c.height = Math.round(h * dpr);
+    const g = c.getContext('2d')!;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // 하늘
     const sky = g.createLinearGradient(0, 0, 0, horizon);
-    sky.addColorStop(0, '#120a10');
-    sky.addColorStop(0.45, '#3d1414');
-    sky.addColorStop(0.8, '#9a3a14');
-    sky.addColorStop(1, '#e0702a');
+    sky.addColorStop(0, '#4f9ee8');
+    sky.addColorStop(0.6, '#8cc6f5');
+    sky.addColorStop(1, '#d9eefc');
     g.fillStyle = sky;
-    g.fillRect(0, 0, w, h);
-    // 지평선 너머 큰 불빛
-    const glow = g.createRadialGradient(w * 0.62, horizon, 0, w * 0.62, horizon, w * 0.55);
-    glow.addColorStop(0, 'rgba(255,170,70,.75)');
-    glow.addColorStop(0.35, 'rgba(230,90,30,.35)');
-    glow.addColorStop(1, 'rgba(120,20,10,0)');
-    g.fillStyle = glow;
-    g.fillRect(0, 0, w, h);
-    // 지평선 아래 땅: 불빛을 받아 붉게, 앞으로 올수록 어둡게
-    const ground = g.createLinearGradient(0, horizon, 0, h);
-    ground.addColorStop(0, '#6a2a14');
-    ground.addColorStop(0.25, '#3a170e');
-    ground.addColorStop(1, '#120807');
-    g.fillStyle = ground;
-    g.fillRect(0, horizon, w, h - horizon);
-    // 연기에 가려진 흐린 해
-    g.fillStyle = 'rgba(255,214,150,.55)';
-    g.beginPath();
-    g.arc(w * 0.3, h * 0.3, Math.min(w, h) * 0.05, 0, Math.PI * 2);
-    g.fill();
-    // 높은 하늘의 연기 띠
-    for (let i = 0; i < 14; i++) {
-      g.fillStyle = `rgba(20,10,12,${0.12 + r() * 0.15})`;
+    g.fillRect(0, 0, w, horizon + 2);
+    // 해
+    const sx = w * 0.84;
+    const sy = h * 0.12;
+    const sun = g.createRadialGradient(sx, sy, 0, sx, sy, h * 0.3);
+    sun.addColorStop(0, 'rgba(255,253,230,1)');
+    sun.addColorStop(0.12, 'rgba(255,246,200,.95)');
+    sun.addColorStop(0.4, 'rgba(255,240,190,.25)');
+    sun.addColorStop(1, 'rgba(255,240,190,0)');
+    g.fillStyle = sun;
+    g.fillRect(0, 0, w, horizon);
+    // 먼 산 (두 겹, 흐릿하게)
+    for (const [col, amp, base] of [
+      ['#a9c7d8', 0.07, horizon - h * 0.005],
+      ['#8fb59a', 0.045, horizon + h * 0.01],
+    ] as const) {
+      g.fillStyle = col;
       g.beginPath();
-      g.ellipse(r() * w, h * (0.08 + r() * 0.3), w * (0.15 + r() * 0.25), h * (0.03 + r() * 0.04), 0, 0, Math.PI * 2);
+      g.moveTo(0, horizon + h * 0.05);
+      for (let i = 0; i <= 30; i++) {
+        const x = (w * i) / 30;
+        g.lineTo(x, base - (Math.sin(i * 0.7 + amp * 40) * 0.5 + 0.5 + r() * 0.3) * h * amp);
+      }
+      g.lineTo(w, horizon + h * 0.05);
+      g.closePath();
       g.fill();
     }
-    // 먼 폐허 도시 (두 겹)
-    this.fires = [];
-    this.smokeSources = [];
-    for (const [layer, color, base, hMin, hMax] of [
-      [0, '#3a1a1c', horizon + 4, 0.06, 0.2],
-      [1, '#24100f', horizon + 14, 0.08, 0.26],
-    ] as const) {
-      let x = -20;
-      while (x < w + 20) {
-        const bw = w * (0.025 + r() * 0.05);
-        const bh = h * (hMin + r() * (hMax - hMin));
-        const top = base - bh;
-        g.fillStyle = color;
+    // 들판: 양쪽은 풀밭, 가운데 무인지대는 흙
+    const field = g.createLinearGradient(0, horizon, 0, h);
+    field.addColorStop(0, '#9cc767');
+    field.addColorStop(1, '#5f9a3a');
+    g.fillStyle = field;
+    g.fillRect(0, horizon + h * 0.01, w, h);
+    g.fillStyle = 'rgba(150,110,62,.55)';
+    g.beginPath();
+    g.moveTo(w * 0.46, horizon + h * 0.02);
+    g.lineTo(w * 0.54, horizon + h * 0.02);
+    g.lineTo(w * 0.8, h);
+    g.lineTo(w * 0.2, h);
+    g.closePath();
+    g.fill();
+    // 포탄 구덩이
+    for (let i = 0; i < 16; i++) {
+      const k = r() * 0.85;
+      const y = this.yAt(k);
+      const x = w * (0.5 + (r() - 0.5) * (0.12 + 0.5 * k));
+      const s = this.sizeAt(k) * (0.2 + r() * 0.22);
+      g.fillStyle = 'rgba(92,64,38,.85)';
+      g.beginPath();
+      g.ellipse(x, y, s, s * 0.28, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = 'rgba(176,140,92,.7)';
+      g.beginPath();
+      g.ellipse(x, y - s * 0.08, s * 0.8, s * 0.12, 0, Math.PI, Math.PI * 2);
+      g.fill();
+    }
+    // 무인지대 철조망
+    g.strokeStyle = 'rgba(70,58,48,.8)';
+    for (let i = 0; i < 9; i++) {
+      const k = 0.1 + (i / 9) * 0.8;
+      const y = this.yAt(k);
+      const s = this.sizeAt(k);
+      for (const dx of [-0.07, 0.07]) {
+        const x = w * (0.5 + dx * (0.4 + k));
+        g.lineWidth = Math.max(1, s * 0.03);
         g.beginPath();
-        g.moveTo(x, base);
-        g.lineTo(x, top + r() * bh * 0.2);
-        // 부서진 지붕: 들쭉날쭉
-        const steps = 3 + Math.floor(r() * 4);
-        for (let s = 1; s <= steps; s++) g.lineTo(x + (bw * s) / steps, top + r() * bh * (r() < 0.3 ? 0.45 : 0.15));
-        g.lineTo(x + bw, base);
-        g.closePath();
+        g.moveTo(x - s * 0.25, y);
+        g.lineTo(x + s * 0.25, y - s * 0.35);
+        g.moveTo(x + s * 0.25, y);
+        g.lineTo(x - s * 0.25, y - s * 0.35);
+        g.stroke();
+      }
+    }
+    // 참호: 깊이 따라 이어진 흙 도랑 + 가운데 쪽 둑의 모래주머니
+    for (const side of [GREEN, BLUE]) {
+      const steps = 24;
+      g.fillStyle = '#5b4126';
+      g.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const k = i / steps;
+        const x = this.trenchX(side, k) - side.dir * this.sizeAt(k) * 0.32;
+        if (i === 0) g.moveTo(x, this.yAt(k));
+        else g.lineTo(x, this.yAt(k));
+      }
+      for (let i = steps; i >= 0; i--) {
+        const k = i / steps;
+        g.lineTo(this.trenchX(side, k) + side.dir * this.sizeAt(k) * 0.32, this.yAt(k));
+      }
+      g.closePath();
+      g.fill();
+      // 안쪽 깊은 그늘 (도랑 바닥)
+      g.fillStyle = '#3a2814';
+      g.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const k = i / steps;
+        const x = this.trenchX(side, k) - side.dir * this.sizeAt(k) * 0.12;
+        if (i === 0) g.moveTo(x, this.yAt(k));
+        else g.lineTo(x, this.yAt(k));
+      }
+      for (let i = steps; i >= 0; i--) {
+        const k = i / steps;
+        g.lineTo(this.trenchX(side, k) + side.dir * this.sizeAt(k) * 0.22, this.yAt(k));
+      }
+      g.closePath();
+      g.fill();
+      // 바깥쪽 흙 둑
+      g.strokeStyle = '#8a6a42';
+      g.lineWidth = 3;
+      g.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const k = i / steps;
+        const x = this.trenchX(side, k) - side.dir * this.sizeAt(k) * 0.34;
+        if (i === 0) g.moveTo(x, this.yAt(k));
+        else g.lineTo(x, this.yAt(k));
+      }
+      g.stroke();
+      // 가운데 쪽 둑: 촘촘히 쌓은 모래주머니 (뒤에서 앞 순서로 겹쳐 그림)
+      for (let k = 0; k <= 1; k += 0.012) {
+        const s = this.sizeAt(k);
+        g.fillStyle = Math.round(k * 160) % 3 === 0 ? '#c9b27e' : Math.round(k * 160) % 3 === 1 ? '#bba26c' : '#d4bf8c';
+        g.beginPath();
+        g.ellipse(this.trenchX(side, k) + side.dir * s * 0.36, this.yAt(k) - s * 0.05, s * 0.1, s * 0.055, 0, 0, Math.PI * 2);
         g.fill();
-        // 창문 불빛 (불타는 건물)
-        if (layer === 1) {
-          for (let k = 0; k < bh / 14; k++) {
-            if (r() < 0.12) {
-              g.fillStyle = `rgba(255,${140 + Math.floor(r() * 80)},60,${0.5 + r() * 0.4})`;
-              g.fillRect(x + 3 + r() * (bw - 8), top + bh * 0.25 + r() * bh * 0.65, 3, 4);
-            }
-          }
-          if (r() < 0.35) this.fires.push({ x: x + bw * (0.2 + r() * 0.6), y: top + bh * (0.1 + r() * 0.5), r: 10 + r() * 22, phase: r() * 10, near: false });
-          if (r() < 0.3) this.smokeSources.push({ x: x + bw / 2, y: top + bh * 0.2, size: 0.6 + r() * 0.9 });
-        }
-        x += bw + (r() < 0.25 ? r() * w * 0.04 : 0);
       }
     }
-    this.back = B.c;
-
-    // ---- 앞층: 무너진 벽·언덕·철조망·병사 ----
-    const F = mk();
-    const f = F.g;
-    // 가까운 폐허 몇 채
-    for (let i = 0; i < 4; i++) {
-      const bx = w * (i < 2 ? 0.02 + i * 0.14 : 0.7 + (i - 2) * 0.18) + r() * w * 0.04;
-      const bw = w * (0.07 + r() * 0.06);
-      const bh = h * (0.22 + r() * 0.2);
-      const base = h * 0.84;
-      f.fillStyle = '#140909';
-      f.beginPath();
-      f.moveTo(bx, base);
-      f.lineTo(bx, base - bh);
-      f.lineTo(bx + bw * 0.3, base - bh * (0.75 + r() * 0.2));
-      f.lineTo(bx + bw * 0.45, base - bh * 0.92);
-      f.lineTo(bx + bw * 0.7, base - bh * 0.5);
-      f.lineTo(bx + bw, base - bh * 0.6);
-      f.lineTo(bx + bw, base);
-      f.closePath();
-      f.fill();
-      // 뚫린 창 (뒤의 불빛이 비침)
-      for (let k = 0; k < 6; k++) {
-        if (r() < 0.6) {
-          f.fillStyle = `rgba(230,100,40,${0.25 + r() * 0.35})`;
-          f.fillRect(bx + bw * (0.15 + r() * 0.6), base - bh * (0.2 + r() * 0.5), bw * 0.12, bh * 0.08);
-        }
-      }
-      this.fires.push({ x: bx + bw * (0.2 + r() * 0.6), y: base - bh * (0.05 + r() * 0.3), r: 18 + r() * 22, phase: r() * 10, near: true });
-      this.smokeSources.push({ x: bx + bw * 0.5, y: base - bh * 0.7, size: 1.4 + r() * 0.8 });
-    }
-    // 언덕
-    f.fillStyle = '#0b0606';
-    f.beginPath();
-    f.moveTo(0, h);
-    f.lineTo(0, h * 0.86);
-    for (let i = 0; i <= 24; i++) {
-      const x = (w * i) / 24;
-      const hill = Math.sin((i / 24) * Math.PI * 1.3 + 0.4) * h * 0.04;
-      f.lineTo(x, h * 0.86 - hill - r() * h * 0.012);
-    }
-    f.lineTo(w, h);
-    f.closePath();
-    f.fill();
-    // 철조망 기둥과 철사
-    f.strokeStyle = '#0b0606';
-    f.lineWidth = 2;
-    const posts: [number, number][] = [];
-    for (let x = w * 0.05; x < w * 0.45; x += w * 0.06) {
-      const y = h * 0.86 - Math.sin((x / w) * Math.PI * 1.3 + 0.4) * h * 0.04;
-      posts.push([x, y]);
-      f.beginPath();
-      f.moveTo(x, y);
-      f.lineTo(x + 3, y - h * 0.05);
-      f.stroke();
-    }
-    f.lineWidth = 1;
-    for (let k = 0; k < 2; k++) {
-      f.beginPath();
-      posts.forEach(([x, y], i) => (i ? f.lineTo(x + 2, y - h * (0.02 + k * 0.02)) : f.moveTo(x + 2, y - h * (0.02 + k * 0.02))));
-      f.stroke();
-    }
-    // 병사 실루엣 (언덕 오른쪽 위)
-    const unit = h * 0.11;
-    const soldier = (x: number, y: number, s: number, aim: boolean) => {
-      f.fillStyle = '#070404';
-      f.save();
-      f.translate(x, y);
-      f.scale(s, s);
-      // 다리
-      f.fillRect(-unit * 0.12, -unit * 0.42, unit * 0.09, unit * 0.42);
-      f.save();
-      f.rotate(0.25);
-      f.fillRect(unit * 0.02, -unit * 0.42, unit * 0.09, unit * 0.42);
-      f.restore();
-      // 몸통·가방
-      f.beginPath();
-      f.roundRect(-unit * 0.15, -unit * 0.82, unit * 0.3, unit * 0.44, unit * 0.06);
-      f.fill();
-      f.fillRect(-unit * 0.24, -unit * 0.78, unit * 0.12, unit * 0.3);
-      // 머리·헬멧
-      f.beginPath();
-      f.arc(0, -unit * 0.92, unit * 0.1, 0, Math.PI * 2);
-      f.fill();
-      f.beginPath();
-      f.ellipse(0, -unit * 0.97, unit * 0.14, unit * 0.08, 0, Math.PI, Math.PI * 2);
-      f.fill();
-      // 팔과 총
-      f.save();
-      f.translate(unit * 0.05, -unit * 0.72);
-      f.rotate(aim ? -0.08 : 0.9);
-      f.fillRect(0, -unit * 0.035, unit * 0.62, unit * 0.06);
-      f.fillRect(unit * 0.12, 0, unit * 0.06, unit * 0.12);
-      f.restore();
-      f.restore();
-    };
-    soldier(w * 0.76, h * 0.835, 1.0, true);
-    soldier(w * 0.84, h * 0.828, 0.92, false);
-    soldier(w * 0.69, h * 0.842, 0.8, false);
-    // 테두리를 어둡게 (비네트)
-    const vig = f.createRadialGradient(w / 2, h * 0.55, Math.min(w, h) * 0.3, w / 2, h * 0.55, Math.max(w, h) * 0.75);
-    vig.addColorStop(0, 'rgba(0,0,0,0)');
-    vig.addColorStop(1, 'rgba(0,0,0,.6)');
-    f.fillStyle = vig;
-    f.fillRect(0, 0, w, h);
-    this.front = F.c;
-
-    this.smoke = [];
-    // 처음부터 연기가 피어 있는 상태로
-    for (let i = 0; i < 260; i++) this.step(0.05, true);
+    this.back = c;
   }
 
-  private step(dt: number, warm = false): void {
-    const { w, h } = this;
+  // ---------- 움직임 ----------
+  private step(dt: number): void {
+    const { w } = this;
     const R = this.rand;
     this.t += dt;
-    // 연기: 원천마다 계속 피어오르고 바람에 오른쪽으로 흐른다
-    for (const s of this.smokeSources) {
-      if (R() < dt * 4.5 * s.size) this.smoke.push({ x: s.x + (R() - 0.5) * 10, y: s.y, r: 8 * s.size, life: 0, speed: 14 + R() * 18, col: 20 + Math.floor(R() * 30) });
+    // 무인지대 포탄 폭발
+    if (R() < dt * 1.1) {
+      const k = 0.05 + R() * 0.75;
+      this.blast(w * (0.5 + (R() - 0.5) * (0.1 + 0.35 * k)), this.yAt(k), this.sizeAt(k));
     }
-    for (const p of this.smoke) {
+    // 탱크 포격 (4대가 번갈아)
+    for (let i = 0; i < 4; i++) {
+      this.tankFire[i] = Math.max(0, this.tankFire[i]! - dt * 2.5);
+      if (R() < dt * 0.25) this.tankFire[i] = 1;
+    }
+    // 두 진영이 맞부딪히는 가운데의 흙먼지
+    if (R() < dt * 8) {
+      const k = R() * 0.9;
+      const s = this.sizeAt(k);
+      this.puffs.push({ x: w * 0.5 + (R() - 0.5) * s * 3, y: this.yAt(k), r: s * 0.3, vx: (R() - 0.5) * 10, vy: -8 - R() * 10, life: 0, max: 3 + R() * 2, kind: 'smoke' });
+    }
+    for (const p of this.puffs) {
       p.life += dt;
-      p.y -= p.speed * dt;
-      p.x += (10 + p.life * 6) * dt;
-      p.r += 7 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      if (p.kind === 'dirt') p.vy += 60 * dt;
+      p.r += (p.kind === 'smoke' ? 10 : 4) * dt;
     }
-    this.smoke = this.smoke.filter((p) => p.life < 14 && p.y + p.r > -50);
-    if (warm) return;
-    // 불씨
-    if (this.embers.length < 120 && R() < dt * 40) this.embers.push({ x: R() * w, y: h * (0.7 + R() * 0.3), vx: 10 + R() * 30, vy: -(30 + R() * 60), life: 0 });
-    for (const e of this.embers) {
-      e.life += dt;
-      e.x += e.vx * dt + Math.sin(this.t * 3 + e.y) * 0.4;
-      e.y += e.vy * dt;
+    this.puffs = this.puffs.filter((p) => p.life < p.max);
+    for (const b of this.blasts) b.t += dt;
+    this.blasts = this.blasts.filter((b) => b.t < 0.35);
+    // 전투기 기관총 예광탄
+    if (R() < dt * 1.2) {
+      const p = this.planes[Math.floor(R() * this.planes.length)]!;
+      const pos = this.planePos(p);
+      this.tracers.push({ x: pos.x + p.side.dir * 40 * p.s, y: pos.y, vx: p.side.dir * 700, vy: 30 + R() * 40, life: 0 });
     }
-    this.embers = this.embers.filter((e) => e.life < 6 && e.y > -10);
-    // 예광탄: 가끔 낮게 가로지른다
-    if (R() < dt * 1.6) {
-      const fromLeft = R() < 0.5;
-      const y = h * (0.55 + R() * 0.25);
-      for (let k = 0; k < 3; k++) this.tracers.push({ x: fromLeft ? -20 - k * 50 : w + 20 + k * 50, y: y + k * 3, vx: (fromLeft ? 1 : -1) * (900 + R() * 300), vy: -(40 + R() * 80), life: 0 });
+    for (const t of this.tracers) {
+      t.life += dt;
+      t.x += t.vx * dt;
+      t.y += t.vy * dt;
     }
-    for (const tr of this.tracers) {
-      tr.life += dt;
-      tr.x += tr.vx * dt;
-      tr.y += tr.vy * dt;
-    }
-    this.tracers = this.tracers.filter((tr) => tr.life < 2);
-    // 먼 폭발 섬광
-    this.flash = Math.max(0, this.flash - dt * 1.8);
-    if (R() < dt * 0.35) {
-      this.flash = 1;
-      this.flashX = w * (0.1 + R() * 0.8);
-      this.flashY = h * (0.6 + R() * 0.06);
+    this.tracers = this.tracers.filter((t) => t.life < 1.2);
+    for (const c of this.clouds) {
+      c.x += c.speed * dt;
+      if (c.x > w + 200) c.x = -200;
     }
   }
 
+  private blast(x: number, y: number, s: number): void {
+    const R = this.rand;
+    this.blasts.push({ x, y, s, t: 0 });
+    for (let i = 0; i < 9; i++) this.puffs.push({ x: x + (R() - 0.5) * s * 0.3, y: y - s * 0.1, r: s * (0.12 + R() * 0.12), vx: (R() - 0.5) * s * 1.6, vy: -s * (1.2 + R() * 1.6), life: 0, max: 1.2 + R() * 0.6, kind: 'dirt' });
+    for (let i = 0; i < 5; i++) this.puffs.push({ x: x + (R() - 0.5) * s * 0.4, y: y - s * 0.2, r: s * 0.25, vx: (R() - 0.5) * 12, vy: -12 - R() * 14, life: 0, max: 3 + R() * 2, kind: 'smoke' });
+  }
+
+  private planePos(p: Plane): { x: number; y: number } {
+    const span = this.w + 400;
+    const prog = (this.t * p.speed + p.offset) % 1;
+    const x = p.side.dir === 1 ? -200 + prog * span : this.w + 200 - prog * span;
+    return { x, y: this.h * p.y + Math.sin(this.t * 0.8 + p.offset * 9) * this.h * 0.015 };
+  }
+
+  // ---------- 그리기 ----------
   private draw(): void {
-    const { ctx: c, w, h, t } = this;
-    if (!this.back || !this.front) return;
+    const { ctx: c, w, h } = this;
+    if (!this.back) return;
     c.drawImage(this.back, 0, 0, w, h);
-    // 폭발 섬광 (먼 폐허 뒤)
-    if (this.flash > 0) {
-      const g = c.createRadialGradient(this.flashX, this.flashY, 0, this.flashX, this.flashY, h * 0.35);
-      g.addColorStop(0, `rgba(255,220,150,${0.7 * this.flash})`);
-      g.addColorStop(1, 'rgba(255,120,40,0)');
-      c.fillStyle = g;
-      c.fillRect(0, 0, w, h);
-    }
-    // 수송기와 낙하산 (하늘을 천천히 가로지름)
-    const px = ((t * 28) % (w + 400)) - 200;
-    const py = h * 0.17;
-    c.fillStyle = '#0d0708';
-    c.beginPath();
-    c.ellipse(px, py, 46, 7, 0, 0, Math.PI * 2);
-    c.fill();
-    c.fillRect(px - 10, py - 30, 14, 60); // 날개
-    c.beginPath();
-    c.moveTo(px - 40, py);
-    c.lineTo(px - 54, py - 16);
-    c.lineTo(px - 44, py);
-    c.fill(); // 꼬리
-    for (let k = 0; k < 4; k++) {
-      const age = (t * 0.35 + k * 0.27) % 1;
-      const cx = px - 60 - k * 70 - age * 30;
-      const cy = py + 30 + age * h * 0.32;
-      if (cx < -30) continue;
-      c.fillStyle = `rgba(13,7,8,${0.9 - age * 0.3})`;
-      c.beginPath();
-      c.arc(cx, cy - 14, 11, Math.PI, Math.PI * 2);
-      c.fill();
-      c.strokeStyle = c.fillStyle;
-      c.lineWidth = 1;
-      c.beginPath();
-      c.moveTo(cx - 10, cy - 14);
-      c.lineTo(cx, cy);
-      c.lineTo(cx + 10, cy - 14);
-      c.stroke();
-      c.fillRect(cx - 2, cy, 4, 7);
-    }
-    // 연기
-    for (const p of this.smoke) {
-      c.globalAlpha = Math.max(0, Math.min(0.55, p.life * 0.45) * (1 - p.life / 14)) * (0.7 + (p.col - 20) / 100);
-      const d = p.r * 2.6;
-      c.drawImage(this.puff, p.x - d / 2, p.y - d / 2, d, d);
+    // 구름
+    c.globalAlpha = 0.9;
+    for (const cl of this.clouds) {
+      const s = h * 0.09 * cl.s;
+      for (const [dx, dy, rr] of [
+        [0, 0, 1],
+        [0.9, 0.15, 0.8],
+        [-0.9, 0.18, 0.75],
+        [0.4, -0.35, 0.8],
+        [-0.4, -0.25, 0.7],
+      ] as const) {
+        const d = s * rr * 2.2;
+        c.drawImage(this.sprites.white, cl.x + dx * s - d / 2, cl.y + dy * s - d / 2, d, d);
+      }
     }
     c.globalAlpha = 1;
-    // 먼 불 (일렁임)
-    c.globalCompositeOperation = 'lighter';
-    this.drawFires(false);
-    c.globalCompositeOperation = 'source-over';
-    c.drawImage(this.front, 0, 0, w, h);
-    this.drawTop();
-  }
-
-  private drawFires(near: boolean): void {
-    const { ctx: c, t } = this;
-    for (const f of this.fires) {
-      if (f.near !== near) continue;
-      const flick = 0.75 + Math.sin(t * 9 + f.phase) * 0.15 + Math.sin(t * 23 + f.phase * 2) * 0.1;
-      const r = f.r * flick;
-      const g = c.createRadialGradient(f.x, f.y, 0, f.x, f.y, r * 2.2);
-      g.addColorStop(0, 'rgba(255,230,140,.9)');
-      g.addColorStop(0.3, 'rgba(255,120,30,.55)');
-      g.addColorStop(1, 'rgba(160,30,10,0)');
-      c.fillStyle = g;
-      c.beginPath();
-      c.arc(f.x, f.y, r * 2.2, 0, Math.PI * 2);
-      c.fill();
+    // 전투기·예광탄
+    for (const p of this.planes) {
+      const pos = this.planePos(p);
+      this.drawPlane(pos.x, pos.y, h * 0.035 * p.s, p.side);
     }
-  }
-
-  /** 앞층 위: 가까운 불·예광탄·불씨 */
-  private drawTop(): void {
-    const { ctx: c, w, h } = this;
-    c.globalCompositeOperation = 'lighter';
-    this.drawFires(true);
-    // 예광탄
     c.lineCap = 'round';
-    for (const tr of this.tracers) {
-      c.strokeStyle = 'rgba(255,230,120,.9)';
+    for (const t of this.tracers) {
+      c.strokeStyle = 'rgba(255,214,90,.95)';
       c.lineWidth = 2;
       c.beginPath();
-      c.moveTo(tr.x, tr.y);
-      c.lineTo(tr.x - tr.vx * 0.04, tr.y - tr.vy * 0.04);
+      c.moveTo(t.x, t.y);
+      c.lineTo(t.x - t.vx * 0.03, t.y - t.vy * 0.03);
       c.stroke();
     }
-    c.globalCompositeOperation = 'source-over';
-    // 불씨 (가장 앞)
-    for (const e of this.embers) {
-      const a = Math.max(0, 1 - e.life / 6);
-      c.fillStyle = `rgba(255,${150 + Math.floor(a * 80)},60,${a})`;
-      c.fillRect(e.x, e.y, 2, 2);
+    // 탱크 (뒤쪽, 양 진영 2대씩)
+    const tanks = [
+      [GREEN, 0.1, 0.03],
+      [GREEN, 0.24, 0.0],
+      [BLUE, 0.9, 0.03],
+      [BLUE, 0.76, 0.0],
+    ] as const;
+    tanks.forEach(([side, fx, k], i) => {
+      const roll = Math.sin(this.t * 0.4 + i) * w * 0.006;
+      this.drawTank(w * fx + roll * side.dir, this.yAt(k) - h * 0.01, this.sizeAt(k) * 1.4, side, this.tankFire[i]!);
+    });
+    // 폭발 섬광
+    for (const b of this.blasts) {
+      const a = 1 - b.t / 0.35;
+      const g = c.createRadialGradient(b.x, b.y - b.s * 0.2, 0, b.x, b.y - b.s * 0.2, b.s * 1.2);
+      g.addColorStop(0, `rgba(255,250,210,${a})`);
+      g.addColorStop(0.35, `rgba(255,170,60,${a * 0.8})`);
+      g.addColorStop(1, 'rgba(255,120,30,0)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(b.x, b.y - b.s * 0.2, b.s * 1.2, 0, Math.PI * 2);
+      c.fill();
     }
+    // 흙·연기
+    for (const p of this.puffs) {
+      c.globalAlpha = p.kind === 'dirt' ? Math.max(0, 1 - p.life / p.max) : Math.min(1, p.life * 2) * Math.max(0, 1 - p.life / p.max) * 0.55;
+      const d = p.r * 2.4;
+      c.drawImage(p.kind === 'dirt' ? this.sprites.dirt : this.sprites.smoke, p.x - d / 2, p.y - d / 2, d, d);
+    }
+    c.globalAlpha = 1;
+    // 군인 (먼 곳부터): 참호에서 기어올라 가운데로 돌격 → 흙먼지 속으로 사라지고 다음 물결이 나온다
+    const shouts: { x: number; y: number; s: number; side: Side; text: string }[] = [];
+    for (const s of this.soldiers) {
+      const prog = (this.t * s.speed + s.offset) % 1;
+      const y = this.yAt(s.k);
+      const H = this.sizeAt(s.k);
+      const x0 = this.trenchX(s.side, s.k);
+      const x1 = w * 0.5 - s.side.dir * H * 0.35;
+      const x = x0 + (x1 - x0) * prog;
+      const climb = Math.max(0, 1 - prog / 0.1);
+      const alpha = Math.min(1, prog / 0.04) * Math.min(1, (1 - prog) / 0.15);
+      const phase = this.t * (9 + s.speed * 40) + s.offset * 20;
+      c.save();
+      if (climb > 0) {
+        // 참호 속에 있는 아랫부분은 가린다
+        c.beginPath();
+        c.rect(x - H * 2, y - H * 2, H * 4, H * 2);
+        c.clip();
+      }
+      this.drawSoldier(x, y + climb * H * 0.55, H, s, climb > 0 ? 0 : phase, alpha);
+      c.restore();
+      // 앞줄 두 명은 출발 시각이 반 바퀴 어긋나 있어 함성 글자가 겹치지 않는다
+      if (s.shout && prog > 0.04 && prog < 0.4) shouts.push({ x, y: y - H * 1.15, s: H, side: s.side, text: s.kind === 'saber' ? '돌격!!' : '으아아아!' });
+    }
+    // 함성 "으아아아!"
+    for (const sh of shouts) {
+      const fs = Math.max(14, sh.s * 0.3) * (1 + Math.sin(this.t * 14) * 0.06);
+      c.font = `900 ${fs}px 'Pretendard','Malgun Gothic',system-ui,sans-serif`;
+      c.textAlign = 'center';
+      c.lineJoin = 'round';
+      c.lineWidth = fs * 0.18;
+      c.strokeStyle = '#2b1d10';
+      const tx = sh.x + sh.side.dir * sh.s * 0.15;
+      c.strokeText(sh.text, tx, sh.y);
+      c.fillStyle = '#fff6d8';
+      c.fillText(sh.text, tx, sh.y);
+    }
+    // 가장자리를 살짝 어둡게 (글자가 잘 보이게)
+    const vig = c.createRadialGradient(w / 2, h * 0.45, Math.min(w, h) * 0.35, w / 2, h * 0.45, Math.max(w, h) * 0.8);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(0,0,0,.28)');
+    c.fillStyle = vig;
+    c.fillRect(0, 0, w, h);
+  }
+
+  /** 군인 한 명: 발이 (x, y), 키 H. 자기 진영 방향으로 달린다 */
+  private drawSoldier(x: number, y: number, H: number, s: Soldier, phase: number, alpha: number): void {
+    const c = this.ctx;
+    const side = s.side;
+    c.save();
+    c.globalAlpha = alpha;
+    c.translate(x, y - Math.abs(Math.sin(phase)) * H * 0.04);
+    c.scale(side.dir, 1);
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+    const sw = Math.sin(phase);
+    const cw = Math.cos(phase);
+    const hipY = -H * 0.47;
+    const leg = (a: number, bend: number, color: string) => {
+      const kx = Math.sin(a) * H * 0.25;
+      const ky = hipY + Math.cos(a) * H * 0.25;
+      const a2 = a - bend;
+      const fx = kx + Math.sin(a2) * H * 0.24;
+      const fy = ky + Math.cos(a2) * H * 0.24;
+      c.strokeStyle = color;
+      c.lineWidth = H * 0.085;
+      c.beginPath();
+      c.moveTo(0, hipY);
+      c.lineTo(kx, ky);
+      c.lineTo(fx, fy);
+      c.stroke();
+      c.fillStyle = '#3a2a1c';
+      c.beginPath();
+      c.ellipse(fx + H * 0.03, fy - H * 0.01, H * 0.06, H * 0.035, 0, 0, Math.PI * 2);
+      c.fill();
+    };
+    leg(-0.8 * sw, 0.15 + Math.max(0, cw) * 1.1, side.shade);
+    leg(0.8 * sw, 0.15 + Math.max(0, -cw) * 1.1, side.pants);
+    // 몸통 (앞으로 숙이고 돌격)
+    c.save();
+    c.translate(0, hipY);
+    c.rotate(0.32);
+    c.fillStyle = side.shade; // 배낭
+    c.beginPath();
+    c.roundRect(-H * 0.19, -H * 0.36, H * 0.1, H * 0.24, H * 0.03);
+    c.fill();
+    c.fillStyle = side.uniform;
+    c.beginPath();
+    c.roundRect(-H * 0.1, -H * 0.38, H * 0.2, H * 0.4, H * 0.06);
+    c.fill();
+    c.fillStyle = '#4a3622'; // 허리띠
+    c.fillRect(-H * 0.1, -H * 0.06, H * 0.2, H * 0.04);
+    // 머리: 얼굴·크게 벌린 입(함성)·눈·헬멧
+    c.fillStyle = s.skin;
+    c.beginPath();
+    c.arc(H * 0.03, -H * 0.47, H * 0.075, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#5a1a14';
+    c.beginPath();
+    c.ellipse(H * 0.085, -H * 0.435, H * 0.022, H * 0.03, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#1e1a16';
+    c.fillRect(H * 0.065, -H * 0.49, H * 0.015, H * 0.015);
+    c.fillStyle = side.helmet;
+    c.beginPath();
+    c.ellipse(H * 0.02, -H * 0.505, H * 0.105, H * 0.07, 0, Math.PI, Math.PI * 2);
+    c.fill();
+    c.fillRect(-H * 0.1, -H * 0.51, H * 0.23, H * 0.022);
+    // 팔과 무기
+    const bob = sw * H * 0.015;
+    const arm = (x2: number, y2: number) => {
+      c.strokeStyle = side.uniform;
+      c.lineWidth = H * 0.065;
+      c.beginPath();
+      c.moveTo(H * 0.02, -H * 0.32);
+      c.lineTo(x2, y2);
+      c.stroke();
+      c.fillStyle = s.skin;
+      c.beginPath();
+      c.arc(x2, y2, H * 0.03, 0, Math.PI * 2);
+      c.fill();
+    };
+    if (s.kind === 'rifle') {
+      // 총검 단 소총을 앞으로 겨누고
+      const bx = -H * 0.12;
+      const by = -H * 0.14 + bob;
+      const tx = H * 0.5;
+      const ty = -H * 0.3 + bob;
+      c.strokeStyle = '#7a4f2a';
+      c.lineWidth = H * 0.045;
+      c.beginPath();
+      c.moveTo(bx, by);
+      c.lineTo(tx, ty);
+      c.stroke();
+      c.strokeStyle = '#3d3d3d';
+      c.lineWidth = H * 0.02;
+      c.beginPath();
+      c.moveTo(tx - H * 0.12, ty + H * 0.03);
+      c.lineTo(tx + H * 0.06, ty - H * 0.015);
+      c.stroke();
+      c.strokeStyle = '#e6eaee'; // 총검
+      c.lineWidth = H * 0.016;
+      c.beginPath();
+      c.moveTo(tx + H * 0.04, ty - H * 0.01);
+      c.lineTo(tx + H * 0.2, ty - H * 0.05);
+      c.stroke();
+      arm(H * 0.05, -H * 0.18 + bob);
+      arm(H * 0.28, -H * 0.25 + bob);
+    } else {
+      // 군도를 높이 치켜들고
+      const hx = H * 0.16;
+      const hy = -H * 0.66 + bob;
+      arm(hx, hy);
+      c.strokeStyle = '#e6eaee';
+      c.lineWidth = H * 0.02;
+      c.beginPath();
+      c.moveTo(hx, hy);
+      c.quadraticCurveTo(hx + H * 0.18, hy - H * 0.22, hx + H * 0.34, hy - H * 0.3);
+      c.stroke();
+      c.strokeStyle = '#b8922e'; // 손잡이
+      c.lineWidth = H * 0.03;
+      c.beginPath();
+      c.moveTo(hx - H * 0.04, hy + H * 0.03);
+      c.lineTo(hx + H * 0.04, hy - H * 0.03);
+      c.stroke();
+      arm(H * 0.2 - sw * H * 0.08, -H * 0.12);
+    }
+    c.restore();
+    c.restore();
+  }
+
+  /** 탱크: 바닥 가운데가 (x, y), 길이 s. 자기 진영 방향으로 포신, 쏘면 반동·포구 섬광 */
+  private drawTank(x: number, y: number, s: number, side: Side, fire: number): void {
+    const c = this.ctx;
+    c.save();
+    c.translate(x, y);
+    c.scale(side.dir, 1);
+    c.fillStyle = '#3b3b38'; // 궤도
+    c.beginPath();
+    c.roundRect(-s * 0.55, -s * 0.18, s * 1.1, s * 0.18, s * 0.09);
+    c.fill();
+    c.fillStyle = '#6a6a64';
+    for (let i = 0; i < 6; i++) {
+      c.beginPath();
+      c.arc(-s * 0.44 + i * s * 0.176, -s * 0.09, s * 0.055, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.fillStyle = side.tank; // 차체
+    c.beginPath();
+    c.moveTo(-s * 0.58, -s * 0.18);
+    c.lineTo(-s * 0.5, -s * 0.32);
+    c.lineTo(s * 0.45, -s * 0.32);
+    c.lineTo(s * 0.62, -s * 0.18);
+    c.closePath();
+    c.fill();
+    const recoil = fire * s * 0.08;
+    c.fillStyle = side.tankShade; // 포신
+    c.fillRect(s * 0.05 - recoil, -s * 0.46, s * 0.62, s * 0.05);
+    c.fillStyle = side.tank; // 포탑
+    c.beginPath();
+    c.roundRect(-s * 0.25, -s * 0.5, s * 0.38, s * 0.19, s * 0.06);
+    c.fill();
+    if (fire > 0.6) {
+      const mx = s * 0.7 - recoil;
+      const g = c.createRadialGradient(mx, -s * 0.435, 0, mx, -s * 0.435, s * 0.25);
+      g.addColorStop(0, 'rgba(255,250,200,1)');
+      g.addColorStop(0.4, 'rgba(255,170,50,.8)');
+      g.addColorStop(1, 'rgba(255,120,30,0)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(mx, -s * 0.435, s * 0.25, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+  }
+
+  /** 프로펠러 전투기: 가운데 (x, y), 크기 s. 자기 진영 방향으로 난다 */
+  private drawPlane(x: number, y: number, s: number, side: Side): void {
+    const c = this.ctx;
+    c.save();
+    c.translate(x, y);
+    c.scale(side.dir, 1);
+    c.fillStyle = side.plane;
+    c.beginPath(); // 주날개 (위에서 비스듬히 본 모습)
+    c.ellipse(-s * 0.15, s * 0.05, s * 0.32, s * 1.3, 0, 0, Math.PI * 2);
+    c.fill();
+    c.beginPath(); // 동체
+    c.ellipse(0, 0, s * 1.4, s * 0.26, 0, 0, Math.PI * 2);
+    c.fill();
+    c.beginPath(); // 꼬리
+    c.moveTo(-s * 1.1, 0);
+    c.lineTo(-s * 1.45, -s * 0.55);
+    c.lineTo(-s * 1.25, 0);
+    c.fill();
+    c.fillStyle = '#cfe9ff'; // 조종석
+    c.beginPath();
+    c.ellipse(s * 0.2, -s * 0.2, s * 0.28, s * 0.13, 0, Math.PI, Math.PI * 2);
+    c.fill();
+    c.fillStyle = 'rgba(255,255,255,.85)'; // 흰 띠 (실제 표식 대신)
+    c.fillRect(-s * 0.7, -s * 0.24, s * 0.12, s * 0.48);
+    c.fillStyle = 'rgba(60,60,60,.35)'; // 돌아가는 프로펠러
+    c.beginPath();
+    c.ellipse(s * 1.42, 0, s * 0.06, s * 0.5, 0, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
   }
 }
