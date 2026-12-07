@@ -7,7 +7,7 @@ import type { WebSocket } from 'ws';
 import { botName, DATA } from '../src/core/data.ts';
 import { createBrain } from '../src/core/bots.ts';
 import { createMatch, drainEvents, forfeitPlayer, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
-import { buildSnapshot, parseClientMsg, PROTOCOL_VERSION, results, selfState, type LobbyInfo, type LobbyState, type ServerMsg } from '../src/core/protocol.ts';
+import { buildSnapshot, parseClientMsg, PROTOCOL_VERSION, results, selfState, type LobbyInfo, type ClientInfo, type LobbyState, type ServerMsg } from '../src/core/protocol.ts';
 
 interface QueuedInput {
   input: PlayerInput;
@@ -24,6 +24,14 @@ interface Client {
   playerId: number | null;
   queue: QueuedInput[];
   ack: number;
+  /** 접속 환경 (hello 에서 받음, 서버 로그용) */
+  client: ClientInfo | null;
+}
+
+/** 서버 로그용 접속 환경 글자: 예) '앱·모바일' */
+export function clientLabel(ci: ClientInfo | null): string {
+  if (!ci) return '알 수 없음';
+  return `${ci.kind === 'app' ? '앱' : '웹'}·${ci.device === 'mobile' ? '모바일' : 'PC'}`;
 }
 
 const MAX_QUEUE = 6;
@@ -47,7 +55,7 @@ export class Room {
   }
 
   connect(ws: WebSocket): void {
-    const c: Client = { ws, id: this.nextClientId++, name: null, ready: false, playerId: null, queue: [], ack: 0 };
+    const c: Client = { ws, id: this.nextClientId++, name: null, ready: false, playerId: null, queue: [], ack: 0, client: null };
     this.clients.add(c);
     ws.on('message', (data) => this.onMessage(c, data.toString()));
     ws.on('close', () => this.disconnect(c));
@@ -76,7 +84,10 @@ export class Room {
         this.send(c, { t: 'error', message: '게임 버전이 서버와 다릅니다. 새로고침 해 주세요.' });
         return;
       }
+      const first = c.name === null;
       c.name = msg.name;
+      c.client = msg.client;
+      if (first) console.log(`[room] 접속: ${c.name} (${clientLabel(c.client)}) — 접속 중 ${this.humans().length}명`);
       if (this.state === 'lobby' && this.countdown === null) this.countdown = DATA.match.lobbyCountdownSec;
       this.broadcastLobby();
     } else if (msg.t === 'ready') {
@@ -109,6 +120,7 @@ export class Room {
 
   private disconnect(c: Client): void {
     this.clients.delete(c);
+    if (c.name !== null) console.log(`[room] 나감: ${c.name} (${clientLabel(c.client)}) — 접속 중 ${this.humans().length}명`);
     if (this.match && c.playerId !== null) {
       const p = this.match.players[c.playerId - 1];
       if (p && p.life !== 'dead') {
@@ -190,7 +202,9 @@ export class Room {
     this.tickCount = 0;
     for (const c of humans) this.sendStart(c);
     this.broadcastLobby();
-    console.log(`[room] 매치 시작: 사람 ${humans.length}명 + 봇 ${roster.length - humans.length}명, 시드 ${this.match.seed}`);
+    const apps = humans.filter((c) => c.client?.kind === 'app').length;
+    const mobiles = humans.filter((c) => c.client?.device === 'mobile').length;
+    console.log(`[room] 매치 시작: 사람 ${humans.length}명(웹 ${humans.length - apps} · 앱 ${apps}, 모바일 ${mobiles}) + 봇 ${roster.length - humans.length}명, 시드 ${this.match.seed}`);
   }
 
   private toLobby(): void {

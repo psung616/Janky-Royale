@@ -4,7 +4,7 @@
 three.js 로우폴리 3D, 1·3인칭 시점, 서버 권위형 온라인 멀티플레이(최대 100명, 빈 자리는 봇 `[BOT]n`).
 섬 1600m, 마을·도시·공단 24곳, 들어갈 수 있는 건물(층·계단·옥상), 3D 사격(위아래 조준·헤드샷), 점프.
 
-> 상태: **v0.4** (2026-12-07, RC-012 까지). 저장소 https://github.com/psung616/Janky-Royale (`main`)
+> 상태: **v0.5** (2026-12-07, RC-014 까지 — 웹·홈 화면 앱(PWA)·모바일 터치). 저장소 https://github.com/psung616/Janky-Royale (`main`)
 > 코드는 `docs/requirements/TASKS.md` 의 작업 ID 단위로, 기획 변경은 `CHANGES.md` 에 `RC-NNN` 으로 등록하고 작성한다.
 
 ## 반드시 먼저 읽을 문서
@@ -20,7 +20,7 @@ three.js 로우폴리 3D, 1·3인칭 시점, 서버 권위형 온라인 멀티�
 
 ## 사용자 작업 규칙 (사용자가 직접 지시한 것 — 다른 PC 에서도 지킨다)
 1. **이 프로젝트(janky_royale)만 작업한다** (2026-12-06 지시). 같은 상위 폴더의 다른 프로젝트(이전 게임 백업 `claude_game_bungbung` 등)는 건드리지 않는다
-2. **브라우저 자동 테스트는 소리를 끄고** 한다: 주소에 `?mute` (예: `http://localhost:5173/?mute`, `http://localhost:8787/?mute`)
+2. **브라우저 자동 테스트는 소리를 끄고** 한다: 주소에 `?mute` (예: `http://localhost:5173/?mute`, `http://localhost:8787/?mute`). 터치 화면은 `?touch&mute`
 3. 폴더·파일 이름을 새로 만들 땐 소문자 + 띄어쓰기는 `_`
 4. 대화·문서·커밋 메시지는 한국어. 커밋 메시지 첫 줄에 `RC-NNN:` 을 붙인다
 5. 기능을 마치면 `npm run check` 통과 → 관련 문서(CHANGES·HANDOFF·GDD 등) 갱신 → 커밋·push (사용자가 매 단계 push 를 원해 왔다)

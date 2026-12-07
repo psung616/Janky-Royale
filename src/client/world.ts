@@ -8,6 +8,7 @@ import { raycast, type MapData } from '../core/map.ts';
 import { buildBuildingMeshes } from './buildings.ts';
 import { createRng } from '../core/rng.ts';
 import type { GameData } from '../core/data.ts';
+import { isTouch } from './platform.ts';
 import { Humanoid, makeGun, makeMeleeModels, type HeldKind, type Pose } from './humanoid.ts';
 
 export interface RenderPlayer {
@@ -78,8 +79,9 @@ export class World {
 
   constructor(canvas: HTMLCanvasElement, data: GameData) {
     this.data = data;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !isTouch });
+    // 모바일은 GPU 가 약하고 화면 배율이 3 까지 가므로 해상도를 낮춘다
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouch ? 1.5 : 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.scene.background = new THREE.Color(0x9fd3f0);
@@ -87,7 +89,7 @@ export class World {
     this.scene.add(new THREE.HemisphereLight(0xdff2ff, 0x5a7a3a, 1.4));
     this.sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.set(isTouch ? 1024 : 2048, isTouch ? 1024 : 2048);
     const sc = this.sun.shadow.camera;
     sc.left = -70;
     sc.right = 70;

@@ -21,11 +21,12 @@ const TYPES: Record<string, string> = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
 };
-const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg']);
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.webmanifest', '.svg']);
 
 /** 정적 파일 캐시: 빌드 결과는 서버가 떠 있는 동안 바뀌지 않으므로 압축본을 메모리에 둔다 */
 const cache = new Map<string, { raw: Buffer; gz: Buffer | null }>();

@@ -16,6 +16,8 @@ import { stepBody, type Body } from '../core/movement.ts';
 import { LIFE_CODES, MAX_PITCH, PLAYER_FIELDS, PROTOCOL_VERSION, type LobbyInfo, type LobbyPlayer, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
 import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
+import { clientInfo, enterMobileFullscreen, isTouch, registerServiceWorker } from './platform.ts';
+import { TouchControls } from './touch.ts';
 import { Net } from './net.ts';
 import { Sound, type Sfx } from './sound.ts';
 import { World, type HeldInfo, type RenderPlayer, type ViewMode } from './world.ts';
@@ -83,6 +85,25 @@ document.title = GAME_TITLE;
 
 const net = new Net();
 const input = new Input(canvas);
+registerServiceWorker();
+document.body.classList.toggle('touch', isTouch);
+const touch = isTouch ? new TouchControls(input) : null;
+if (touch) {
+  // '무기' 버튼: 총1 → 총2 → 근접(주먹) 순서로, 빈 총 칸은 건너뛴다
+  touch.onSwap = () => {
+    const me = game?.me;
+    if (!me) return;
+    for (let k = 1; k <= 3; k++) {
+      const next = (me.slot + k) % 3;
+      if (next === 2 || me.weapons[next]) {
+        input.pushAction(next === 0 ? 'slot1' : next === 1 ? 'slot2' : 'slot3');
+        return;
+      }
+    }
+  };
+  const p = document.querySelector('#bigmap p');
+  if (p) p.textContent = '지도 버튼으로 닫기';
+}
 const sound = new Sound();
 // 주소에 ?mute 를 붙이면 소리 없이 실행 (자동화 테스트용)
 if (new URLSearchParams(location.search).has('mute')) sound.volume = 0;
@@ -105,6 +126,13 @@ function getWorld(): World {
 
 // ---------- 화면 ----------
 
+const TOUCH_HELP = `
+      <div class="help">
+        <div>왼쪽 화면 끌기: 이동 (끝까지 밀면 달리기)</div>
+        <div>오른쪽 화면 끌기: 시점 · <b>사격</b> 버튼은 누른 채 끌면 조준</div>
+        <div>점프·줍기·장전·회복·무기·지도·시점 버튼 · 가로 화면 권장</div>
+      </div>`;
+
 function showTitle(error = ''): void {
   screen = 'title';
   hud.show(false);
@@ -117,7 +145,7 @@ function showTitle(error = ''): void {
       <label>이름 <input id="name" maxlength="12" value="${escapeHtml(saved)}" placeholder="닉네임" autocomplete="off" /></label>
       <button id="join" class="primary">접속하기</button>
       ${error ? `<p class="error">${escapeHtml(error)}</p>` : ''}
-      <div class="help">
+      ${isTouch ? TOUCH_HELP : ''}<div class="help"${isTouch ? ' hidden' : ''}>
         <div><kbd>W A S D</kbd> 이동 · <kbd>Shift</kbd> 달리기 · <kbd>마우스</kbd> 시점</div>
         <div><kbd>클릭</kbd> 사격·주먹질 · <kbd>R</kbd> 장전 · <kbd>1</kbd><kbd>2</kbd> 총 · <kbd>3</kbd> 근접 무기·주먹</div>
         <div><kbd>E</kbd> 줍기 · <kbd>H</kbd> 회복 · <kbd>M</kbd> 지도 · <kbd>Space</kbd> 점프·낙하</div>
@@ -125,16 +153,17 @@ function showTitle(error = ''): void {
       </div>
     </div>`;
   const nameEl = $('name') as HTMLInputElement;
-  nameEl.focus();
+  if (!isTouch) nameEl.focus(); // 모바일은 화면 키보드가 바로 뜨지 않게
   const join = async () => {
     sound.unlock();
     sound.play('click');
+    enterMobileFullscreen();
     const name = nameEl.value.trim() || `생존자${Math.floor(Math.random() * 900 + 100)}`;
     localStorage.setItem(NAME_KEY, name);
     ($('join') as HTMLButtonElement).disabled = true;
     try {
       await net.connect();
-      net.send({ t: 'hello', v: PROTOCOL_VERSION, name });
+      net.send({ t: 'hello', v: PROTOCOL_VERSION, name, client: clientInfo });
       showLobby();
     } catch {
       showTitle('서버에 연결할 수 없습니다. 게임 서버가 켜져 있는지 확인하세요 (npm run dev).');
@@ -661,6 +690,10 @@ function frame(now: number): void {
   lastFrame = now;
   const g = game;
   const w = world;
+  if (touch) {
+    touch.setVisible(screen === 'game' && !!g && overlay.hidden === true);
+    document.body.classList.toggle('in-game', screen === 'game');
+  }
   if (screen !== 'game' || !g || !w) return;
 
   const tick = 1 / DATA.match.tickRate;
@@ -726,7 +759,7 @@ function frame(now: number): void {
         bestD = d;
       }
     }
-    if (best) prompt = `[E] ${itemName(best)} 줍기`;
+    if (best) prompt = isTouch ? `${itemName(best)} — 줍기 버튼` : `[E] ${itemName(best)} 줍기`;
     const wpn = me.slot < 2 ? me.weapons[me.slot] : null;
     if (me.reload > 0 && wpn) progress = { label: '장전 중', k: 1 - me.reload / DATA.items.weapons[wpn.id]!.reload };
     if (me.heal > 0) progress = { label: '회복 중', k: 0.5 };
@@ -734,7 +767,7 @@ function frame(now: number): void {
   const myHp = g.you !== null ? (lastInterp.get(g.you)?.hp ?? latest?.players.get(g.you)?.hp ?? 0) : 0;
   const outside = !!view && myLife !== 'dead' && myLife !== 'plane' && g.you !== null && (view.x - zone.x) ** 2 + (view.z - zone.z) ** 2 > zone.r * zone.r;
   let centerMsg = '';
-  if (myLife === 'plane') centerMsg = 'Space 를 눌러 뛰어내리기';
+  if (myLife === 'plane') centerMsg = isTouch ? '점프 버튼을 눌러 뛰어내리기' : 'Space 를 눌러 뛰어내리기';
   else if (g.you === null || myLife === 'dead') centerMsg = '';
   let aliveHumans = 0;
   if (latest) for (const p of latest.players.values()) if (p.life !== 3 && !g.roster.get(p.id)?.bot) aliveHumans++;
@@ -743,7 +776,7 @@ function frame(now: number): void {
     dt,
   );
   if (view) hud.drawMaps({ px: view.x, pz: view.z, yaw: view.yaw, zone, plane: { x0, z0, x1, z1, t: latest?.plane.t ?? 0 } }, g.items.values());
-  hud.setLockHint(!input.locked && !g.ended && g.you !== null && myLife !== 'dead' && !leaveConfirmOpen);
+  hud.setLockHint(!isTouch && !input.locked && !g.ended && g.you !== null && myLife !== 'dead' && !leaveConfirmOpen);
   hud.setLeaveButton(!input.locked && !g.ended && !leaveConfirmOpen);
 }
 

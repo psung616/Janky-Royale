@@ -14,7 +14,7 @@ src/core/        순수 게임 로직 — 서버·클라이언트 공유 (DOM·N
   zone.ts        자기장 단계·축소
   match.ts       매치 상태·1틱 진행(stepMatch)·3D 사격(헤드샷)·근접·피해·줍기(같은 층)·회복·사망·승패·나가기
   bots.ts        봇 AI (매치 RNG 사용 → 결정론). 문 경유 경로, 3D 시야, 위아래 조준
-  protocol.ts    메시지 타입(v4), 스냅숏 생성(첫 안전 구역 숨김), 클라이언트 메시지 검증
+  protocol.ts    메시지 타입(v5), 스냅숏 생성(첫 안전 구역 숨김), 클라이언트 메시지 검증
 server/          Node (ws)
   index.ts       HTTP(dist/ 정적 제공, /healthz) + WebSocket /ws (8KB 넘는 메시지만 압축)
   room.ts        대기실 → 매치 → 결과 순환, 30Hz 틱, 15Hz 스냅숏, 입력 큐, 빈 자리 봇
@@ -24,9 +24,12 @@ src/client/      브라우저
   buildings.ts   core 건물 조각을 종류별 외벽 텍스처 + 정점색 메시로 합쳐 그림, 박공 지붕·차양·굴뚝 장식
   humanoid.ts    관절 사람 모델 + 자세 애니메이션
   hud.ts         DOM HUD, 미니맵·전체 지도(건물 발자국), 대기실 화면
-  input.ts       키보드·마우스·포인터 잠금 (yaw, pitch = 조준 각)
+  input.ts       키보드·마우스·포인터 잠금 (yaw, pitch = 조준 각) + 터치 값(touchMove·touchFire·touchSprint), press(키 코드)
+  touch.ts       모바일 터치 조작: 조이스틱·시점 끌기·버튼 (버튼 → Input.press 로 키보드와 같은 길)
+  platform.ts    접속 환경 판별(웹/앱 = display-mode, PC/모바일 = pointer), 서비스 워커 등록, 모바일 전체 화면
+public/          그대로 dist/ 로 복사: manifest.webmanifest, sw.js(캐시 없음), icons/(scripts/make_icons.ts 로 생성)
   net.ts / sound.ts
-scripts/         dev.mjs(서버+Vite), sim.ts(봇 시뮬), smoke.ts(접속 → 착지 → 점프 테스트)
+scripts/         dev.mjs(서버+Vite), sim.ts(봇 시뮬), smoke.ts(접속 → 착지 → 점프 테스트), make_icons.ts(앱 아이콘 PNG)
 tests/core/      Vitest (data-map.test.ts, match.test.ts)
 ```
 
@@ -46,8 +49,8 @@ tests/core/      Vitest (data-map.test.ts, match.test.ts)
 수송기 이동 → 봇 생각(입력 채움) → 플레이어별: 액션(줍기·장전·회복·교체·점프) → 이동(stepBody) → 타이머 → 사격·근접 → 자기장 진행·피해 → 종료 판정(생존자 1명 이하 또는 사람 전원 탈락).
 이벤트(`shot`·`melee`·`hit`·`kill`·`itemAdd/Del`·`zone`·`jump`·`land`…)는 `m.events` 에 쌓이고 서버가 스냅숏마다 꺼낸다.
 
-## 네트워크 (D-009, 프로토콜 v4)
-- C→S: `hello{v,name}`, `ready{ready}`, `spectate`, `leave`, `input{seq,mx,mz,yaw,pitch,fire,sprint,act?}` (30Hz). `act` 의 `jump` 는 수송기 강하이자 땅 점프
+## 네트워크 (D-009, 프로토콜 v5)
+- C→S: `hello{v,name,client{kind:web|app,device:pc|mobile}}`, `ready{ready}`, `spectate`, `leave`, `input{seq,mx,mz,yaw,pitch,fire,sprint,act?}` (30Hz). `act` 의 `jump` 는 수송기 강하이자 땅 점프
 - S→C: `welcome{v,id}`, `lobby{players,countdown,matchRunning,maxPlayers,match}`, `start{seed,roster,items,you,plane}`, `snap{time,phase,alive,plane,zone,p[],ev[],me?}`, `end{winner,reason,results}`
 - `snap.me`(나에게만): ack·소지품·장전/회복 진행·처치·`vy`(점프 중 보정용)
 - 지도는 보내지 않는다: 양쪽이 `generateMap(seed)` 로 같은 섬을 만든다 (테스트로 보장).

@@ -15,7 +15,8 @@
 | 010 | 12-06~07 | 섬 1600m·건물 5종·아파트 / 3D 판정 / 건물 내부 | `e5c721c`, `292fa0a` |
 | 011 | 12-07 | 땅 점프 (Space) | `6cf6405` |
 | 012 | 12-07 | 첫 안전 구역 60초 뒤 공개, 바다 위 벽 숨김, 도시 이름 | `da62bb8` |
-| 013 | 12-07 | 새 PC 작업용 문서 정리 (README·CLAUDE·HANDOFF 등) | 이 커밋 |
+| 013 | 12-07 | 새 PC 작업용 문서 정리 (README·CLAUDE·HANDOFF 등) | `a159254` |
+| 014 | 12-07 | 웹·앱(홈 화면 PWA) 호환, 모바일 터치 조작, 접속 환경(웹/앱·PC/모바일) 서버 로그 | 이 커밋 |
 
 형식:
 ```
@@ -139,3 +140,13 @@
 - `ARCHITECTURE.md`(building.ts·buildings.ts·3D 판정·프로토콜 v4·성능), `BALANCE.md`(헤드샷·이동·점프·자기장 표 갱신, 100명 측정 기록), `QA_PLAN.md`(테스트 43개 목록·체크리스트), `TASKS.md`(P7 = v0.4 작업 기록, P6 후보 추가), `GDD.md`(루프·파밍·봇·아트 갱신), 이 문서에 한눈에 보기 표
 - `package.json` 버전 0.4.0, `.gitattributes` 줄바꿈 LF 고정 유지
 - 영향 문서: 위 전부
+
+## RC-014 웹·앱 호환 (홈 화면 앱 + 터치 조작) 과 접속 환경 구분
+- 날짜: 2026-12-07
+- 상태: **반영** (사용자 지시: "웹이랑 앱에서 둘다 호환가능하게, 웹에서 접속했는지 앱에서 접속했는지 확인할 수 있는가" → 선택: 휴대폰 홈 화면 앱(PWA), 구분은 서버 로그만)
+- 앱 = PWA: `public/manifest.webmanifest`(전체 화면·가로), `public/sw.js`(설치 조건용, 파일 캐시 없음·오프라인 안내만), 아이콘 `public/icons/`(코드로 그림: `node scripts/make_icons.ts`). 스토어 앱(Capacitor 등)은 의존성 승인이 필요해 하지 않음
+- 모바일 터치 조작(`src/client/touch.ts`): 왼쪽 끌기 = 이동 조이스틱(끝까지 = 달리기), 오른쪽 끌기 = 시점, 버튼 사격(누른 채 끌면 조준)·점프·줍기·장전·회복·무기·지도·시점. 버튼은 키 코드로 `Input.press` → 키보드와 같은 길. 세로 화면이면 "가로로 돌려 주세요". 모바일 웹은 접속 시 전체 화면·가로 고정 시도
+- 판별(`src/client/platform.ts`): 앱 = `display-mode` fullscreen/standalone/minimal-ui 또는 iOS `navigator.standalone`, 모바일 = 주 입력이 손가락이고 마우스 없음. 주소 `?touch` 로 PC 에서 터치 화면 강제(테스트용)
+- 프로토콜 v5: `hello.client{kind:'web'|'app', device:'pc'|'mobile'}` (모르는 값은 web·pc). 서버 로그: `[room] 접속: 이름 (앱·모바일)`, 나감, 매치 시작 시 웹/앱·모바일 인원. 클라이언트가 스스로 알리는 값이라 기록용(판정·보안에 쓰지 않음)
+- 모바일 성능: 화면 배율 최대 1.5, 그림자 맵 1024, 안티에일리어싱 끔
+- 영향 문서: DECISIONS(D-012), GDD(조작), ARCHITECTURE, TASKS(P6-07), HANDOFF, README, QA_PLAN

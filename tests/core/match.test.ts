@@ -222,8 +222,17 @@ describe('프로토콜', () => {
     expect(parseClientMsg(JSON.stringify({ t: 'input', seq: 'x' }))).toBeNull();
     const ok = parseClientMsg(JSON.stringify({ t: 'input', seq: 3, mx: 5, mz: -0.5, yaw: 1, pitch: 9, fire: true, act: ['jump', 'hack'] }));
     expect(ok).toEqual({ t: 'input', seq: 3, mx: 1, mz: -0.5, yaw: 1, pitch: MAX_PITCH, fire: true, sprint: false, act: ['jump'] });
-    expect(parseClientMsg(JSON.stringify({ t: 'hello', v: 1, name: '[BOT]7' }))).toEqual({ t: 'hello', v: 1, name: '7' });
-    expect(parseClientMsg(JSON.stringify({ t: 'hello', v: 1, name: '<b>가나다라마바사아자차카타파</b>' }))).toEqual({ t: 'hello', v: 1, name: 'b가나다라마바사아자차카' });
+    const pc = { kind: 'web', device: 'pc' };
+    expect(parseClientMsg(JSON.stringify({ t: 'hello', v: 1, name: '[BOT]7' }))).toEqual({ t: 'hello', v: 1, name: '7', client: pc });
+    expect(parseClientMsg(JSON.stringify({ t: 'hello', v: 1, name: '<b>가나다라마바사아자차카타파</b>' }))).toEqual({ t: 'hello', v: 1, name: 'b가나다라마바사아자차카', client: pc });
+  });
+
+  it('hello 의 접속 환경(웹/앱, PC/모바일)을 읽고, 모르는 값은 웹·PC 로 본다', () => {
+    const hello = (client: unknown) => parseClientMsg(JSON.stringify({ t: 'hello', v: 5, name: '가', client }));
+    expect(hello({ kind: 'app', device: 'mobile' })).toMatchObject({ client: { kind: 'app', device: 'mobile' } });
+    expect(hello({ kind: 'web', device: 'mobile' })).toMatchObject({ client: { kind: 'web', device: 'mobile' } });
+    expect(hello({ kind: 'hack', device: 9 })).toMatchObject({ client: { kind: 'web', device: 'pc' } });
+    expect(hello('x')).toMatchObject({ client: { kind: 'web', device: 'pc' } });
   });
 
   it('첫 안전 구역은 시작 후 잠시 스냅숏에 보이지 않는다', () => {

@@ -110,3 +110,44 @@ button.primary:disabled { opacity: .5; cursor: default; }
 .lobby-list li.dead i, .lobby-list li.dead span { color: #e07a7a; }
 .panel button.on { background: #6fdc8c; }
 .panel button.ghost { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.5); }
+
+/* ---- 모바일 터치 (body.touch: platform.isTouch) ---- */
+body.touch { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; overscroll-behavior: none; }
+#rotate-hint { display: none; }
+@media (orientation: portrait) {
+  body.touch.in-game #rotate-hint { display: grid; place-items: center; position: fixed; inset: 0; z-index: 20;
+    background: rgba(10,16,22,.92); font-size: 20px; font-weight: 800; text-align: center; padding: 24px; }
+}
+#touch { position: fixed; inset: 0; z-index: 4; touch-action: none; }
+#touch .stick-base { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.45); background: rgba(0,0,0,.18); pointer-events: none; }
+#touch .stick-base.sprint { border-color: #ffd166; }
+#touch .stick-knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; border-radius: 50%;
+  background: rgba(255,255,255,.55); transform: translate(-50%,-50%); }
+#touch .tbtns { position: absolute; right: calc(14px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom));
+  width: 250px; height: 250px; pointer-events: none; }
+.tbtn { position: absolute; pointer-events: auto; width: 56px; height: 56px; border-radius: 50%; touch-action: none;
+  border: 2px solid rgba(255,255,255,.5); background: rgba(0,0,0,.35); color: #fff; font: 700 13px system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent; }
+.tbtn.down { background: rgba(255,209,102,.6); color: #2b1d05; }
+.tbtn.t-fire { right: 0; bottom: 0; width: 92px; height: 92px; font-size: 17px; background: rgba(200,40,40,.45); }
+.tbtn.t-fire.down { background: rgba(255,80,80,.75); color: #fff; }
+.tbtn.t-jump { right: 108px; bottom: 4px; }
+.tbtn.t-pickup { right: 96px; bottom: 74px; }
+.tbtn.t-reload { right: 30px; bottom: 106px; }
+.tbtn.t-heal { right: 0; bottom: 178px; width: 46px; height: 46px; font-size: 12px; }
+.tbtn.t-swap { right: 56px; bottom: 178px; width: 46px; height: 46px; font-size: 12px; }
+.tbtn.t-map { right: 112px; bottom: 178px; width: 46px; height: 46px; font-size: 12px; }
+.tbtn.t-view { right: 168px; bottom: 178px; width: 46px; height: 46px; font-size: 12px; }
+/* 터치 버튼과 겹치지 않게 HUD 를 작게·옮긴다 */
+body.touch #minimap { right: auto; bottom: auto; left: calc(12px + env(safe-area-inset-left)); top: 56px; width: 110px; height: 110px; }
+body.touch #leave-btn { padding: 4px 12px; font-size: 13px; }
+body.touch #bottom { bottom: 8px; transform: translateX(-50%) scale(.72); transform-origin: bottom center; }
+body.touch #top-right { transform: scale(.85); transform-origin: top right; right: calc(12px + env(safe-area-inset-right)); top: 8px; }
+body.touch #feed { font-size: 12px; }
+body.touch #center-msg { font-size: 18px; }
+body.touch .panel { padding: 18px 20px; min-width: 0; }
+body.touch .panel h1 { font-size: 34px; }
+body.touch .lobby-list { max-height: 40vh; min-width: 0; }
+body.touch .results table { min-width: 0; font-size: 13px; }
+body.touch #overlay { overflow-y: auto; }

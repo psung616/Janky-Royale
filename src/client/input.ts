@@ -1,5 +1,5 @@
 /**
- * 키보드 + 마우스(포인터 잠금). 이동은 카메라 기준, 마우스 좌우로 시선(yaw), 상하로 조준 각(pitch, 위 +).
+ * 키보드 + 마우스(포인터 잠금) + 터치(src/client/touch.ts 가 touch* 값을 채운다). 이동은 카메라 기준, 마우스 좌우로 시선(yaw), 상하로 조준 각(pitch, 위 +).
  */
 import type { Action } from '../core/match.ts';
 import { MAX_PITCH } from '../core/protocol.ts';
@@ -26,6 +26,10 @@ export class Input {
   private queued: Action[] = [];
   private mouseDown = false;
   private readonly keyHandlers: ((code: string) => void)[] = [];
+  /** 터치 조이스틱: 앞(+)/오른쪽(+), 길이 0~1 */
+  touchMove = { f: 0, r: 0 };
+  touchFire = false;
+  touchSprint = false;
 
   private readonly surface: HTMLElement;
 
@@ -34,17 +38,16 @@ export class Input {
     window.addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement) return;
       this.keys.add(e.code);
-      if (!e.repeat) {
-        const a = ACTION_KEYS[e.code];
-        if (a) this.queued.push(a);
-        for (const h of this.keyHandlers) h(e.code);
-      }
+      if (!e.repeat) this.press(e.code);
       if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => {
       this.keys.clear();
       this.mouseDown = false;
+      this.touchFire = false;
+      this.touchSprint = false;
+      this.touchMove = { f: 0, r: 0 };
     });
     surface.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
@@ -60,8 +63,7 @@ export class Input {
     });
     document.addEventListener('mousemove', (e) => {
       if (!this.locked) return;
-      this.yaw -= e.movementX * this.sensitivity;
-      this.pitch = Math.max(-MAX_PITCH + 0.05, Math.min(MAX_PITCH - 0.05, this.pitch - e.movementY * this.sensitivity));
+      this.look(e.movementX * this.sensitivity, e.movementY * this.sensitivity);
     });
     document.addEventListener('pointerlockchange', () => {
       if (!this.locked) this.mouseDown = false;
@@ -70,6 +72,24 @@ export class Input {
 
   get locked(): boolean {
     return document.pointerLockElement === this.surface;
+  }
+
+  /** 시점 회전 (라디안). 오른쪽·아래가 + */
+  look(dYaw: number, dPitch: number): void {
+    this.yaw -= dYaw;
+    this.pitch = Math.max(-MAX_PITCH + 0.05, Math.min(MAX_PITCH - 0.05, this.pitch - dPitch));
+  }
+
+  /** 키를 한 번 누른 것과 같다 (키보드와 터치 버튼이 함께 쓴다) */
+  press(code: string): void {
+    const a = ACTION_KEYS[code];
+    if (a) this.queued.push(a);
+    for (const h of this.keyHandlers) h(code);
+  }
+
+  /** 행동을 바로 넣는다 (터치의 무기 바꾸기 등) */
+  pushAction(a: Action): void {
+    this.queued.push(a);
   }
 
   onKey(handler: (code: string) => void): void {
@@ -91,6 +111,11 @@ export class Input {
     const len = Math.hypot(f, r) || 1;
     f /= len;
     r /= len;
+    // 키보드 입력이 없으면 터치 조이스틱 (아날로그: 조금 밀면 천천히)
+    if (f === 0 && r === 0) {
+      f = this.touchMove.f;
+      r = this.touchMove.r;
+    }
     const fx = Math.sin(this.yaw);
     const fz = Math.cos(this.yaw);
     // 오른쪽 = forward × up = (-fz, fx)
@@ -98,11 +123,11 @@ export class Input {
   }
 
   get fire(): boolean {
-    return this.mouseDown;
+    return this.mouseDown || this.touchFire;
   }
 
   get sprint(): boolean {
-    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint;
   }
 
   takeActions(): Action[] {
