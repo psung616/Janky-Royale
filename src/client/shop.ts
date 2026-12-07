@@ -1,5 +1,5 @@
 /**
- * 상점 화면 (전체 화면): 경기로 모은 코인으로 스킨을 사고 장착한다.
+ * 상점 (메인 화면 오른쪽 칸에 들어간다 — home.ts): 경기로 모은 코인으로 스킨을 사고 장착한다.
  * 왼쪽은 고른 스킨을 3D 로 돌려 보는 미리보기, 오른쪽은 스킨 목록. 가격·목록은 data/economy.json.
  * 실제 구매·장착은 서버(/api/shop)가 처리하고, 결과로 받은 프로필을 보여 준다.
  */
@@ -110,19 +110,18 @@ class Preview {
 
 let preview: Preview | null = null;
 
-/** 상점을 root 에 그린다. back 은 '메인으로' 버튼 */
-export function showShop(root: HTMLElement, back: () => void): void {
+/** 상점을 root 안에 그린다. 돌려주는 함수를 부르면 정리한다(3D 미리보기 해제) */
+export function mountShop(root: HTMLElement): () => void {
   let profile = authProfile();
-  if (!profile) return back();
+  if (!profile) return () => {};
   let selected = profile.skin;
   let busy = false;
   /** 지금 미리보기에 띄운 스킨 */
   let shown = '';
 
   root.innerHTML = `
-    <div class="screen shop">
-      <header class="screen-head">
-        <button type="button" class="ghost" id="shop-back">← 메인으로</button>
+    <div class="shop">
+      <header class="pane-head">
         <h2>상점</h2>
         <div class="wallet" id="shop-wallet"></div>
       </header>
@@ -144,7 +143,6 @@ export function showShop(root: HTMLElement, back: () => void): void {
   const $ = (id: string) => root.querySelector<HTMLElement>(`#${id}`)!;
   preview?.dispose();
   preview = new Preview($('shop-canvas') as HTMLCanvasElement);
-  root.querySelector('.screen')!.addEventListener('keydown', (e) => e.stopPropagation());
 
   const say = (msg: string, ok = false) => {
     $('shop-msg').textContent = msg;
@@ -216,9 +214,8 @@ export function showShop(root: HTMLElement, back: () => void): void {
 
   render(profile);
 
-  $('shop-back').onclick = () => {
+  return () => {
     preview?.dispose();
     preview = null;
-    back();
   };
 }

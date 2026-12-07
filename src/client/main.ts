@@ -20,8 +20,9 @@ import { clientInfo, enterMobileFullscreen, isTouch, registerServiceWorker } fro
 import { TouchControls } from './touch.ts';
 import { bindSensControls, sensControlsHtml } from './settings.ts';
 import { Splash } from './splash.ts';
-import { authProfile, authToken, logout, patchProfile, refreshProfile, showAuthScreen, type AuthMode } from './auth.ts';
-import { coinText, earnHelp, showShop } from './shop.ts';
+import { authProfile, authToken, patchProfile, refreshProfile, showAuthScreen, type AuthMode } from './auth.ts';
+import { coinText } from './shop.ts';
+import { showHome } from './home.ts';
 import { Net } from './net.ts';
 import { Sound, type Sfx } from './sound.ts';
 import { World, type HeldInfo, type RenderPlayer, type ViewMode } from './world.ts';
@@ -191,40 +192,62 @@ function showIntro(): void {
   setTimeout(next, 3200);
 }
 
-function showTitle(error = ''): void {
-  screen = 'title';
-  hud.show(false);
-  useSplash(true);
-  const saved = localStorage.getItem(NAME_KEY) ?? '';
-  const me = authProfile();
-  overlay.hidden = false;
-  overlay.innerHTML = `
-    <div class="panel title">
-      <h1>${escapeHtml(GAME_TITLE)}</h1>
-      <p class="sub">${escapeHtml(GAME_SUBTITLE)}</p>
-      ${
-        me
-          ? `<p class="member">👤 <b>${escapeHtml(me.nickname)}</b> 님 <span class="member-id">(${escapeHtml(me.loginId)})</span> <button type="button" class="link" id="logout">로그아웃</button></p>
-             <p class="wallet-line">${coinText(me.coins)} <small>${escapeHtml(DATA.economy.currency.name)}</small> · 스킨 <b>${escapeHtml(DATA.economy.skins[me.skin]?.name ?? '')}</b></p>
-             <div class="menu-buttons"><button id="join" class="primary">게임 시작</button><button type="button" class="primary shop-btn" id="open-shop">🛒 상점</button></div>
-             <p class="sub small-note">💡 ${escapeHtml(DATA.economy.currency.name)} 얻는 법: ${escapeHtml(earnHelp())}</p>`
-          : `<label>이름 <input id="name" maxlength="12" value="${escapeHtml(saved)}" placeholder="닉네임" autocomplete="off" /></label>
-             <button id="join" class="primary">게스트로 접속</button>
-             <div class="auth-entry"><button type="button" class="ghost" data-auth="login">로그인</button><button type="button" class="ghost" data-auth="signup">회원가입</button></div>
-             <p class="sub small-note">로그인하면 경기마다 ${escapeHtml(DATA.economy.currency.name)}을 모아 상점에서 스킨을 살 수 있어요</p>`
-      }
-      ${error ? `<p class="error">${escapeHtml(error)}</p>` : ''}
-      ${isTouch ? TOUCH_HELP : ''}<div class="help"${isTouch ? ' hidden' : ''}>
+const PC_HELP = `
+      <div class="help">
         <div><kbd>W A S D</kbd> 이동 · <kbd>Shift</kbd> 달리기 · <kbd>마우스</kbd> 시점</div>
         <div><kbd>클릭</kbd> 사격·주먹질 · <kbd>R</kbd> 장전 · <kbd>1</kbd><kbd>2</kbd> 총 · <kbd>3</kbd> 근접 무기·주먹</div>
         <div><kbd>E</kbd> 줍기 · <kbd>H</kbd> 회복 · <kbd>M</kbd> 지도 · <kbd>Space</kbd> 점프·낙하</div>
         <div><kbd>V</kbd> 1인칭 / 3인칭 전환</div>
-      </div>
+      </div>`;
+
+/** 서버에 접속해 대기실로. 회원은 토큰을 실어 보내 계정 닉네임·스킨으로 들어간다 */
+async function joinGame(name: string, token: string | null): Promise<void> {
+  sound.unlock();
+  sound.play('click');
+  enterMobileFullscreen();
+  try {
+    await net.connect();
+    net.send({ t: 'hello', v: PROTOCOL_VERSION, name, client: clientInfo, ...(token ? { token } : {}) });
+    showLobby();
+  } catch {
+    showTitle('서버에 연결할 수 없습니다. 게임 서버가 켜져 있는지 확인하세요 (npm run dev).');
+  }
+}
+
+/** 첫 화면: 회원은 사이드바 메인 화면(home.ts), 게스트는 이름 입력 + 로그인·회원가입 */
+function showTitle(error = ''): void {
+  screen = 'title';
+  hud.show(false);
+  useSplash(true);
+  overlay.hidden = false;
+  const me = authProfile();
+  if (me) {
+    showHome(overlay, {
+      onStart: () => void joinGame(me.nickname, authToken()),
+      onLogout: () => showTitle(),
+      onChangePassword: () => showAuthScreen(overlay, 'reset-pw', () => showTitle()),
+      controlsHtml: isTouch ? TOUCH_HELP : PC_HELP,
+      sensKind: isTouch ? 'touch' : 'mouse',
+      error,
+    });
+    return;
+  }
+  const saved = localStorage.getItem(NAME_KEY) ?? '';
+  overlay.innerHTML = `
+    <div class="panel title">
+      <h1>${escapeHtml(GAME_TITLE)}</h1>
+      <p class="sub">${escapeHtml(GAME_SUBTITLE)}</p>
+      <label>이름 <input id="name" maxlength="12" value="${escapeHtml(saved)}" placeholder="닉네임" autocomplete="off" /></label>
+      <button id="join" class="primary">게스트로 접속</button>
+      <div class="auth-entry"><button type="button" class="ghost" data-auth="login">로그인</button><button type="button" class="ghost" data-auth="signup">회원가입</button></div>
+      <p class="sub small-note">로그인하면 경기마다 ${escapeHtml(DATA.economy.currency.name)}을 모아 상점에서 스킨을 살 수 있어요</p>
+      ${error ? `<p class="error">${escapeHtml(error)}</p>` : ''}
+      ${isTouch ? TOUCH_HELP : PC_HELP}
       ${sensControlsHtml(isTouch ? 'touch' : 'mouse')}
     </div>`;
-  const nameEl = document.getElementById('name') as HTMLInputElement | null;
+  const nameEl = $('name') as HTMLInputElement;
   bindSensControls(overlay);
-  if (nameEl && !isTouch) nameEl.focus(); // 모바일은 화면 키보드가 바로 뜨지 않게
+  if (!isTouch) nameEl.focus(); // 모바일은 화면 키보드가 바로 뜨지 않게
   for (const b of overlay.querySelectorAll<HTMLButtonElement>('[data-auth]')) {
     b.onclick = () => {
       sound.unlock();
@@ -232,37 +255,16 @@ function showTitle(error = ''): void {
       showAuthScreen(overlay, b.dataset.auth as AuthMode, () => showTitle());
     };
   }
-  const shopBtn = document.getElementById('open-shop');
-  if (shopBtn) {
-    shopBtn.onclick = () => {
-      sound.unlock();
-      sound.play('click');
-      showShop(overlay, () => showTitle());
-    };
-  }
-  const logoutBtn = document.getElementById('logout');
-  if (logoutBtn) logoutBtn.onclick = () => void logout().then(() => showTitle());
-  const join = async () => {
-    sound.unlock();
-    sound.play('click');
-    enterMobileFullscreen();
-    // 회원은 계정 닉네임 (서버도 토큰으로 확인해 닉네임을 쓴다), 게스트는 입력한 이름
-    const name = me ? me.nickname : nameEl?.value.trim() || `생존자${Math.floor(Math.random() * 900 + 100)}`;
-    if (!me) localStorage.setItem(NAME_KEY, name);
+  const join = () => {
+    const name = nameEl.value.trim() || `생존자${Math.floor(Math.random() * 900 + 100)}`;
+    localStorage.setItem(NAME_KEY, name);
     ($('join') as HTMLButtonElement).disabled = true;
-    try {
-      await net.connect();
-      const token = me ? authToken() : null;
-      net.send({ t: 'hello', v: PROTOCOL_VERSION, name, client: clientInfo, ...(token ? { token } : {}) });
-      showLobby();
-    } catch {
-      showTitle('서버에 연결할 수 없습니다. 게임 서버가 켜져 있는지 확인하세요 (npm run dev).');
-    }
+    void joinGame(name, null);
   };
   $('join').onclick = join;
   // 중괄호 필수: on* 속성 핸들러가 false 를 반환하면 브라우저가 기본 동작(글자 입력)을 취소한다
-  nameEl?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.isComposing) void join();
+  nameEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.isComposing) join();
   });
 }
 
