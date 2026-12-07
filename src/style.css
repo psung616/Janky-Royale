@@ -201,3 +201,33 @@ body.touch #overlay { overflow-y: auto; }
 @keyframes jr-logo-in { from { opacity: 0; transform: scale(1.25); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
 @keyframes jr-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes jr-hint { 50% { opacity: .35; } }
+
+/* ---- 회원 (RC-020) ---- */
+.panel.auth { width: min(460px, 94vw); }
+.panel.auth form { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.panel.auth label { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: center; margin: 6px 0; width: 100%; justify-content: stretch; }
+.panel.auth label span { text-align: right; color: #d6dee5; font-size: 15px; }
+.panel.auth input { width: 100%; box-sizing: border-box; font-size: 16px; }
+.panel.auth form > button.primary, .panel.auth .row { margin-top: 10px; }
+.panel.auth .sub { font-size: 14px; line-height: 1.5; }
+.panel.auth .auth-msg { min-height: 1.3em; margin: 10px 0 4px; font-size: 14px; }
+.panel.auth .auth-msg.ok { color: #7ee08f; }
+.panel.auth .auth-timer { margin: 4px 0 0; font-size: 13px; color: #ffd166; min-height: 1.2em; }
+.panel.auth .dev-code { margin: 6px auto; padding: 6px 10px; border: 1px dashed #ffd166; border-radius: 8px; font-size: 13px; color: #ffe2a0; display: inline-block; }
+.panel.auth .found-id { font-size: 26px; font-weight: 700; color: #ffd166; margin: 10px 0 16px; letter-spacing: 1px; }
+.panel button.ghost { font-size: 14px; padding: 8px 14px; border-radius: 10px; cursor: pointer; }
+.panel button.ghost:disabled { opacity: .45; cursor: default; }
+.auth-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin-top: 8px; }
+button.link { background: none; border: 0; color: #9fc7ff; cursor: pointer; font-size: 13px; padding: 2px; text-decoration: underline; text-underline-offset: 3px; }
+button.link:hover { color: #cfe3ff; }
+.panel .member { margin: 20px 0 12px; font-size: 18px; }
+.panel .member b { color: #ffd166; }
+.panel .member .member-id { color: #9aa8b5; font-size: 14px; }
+.panel .auth-entry { display: flex; gap: 10px; justify-content: center; margin-top: 12px; }
+@media (max-height: 480px) {
+  .panel.auth label { margin: 3px 0; }
+  .panel.auth .sub { font-size: 12px; margin: 2px 0; }
+  .panel.auth h2 { font-size: 20px; }
+  .panel.auth input { padding: 5px 10px; font-size: 15px; }
+  .panel.auth .auth-msg { margin: 4px 0 2px; }
+}

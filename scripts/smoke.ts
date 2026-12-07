@@ -15,7 +15,7 @@ const t0 = Date.now();
 const elapsed = () => ((Date.now() - t0) / 1000).toFixed(1);
 
 ws.on('open', () => {
-  ws.send(JSON.stringify({ t: 'hello', v: 7, name: '테스터', client: { kind: 'web', device: 'pc' } }));
+  ws.send(JSON.stringify({ t: 'hello', v: 8, name: '테스터', client: { kind: 'web', device: 'pc' } }));
   ws.send(JSON.stringify({ t: 'ready', ready: true }));
 });
 ws.on('message', (raw) => {

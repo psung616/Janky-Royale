@@ -20,6 +20,7 @@ import { clientInfo, enterMobileFullscreen, isTouch, registerServiceWorker } fro
 import { TouchControls } from './touch.ts';
 import { bindSensControls, sensControlsHtml } from './settings.ts';
 import { Splash } from './splash.ts';
+import { authProfile, authToken, logout, refreshProfile, showAuthScreen, type AuthMode } from './auth.ts';
 import { Net } from './net.ts';
 import { Sound, type Sfx } from './sound.ts';
 import { World, type HeldInfo, type RenderPlayer, type ViewMode } from './world.ts';
@@ -155,7 +156,8 @@ async function boot(): Promise<void> {
   if (text) text.textContent = '전장을 준비하는 중...';
   useSplash(true);
   // 전장 그림(약 350KB)을 다 받을 때까지 (느린 연결이면 최대 6초) + 깜빡이지 않게 최소 1.4초
-  await Promise.all([Promise.race([splash.ready, sleep(6000)]), sleep(Math.max(300, 1400 - performance.now()))]);
+  // 로그인 유지 확인도 함께 (만료된 토큰은 지운다)
+  await Promise.all([Promise.race([splash.ready, sleep(6000)]), Promise.race([refreshProfile(), sleep(3000)]), sleep(Math.max(300, 1400 - performance.now()))]);
   loading?.classList.add('ready');
   if (text) text.textContent = '준비 완료!';
   await sleep(400);
@@ -193,13 +195,19 @@ function showTitle(error = ''): void {
   hud.show(false);
   useSplash(true);
   const saved = localStorage.getItem(NAME_KEY) ?? '';
+  const me = authProfile();
   overlay.hidden = false;
   overlay.innerHTML = `
     <div class="panel title">
       <h1>${escapeHtml(GAME_TITLE)}</h1>
       <p class="sub">${escapeHtml(GAME_SUBTITLE)}</p>
-      <label>이름 <input id="name" maxlength="12" value="${escapeHtml(saved)}" placeholder="닉네임" autocomplete="off" /></label>
-      <button id="join" class="primary">접속하기</button>
+      ${
+        me
+          ? `<p class="member">👤 <b>${escapeHtml(me.nickname)}</b> 님 <span class="member-id">(${escapeHtml(me.loginId)})</span> <button type="button" class="link" id="logout">로그아웃</button></p>`
+          : `<label>이름 <input id="name" maxlength="12" value="${escapeHtml(saved)}" placeholder="닉네임" autocomplete="off" /></label>`
+      }
+      <button id="join" class="primary">${me ? '접속하기' : '게스트로 접속'}</button>
+      ${me ? '' : '<div class="auth-entry"><button type="button" class="ghost" data-auth="login">로그인</button><button type="button" class="ghost" data-auth="signup">회원가입</button></div>'}
       ${error ? `<p class="error">${escapeHtml(error)}</p>` : ''}
       ${isTouch ? TOUCH_HELP : ''}<div class="help"${isTouch ? ' hidden' : ''}>
         <div><kbd>W A S D</kbd> 이동 · <kbd>Shift</kbd> 달리기 · <kbd>마우스</kbd> 시점</div>
@@ -209,19 +217,30 @@ function showTitle(error = ''): void {
       </div>
       ${sensControlsHtml(isTouch ? 'touch' : 'mouse')}
     </div>`;
-  const nameEl = $('name') as HTMLInputElement;
+  const nameEl = document.getElementById('name') as HTMLInputElement | null;
   bindSensControls(overlay);
-  if (!isTouch) nameEl.focus(); // 모바일은 화면 키보드가 바로 뜨지 않게
+  if (nameEl && !isTouch) nameEl.focus(); // 모바일은 화면 키보드가 바로 뜨지 않게
+  for (const b of overlay.querySelectorAll<HTMLButtonElement>('[data-auth]')) {
+    b.onclick = () => {
+      sound.unlock();
+      sound.play('click');
+      showAuthScreen(overlay, b.dataset.auth as AuthMode, () => showTitle());
+    };
+  }
+  const logoutBtn = document.getElementById('logout');
+  if (logoutBtn) logoutBtn.onclick = () => void logout().then(() => showTitle());
   const join = async () => {
     sound.unlock();
     sound.play('click');
     enterMobileFullscreen();
-    const name = nameEl.value.trim() || `생존자${Math.floor(Math.random() * 900 + 100)}`;
-    localStorage.setItem(NAME_KEY, name);
+    // 회원은 계정 닉네임 (서버도 토큰으로 확인해 닉네임을 쓴다), 게스트는 입력한 이름
+    const name = me ? me.nickname : nameEl?.value.trim() || `생존자${Math.floor(Math.random() * 900 + 100)}`;
+    if (!me) localStorage.setItem(NAME_KEY, name);
     ($('join') as HTMLButtonElement).disabled = true;
     try {
       await net.connect();
-      net.send({ t: 'hello', v: PROTOCOL_VERSION, name, client: clientInfo });
+      const token = me ? authToken() : null;
+      net.send({ t: 'hello', v: PROTOCOL_VERSION, name, client: clientInfo, ...(token ? { token } : {}) });
       showLobby();
     } catch {
       showTitle('서버에 연결할 수 없습니다. 게임 서버가 켜져 있는지 확인하세요 (npm run dev).');
@@ -229,7 +248,7 @@ function showTitle(error = ''): void {
   };
   $('join').onclick = join;
   // 중괄호 필수: on* 속성 핸들러가 false 를 반환하면 브라우저가 기본 동작(글자 입력)을 취소한다
-  nameEl.addEventListener('keydown', (e) => {
+  nameEl?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.isComposing) void join();
   });
 }

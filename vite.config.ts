@@ -9,6 +9,7 @@ export default defineConfig({
     host: true,
     proxy: {
       '/ws': { target: `ws://localhost:${SERVER_PORT}`, ws: true },
+      '/api': { target: `http://localhost:${SERVER_PORT}` },
     },
   },
   test: {

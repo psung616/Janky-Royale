@@ -227,6 +227,12 @@ describe('프로토콜', () => {
     expect(parseClientMsg(JSON.stringify({ t: 'hello', v: 1, name: '<b>가나다라마바사아자차카타파</b>' }))).toEqual({ t: 'hello', v: 1, name: 'b가나다라마바사아자차카', client: pc });
   });
 
+  it('hello 의 회원 토큰은 64자리 16진수만 받는다', () => {
+    const tok = 'ab'.repeat(32);
+    expect(parseClientMsg(JSON.stringify({ t: 'hello', v: 8, name: '가', token: tok }))).toMatchObject({ token: tok });
+    expect(parseClientMsg(JSON.stringify({ t: 'hello', v: 8, name: '가', token: 'x' }))).not.toHaveProperty('token');
+  });
+
   it('hello 의 접속 환경(웹/앱, PC/모바일)을 읽고, 모르는 값은 웹·PC 로 본다', () => {
     const hello = (client: unknown) => parseClientMsg(JSON.stringify({ t: 'hello', v: 5, name: '가', client }));
     expect(hello({ kind: 'app', device: 'mobile' })).toMatchObject({ client: { kind: 'app', device: 'mobile' } });

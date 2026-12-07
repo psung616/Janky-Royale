@@ -12,3 +12,9 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "24"
+      # 배포에서는 인증번호를 화면에 보이지 않는다 (실제 메일 서비스를 붙이기 전엔 가입 불가)
+      - key: NODE_ENV
+        value: production
+      # Render 프록시 뒤라 접속자 IP 는 X-Forwarded-For 로 본다 (인증번호·로그인 횟수 제한용)
+      - key: TRUST_PROXY
+        value: "1"

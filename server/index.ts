@@ -11,9 +11,18 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Room } from './room.ts';
+import { ConsoleMailer } from './auth/mailer.ts';
+import { AuthService } from './auth/service.ts';
+import { JsonAccountStore } from './auth/store.ts';
+import { handleAuthRequest } from './auth/http.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const DIST = resolve(fileURLToPath(new URL('../dist', import.meta.url)));
+/** 회원 계정 임시 저장 파일 (DB 를 붙이기 전까지). ACCOUNTS_FILE 로 바꿀 수 있다 */
+const ACCOUNTS_FILE = process.env.ACCOUNTS_FILE ?? resolve(fileURLToPath(new URL('../.data/accounts.json', import.meta.url)));
+const mailer = new ConsoleMailer();
+// 실제 메일 서비스가 없으니, 개발 중에는 인증번호를 화면에도 보여 준다. 배포(NODE_ENV=production)에서는 보이지 않는다
+const auth = new AuthService(new JsonAccountStore(ACCOUNTS_FILE), mailer, { showDevCode: process.env.NODE_ENV !== 'production' });
 /** 프록시가 조용한 연결을 끊지 않게, 그리고 죽은 연결을 치우려고 주기적으로 핑을 보낸다 */
 const HEARTBEAT_MS = 25_000;
 const TYPES: Record<string, string> = {
@@ -70,12 +79,15 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
 }
 
 const server = createServer((req, res) => {
-  serveStatic(req, res).catch(() => {
-    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('없는 파일입니다. 클라이언트를 먼저 빌드하세요: npm run build');
-  });
+  handleAuthRequest(auth, req, res)
+    .then((done) => (done ? undefined : serveStatic(req, res)))
+    .catch(() => {
+      if (res.headersSent) return void res.end();
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('없는 파일입니다. 클라이언트를 먼저 빌드하세요: npm run build');
+    });
 });
 
-const room = new Room();
+const room = new Room(auth);
 // 큰 메시지(경기 시작 때 아이템 수천 개)만 압축한다. 작은 스냅숏은 압축 비용이 더 크다
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096, perMessageDeflate: { threshold: 8192 } });
 const alive = new WeakMap<WebSocket, boolean>();

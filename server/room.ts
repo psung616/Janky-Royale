@@ -7,6 +7,7 @@ import type { WebSocket } from 'ws';
 import { botName, DATA } from '../src/core/data.ts';
 import { createBrain } from '../src/core/bots.ts';
 import { createMatch, drainEvents, forfeitPlayer, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
+import type { AuthService } from './auth/service.ts';
 import { buildSnapshot, parseClientMsg, PROTOCOL_VERSION, results, selfState, type LobbyInfo, type ClientInfo, type LobbyState, type ServerMsg } from '../src/core/protocol.ts';
 
 interface QueuedInput {
@@ -26,6 +27,8 @@ interface Client {
   ack: number;
   /** 접속 환경 (hello 에서 받음, 서버 로그용) */
   client: ClientInfo | null;
+  /** 로그인한 회원이면 계정 번호 (게스트는 null) — 나중에 전적 저장에 쓴다 */
+  accountId: number | null;
 }
 
 /** 서버 로그용 접속 환경 글자: 예) '앱·모바일' */
@@ -52,12 +55,15 @@ export class Room {
   private readonly dt = 1 / DATA.match.tickRate;
   private readonly snapEvery = Math.max(1, Math.round(DATA.match.tickRate / DATA.match.snapshotRate));
 
-  constructor() {
+  private readonly auth: AuthService | null;
+
+  constructor(auth: AuthService | null = null) {
+    this.auth = auth;
     setInterval(() => this.update(), 1000 / DATA.match.tickRate / 2);
   }
 
   connect(ws: WebSocket): void {
-    const c: Client = { ws, id: this.nextClientId++, name: null, ready: false, playerId: null, queue: [], ack: 0, client: null };
+    const c: Client = { ws, id: this.nextClientId++, name: null, ready: false, playerId: null, queue: [], ack: 0, client: null, accountId: null };
     this.clients.add(c);
     ws.on('message', (data) => this.onMessage(c, data.toString()));
     ws.on('close', () => this.disconnect(c));
@@ -87,9 +93,12 @@ export class Room {
         return;
       }
       const first = c.name === null;
-      c.name = msg.name;
+      // 회원이면 이름은 계정의 닉네임 (토큰이 없거나 만료면 게스트로 보낸 이름)
+      const acc = this.auth?.accountFor(msg.token);
+      c.name = acc ? acc.nickname : msg.name;
+      c.accountId = acc ? acc.id : null;
       c.client = msg.client;
-      if (first) console.log(`[room] 접속: ${c.name} (${clientLabel(c.client)}) — 접속 중 ${this.humans().length}명`);
+      if (first) console.log(`[room] 접속: ${c.name} (${clientLabel(c.client)}${acc ? `, 회원 ${acc.loginId}` : ', 게스트'}) — 접속 중 ${this.humans().length}명`);
       if (this.state === 'lobby' && this.countdown === null) this.countdown = DATA.match.lobbyCountdownSec;
       this.broadcastLobby();
     } else if (msg.t === 'ready') {

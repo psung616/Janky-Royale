@@ -6,8 +6,9 @@ import type { Action, EndReason, GameEvent, Item, Match, Player } from './match.
 import { ACTIONS, aliveCount, heldId } from './match.ts';
 import type { LifeState } from './movement.ts';
 import type { AmmoType } from './data.ts';
+import { cleanNickname } from './account.ts';
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -19,7 +20,8 @@ export interface ClientInfo {
 }
 
 export type ClientMsg =
-  | { t: 'hello'; v: number; name: string; client: ClientInfo }
+  /** token: 로그인한 회원의 세션 토큰 (있으면 서버가 계정 닉네임을 이름으로 쓴다) */
+  | { t: 'hello'; v: number; name: string; client: ClientInfo; token?: string }
   /** 대기실 준비 / 준비 취소 */
   | { t: 'ready'; ready: boolean }
   /** 진행 중인 경기를 관전 */
@@ -186,10 +188,11 @@ export function parseClientMsg(raw: string): ClientMsg | null {
   const m = o as Record<string, unknown>;
   if (m.t === 'hello') {
     // 봇 접두어([BOT])로 시작하는 이름은 접두어를 떼어 봇으로 오인되지 않게 한다
-    const name = typeof m.name === 'string' ? m.name.replace(/[\u0000-\u001f<>]/g, '').replace(/^(\s*\[\s*bot\s*\]\s*)+/i, '').trim().slice(0, 12) : '';
+    const name = typeof m.name === 'string' ? cleanNickname(m.name) : '';
     const ci = typeof m.client === 'object' && m.client !== null ? (m.client as Record<string, unknown>) : {};
     const client: ClientInfo = { kind: ci.kind === 'app' ? 'app' : 'web', device: ci.device === 'mobile' ? 'mobile' : 'pc' };
-    return { t: 'hello', v: typeof m.v === 'number' ? m.v : 0, name: name || '이름없음', client };
+    const token = typeof m.token === 'string' && /^[0-9a-f]{64}$/.test(m.token) ? m.token : undefined;
+    return { t: 'hello', v: typeof m.v === 'number' ? m.v : 0, name: name || '이름없음', client, ...(token ? { token } : {}) };
   }
   if (m.t === 'ready') return { t: 'ready', ready: m.ready === true };
   if (m.t === 'spectate') return { t: 'spectate' };
