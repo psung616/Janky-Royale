@@ -4,8 +4,9 @@
  * 버튼은 키 코드로 Input.press 를 부르므로 키보드와 같은 길로 처리된다.
  */
 import type { Input } from './input.ts';
+import { settings } from './settings.ts';
 
-/** 시점 회전: 화면 1px 당 라디안 */
+/** 시점 회전: 화면 1px 당 라디안 (설정의 터치 감도 배율을 곱한다) */
 const LOOK_SENS = 0.0055;
 /** 조이스틱 반지름(px)과 달리기로 바뀌는 비율 */
 const STICK_R = 60;
@@ -129,7 +130,8 @@ export class TouchControls {
       this.base.classList.toggle('sprint', this.input.touchSprint);
       this.knob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
     } else {
-      this.input.look((e.clientX - r.lx) * LOOK_SENS, (e.clientY - r.ly) * LOOK_SENS);
+      const k = LOOK_SENS * settings.touch;
+      this.input.look((e.clientX - r.lx) * k, (e.clientY - r.ly) * k);
       r.lx = e.clientX;
       r.ly = e.clientY;
     }

@@ -17,6 +17,8 @@ export interface RenderPlayer {
   z: number;
   alt: number;
   yaw: number;
+  /** 조준 상하 각 (위 +). 머리·상체·총이 따라간다 */
+  pitch: number;
   life: number; // LIFE_CODES 인덱스
   weapon: number;
   armor: number;
@@ -408,7 +410,7 @@ export class World {
       } else if (pose === 'fall') {
         g.rotation.set(Math.PI / 2.3, rp.yaw, 0, 'YXZ');
       }
-      pm.human.animate(dt, life === 2 ? moved : 0, pose);
+      pm.human.animate(dt, life === 2 ? moved : 0, pose, rp.pitch);
     }
   }
 

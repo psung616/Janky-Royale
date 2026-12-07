@@ -176,3 +176,12 @@ body.touch #overlay { overflow-y: auto; }
   .results table { margin: 6px auto; }
   .results td, .results th { padding: 3px 8px; }
 }
+
+/* ---- 감도 설정 슬라이더 (RC-016) ---- */
+.sens { display: grid; grid-template-columns: auto 1fr 52px auto; align-items: center; gap: 10px; margin: 16px auto 0; max-width: 420px; font-size: 14px; color: #d9e3ec; }
+.sens label { margin: 0; white-space: nowrap; }
+.sens input[type=range] { width: 100%; accent-color: #ffd166; padding: 0; border: 0; background: none; }
+.sens output { font-weight: 700; color: #ffd166; text-align: right; }
+.sens-reset { font: inherit; font-size: 12px; padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,.35); background: transparent; color: #fff; cursor: pointer; }
+.settings-box { margin-top: 16px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,.1); }
+@media (max-height: 500px) { .sens { margin-top: 8px; font-size: 12px; } }

@@ -250,6 +250,13 @@ describe('프로토콜', () => {
     const s = buildSnapshot(m, []);
     expect(s.p.length).toBe(5 * PLAYER_FIELDS);
   });
+
+  it('스냅숏 마지막 필드는 조준 상하 각(다른 사람 화면의 머리·총 방향)', () => {
+    const m = createMatch(4, bots(2), DATA);
+    m.players[1]!.pitch = 0.4321;
+    const s = buildSnapshot(m, []);
+    expect(s.p[PLAYER_FIELDS + PLAYER_FIELDS - 1]).toBe(0.43);
+  });
 });
 
 describe('플레이어 탈락·나가기로 경기 종료', () => {

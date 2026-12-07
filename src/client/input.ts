@@ -3,6 +3,12 @@
  */
 import type { Action } from '../core/match.ts';
 import { MAX_PITCH } from '../core/protocol.ts';
+import { settings } from './settings.ts';
+
+/** 마우스 1px 당 회전(라디안) — 설정의 감도 배율(기본 1)을 곱한다 */
+const MOUSE_BASE = 0.0025;
+/** 한 번에 이만큼 넘게 튀는 값은 버린다 (Windows Chrome 포인터 잠금에서 가끔 수백 px 가 한꺼번에 들어오는 문제) */
+const SPIKE_PX = 400;
 
 const ACTION_KEYS: Record<string, Action> = {
   Space: 'jump',
@@ -21,7 +27,6 @@ export class Input {
   yaw = 0;
   /** 조준 상하 각(라디안, 위 +) */
   pitch = -0.08;
-  sensitivity = 0.0025;
   private readonly keys = new Set<string>();
   private queued: Action[] = [];
   private mouseDown = false;
@@ -32,6 +37,7 @@ export class Input {
   touchSprint = false;
 
   private readonly surface: HTMLElement;
+  private skipMove = 0;
 
   constructor(surface: HTMLElement) {
     this.surface = surface;
@@ -52,7 +58,7 @@ export class Input {
     surface.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
       // 잠금이 안 되는 환경에서도 사격은 되게 한다 (시점 회전만 잠금 필요)
-      if (!this.locked) surface.requestPointerLock()?.catch(() => {});
+      if (!this.locked) this.lock();
       this.mouseDown = true;
     });
     window.addEventListener('mouseup', (e) => {
@@ -63,11 +69,34 @@ export class Input {
     });
     document.addEventListener('mousemove', (e) => {
       if (!this.locked) return;
-      this.look(e.movementX * this.sensitivity, e.movementY * this.sensitivity);
+      // 잠금 직후 첫 이벤트는 커서가 가운데로 옮겨진 거리가 섞여 크게 튄다
+      if (this.skipMove > 0) {
+        this.skipMove--;
+        return;
+      }
+      if (Math.abs(e.movementX) > SPIKE_PX || Math.abs(e.movementY) > SPIKE_PX) return;
+      const k = MOUSE_BASE * settings.mouse;
+      this.look(e.movementX * k, e.movementY * k);
     });
     document.addEventListener('pointerlockchange', () => {
       if (!this.locked) this.mouseDown = false;
+      else this.skipMove = 1;
     });
+  }
+
+  /**
+   * 포인터 잠금. 가능하면 운영체제의 마우스 가속을 끈 원본 움직임(unadjustedMovement)을 받는다
+   * → 마우스를 움직인 거리와 시점이 도는 양이 항상 비례한다 (Windows '포인터 정확도 향상' 영향 없음).
+   */
+  private lock(): void {
+    const el = this.surface as HTMLElement & { requestPointerLock(o?: { unadjustedMovement?: boolean }): Promise<void> | void };
+    const fallback = () => Promise.resolve(el.requestPointerLock()).catch(() => {});
+    try {
+      const p = el.requestPointerLock({ unadjustedMovement: true });
+      if (p) p.catch(fallback);
+    } catch {
+      void fallback();
+    }
   }
 
   get locked(): boolean {

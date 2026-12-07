@@ -18,6 +18,7 @@ import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
 import { clientInfo, enterMobileFullscreen, isTouch, registerServiceWorker } from './platform.ts';
 import { TouchControls } from './touch.ts';
+import { bindSensControls, sensControlsHtml } from './settings.ts';
 import { Net } from './net.ts';
 import { Sound, type Sfx } from './sound.ts';
 import { World, type HeldInfo, type RenderPlayer, type ViewMode } from './world.ts';
@@ -151,8 +152,10 @@ function showTitle(error = ''): void {
         <div><kbd>E</kbd> 줍기 · <kbd>H</kbd> 회복 · <kbd>M</kbd> 지도 · <kbd>Space</kbd> 점프·낙하</div>
         <div><kbd>V</kbd> 1인칭 / 3인칭 전환</div>
       </div>
+      ${sensControlsHtml(isTouch ? 'touch' : 'mouse')}
     </div>`;
   const nameEl = $('name') as HTMLInputElement;
+  bindSensControls(overlay);
   if (!isTouch) nameEl.focus(); // 모바일은 화면 키보드가 바로 뜨지 않게
   const join = async () => {
     sound.unlock();
@@ -306,8 +309,8 @@ function showResults(winner: number | null, rows: ResultRow[], reason: EndReason
 function parseSnap(s: Snapshot): ParsedSnap {
   const players: ParsedSnap['players'] = new Map();
   for (let i = 0; i + PLAYER_FIELDS <= s.p.length; i += PLAYER_FIELDS) {
-    const [id, x, z, alt, yaw, hp, life, weapon, armor] = s.p.slice(i, i + PLAYER_FIELDS) as number[] as [number, number, number, number, number, number, number, number, number];
-    players.set(id, { id, x, z, alt, yaw, hp, life, weapon, armor });
+    const [id, x, z, alt, yaw, hp, life, weapon, armor, pitch] = s.p.slice(i, i + PLAYER_FIELDS) as number[] as [number, number, number, number, number, number, number, number, number, number];
+    players.set(id, { id, x, z, alt, yaw, hp, life, weapon, armor, pitch });
   }
   const zz = s.zone;
   return {
@@ -568,7 +571,9 @@ function openLeaveConfirm(): void {
         <button id="leave-yes" class="primary danger">나가기</button>
         <button id="leave-no" class="primary">계속하기</button>
       </div>
+      <div class="settings-box">${sensControlsHtml(isTouch ? 'touch' : 'mouse')}</div>
     </div>`;
+  bindSensControls(overlay);
   $('leave-yes').onclick = () => leaveGame();
   $('leave-no').onclick = () => {
     leaveConfirmOpen = false;
@@ -657,7 +662,7 @@ function interpolated(g: GameState): Map<number, Omit<RenderPlayer, 'color'> & {
     const pa = a.players.get(id) ?? pb;
     let dy = pb.yaw - pa.yaw;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    out.set(id, { ...pb, x: pa.x + (pb.x - pa.x) * k, z: pa.z + (pb.z - pa.z) * k, alt: pa.alt + (pb.alt - pa.alt) * k, yaw: pa.yaw + dy * k });
+    out.set(id, { ...pb, x: pa.x + (pb.x - pa.x) * k, z: pa.z + (pb.z - pa.z) * k, alt: pa.alt + (pb.alt - pa.alt) * k, yaw: pa.yaw + dy * k, pitch: pa.pitch + (pb.pitch - pa.pitch) * k });
   }
   return out;
 }
@@ -722,7 +727,9 @@ function frame(now: number): void {
   // 내 캐릭터는 예측 위치로 그린다
   if (g.you !== null && g.body && g.body.life !== 'plane' && g.body.life !== 'dead' && view) {
     const mine = list.find((p) => p.id === g.you);
-    if (mine) Object.assign(mine, { x: view.x, z: view.z, alt: view.alt, yaw: input.yaw, life: view.life });
+    // 몸·머리·총은 실제로 총알이 나가는 방향(3인칭은 조준점 기준으로 다시 잰 각)을 바라본다
+    const aim = g.aim ?? { yaw: input.yaw, pitch: input.pitch };
+    if (mine) Object.assign(mine, { x: view.x, z: view.z, alt: view.alt, yaw: aim.yaw, pitch: aim.pitch, life: view.life });
   }
   const meAliveNow = g.you !== null && !!g.body && g.body.life !== 'dead';
   const firstPerson = viewMode === 'first' && meAliveNow && g.body!.life === 'ground';

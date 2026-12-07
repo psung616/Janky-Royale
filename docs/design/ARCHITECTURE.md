@@ -14,7 +14,7 @@ src/core/        순수 게임 로직 — 서버·클라이언트 공유 (DOM·N
   zone.ts        자기장 단계·축소
   match.ts       매치 상태·1틱 진행(stepMatch)·3D 사격(헤드샷)·근접·피해·줍기(같은 층)·회복·사망·승패·나가기
   bots.ts        봇 AI (매치 RNG 사용 → 결정론). 문 경유 경로, 3D 시야, 위아래 조준
-  protocol.ts    메시지 타입(v6), 스냅숏 생성(첫 안전 구역 숨김), 클라이언트 메시지 검증
+  protocol.ts    메시지 타입(v7), 스냅숏 생성(첫 안전 구역 숨김), 클라이언트 메시지 검증
 server/          Node (ws)
   index.ts       HTTP(dist/ 정적 제공, /healthz) + WebSocket /ws (8KB 넘는 메시지만 압축)
   room.ts        대기실 → 매치 → 결과 순환, 30Hz 틱, 15Hz 스냅숏, 입력 큐, 빈 자리 봇
@@ -22,10 +22,11 @@ src/client/      브라우저
   main.ts        화면 전환(타이틀·대기실·게임·결과), 입력 전송, 예측·보정, 보간, 이벤트 처리, 3인칭 조준점 → 조준 각
   world.ts       three.js 장면(지형·플레이어·아이템·자기장·궤적), 3인칭(어깨 너머, 3D 충돌)·1인칭 카메라, 1인칭 손·총
   buildings.ts   core 건물 조각을 종류별 외벽 텍스처 + 정점색 메시로 합쳐 그림, 박공 지붕·차양·굴뚝 장식
-  humanoid.ts    관절 사람 모델 + 자세 애니메이션
+  humanoid.ts    관절 사람 모델 + 자세 애니메이션, 조준 상하 각(applyAim: 상체 40%·머리 60%·팔과 총)
   hud.ts         DOM HUD, 미니맵·전체 지도(건물 발자국), 대기실 화면, deviceIcon(🖥️/📱)
   input.ts       키보드·마우스·포인터 잠금 (yaw, pitch = 조준 각) + 터치 값(touchMove·touchFire·touchSprint), press(키 코드)
   touch.ts       모바일 터치 조작: 조이스틱·시점 끌기·버튼 (버튼 → Input.press 로 키보드와 같은 길)
+  settings.ts    감도 설정(마우스·터치 배율, localStorage)과 슬라이더 UI
   platform.ts    접속 환경 판별(웹/앱 = display-mode, PC/모바일 = pointer), 서비스 워커 등록, 모바일 전체 화면
 public/          그대로 dist/ 로 복사: manifest.webmanifest, sw.js(캐시 없음), icons/(scripts/make_icons.ts 로 생성)
   net.ts / sound.ts
@@ -49,9 +50,10 @@ tests/core/      Vitest (data-map.test.ts, match.test.ts)
 수송기 이동 → 봇 생각(입력 채움) → 플레이어별: 액션(줍기·장전·회복·교체·점프) → 이동(stepBody) → 타이머 → 사격·근접 → 자기장 진행·피해 → 종료 판정(생존자 1명 이하 또는 사람 전원 탈락).
 이벤트(`shot`·`melee`·`hit`·`kill`·`itemAdd/Del`·`zone`·`jump`·`land`…)는 `m.events` 에 쌓이고 서버가 스냅숏마다 꺼낸다.
 
-## 네트워크 (D-009, 프로토콜 v6)
+## 네트워크 (D-009, 프로토콜 v7)
 - C→S: `hello{v,name,client{kind:web|app,device:pc|mobile}}`, `ready{ready}`, `spectate`, `leave`, `input{seq,mx,mz,yaw,pitch,fire,sprint,act?}` (30Hz). `act` 의 `jump` 는 수송기 강하이자 땅 점프
 - S→C: `welcome{v,id}`, `lobby{players[{id,name,state,client?}],countdown,matchRunning,maxPlayers,match}`, `start{seed,roster[{id,name,color,bot,client?}],items,you,plane}`, `snap{time,phase,alive,plane,zone,p[],ev[],me?}`, `end{winner,reason,results}`
+- `snap.p` 는 사람마다 10칸: id, x, z, alt, yaw, hp, life, weapon, armor, pitch(조준 상하 각 — 머리·총 방향 표시)
 - `snap.me`(나에게만): ack·소지품·장전/회복 진행·처치·`vy`(점프 중 보정용)
 - 지도는 보내지 않는다: 양쪽이 `generateMap(seed)` 로 같은 섬을 만든다 (테스트로 보장).
 - 아이템은 `start` 에 전체(좌표 cm 반올림, 약 190KB → 압축), 이후 `itemAdd/itemDel` 이벤트로 변경분.

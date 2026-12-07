@@ -101,6 +101,8 @@ export class Humanoid {
   private phase = 0;
   private speed = 0;
   private breath = 0;
+  /** 이번 프레임에 무기를 겨눈 자세인가 (조준 각을 팔·총에도 입힌다) */
+  private aiming = false;
 
   constructor(id: number, color: number) {
     const skin = new THREE.MeshLambertMaterial({ color: SKIN[id % SKIN.length] });
@@ -219,13 +221,12 @@ export class Humanoid {
     this.punchRight = !this.punchRight;
   }
 
-  /** movedDist: 이번 프레임에 이동한 거리 */
-  animate(dt: number, movedDist: number, pose: Pose): void {
+  /** movedDist: 이번 프레임에 이동한 거리, aimPitch: 조준 상하 각(위 +) — 머리·상체·팔·총이 따라간다 */
+  animate(dt: number, movedDist: number, pose: Pose, aimPitch = 0): void {
     const instSpeed = dt > 0 ? movedDist / dt : 0;
     this.speed += (Math.min(instSpeed, 12) - this.speed) * Math.min(1, dt * 10);
     this.breath += dt;
     this.attackT = Math.max(0, this.attackT - dt);
-    const armed = this.held === 'gun';
     const L = this.legL.rotation;
     const R = this.legR.rotation;
     const AL = this.armL.rotation;
@@ -234,6 +235,7 @@ export class Humanoid {
     for (const g of [this.legL, this.legR, this.armL, this.armR, this.kneeL, this.kneeR, this.elbowL, this.elbowR, this.torso, this.head]) g.rotation.set(0, 0, 0);
     this.hips.position.y = 0.95;
     this.hips.rotation.set(0, 0, 0);
+    this.aiming = false;
 
     if (pose === 'fall') {
       // 스카이다이빙: 팔다리를 벌린다 (몸 전체는 world 가 앞으로 눕힌다)
@@ -275,6 +277,36 @@ export class Humanoid {
       return;
     }
 
+    this.groundPose(dt);
+    this.applyAim(Math.max(-1.2, Math.min(1.2, aimPitch)));
+  }
+
+  /**
+   * 조준 상하 각을 입힌다: 상체가 40%(허리를 굽힘), 머리가 나머지를 맡아 눈이 조준점을 본다.
+   * 무기를 겨눈 팔·총은 상체 기울기에 더해 나머지 각만큼 더 든다 → 총구가 조준 방향.
+   * (three.js: rotation.x 가 - 이면 앞쪽이 위로 들린다)
+   */
+  private applyAim(look: number): void {
+    const run = Math.max(0, Math.min(1, (this.speed - 5) / 3));
+    const follow = 1 - run * 0.7; // 전력 질주 중엔 조금만 따라간다
+    const body = look * 0.4 * follow;
+    const rest = look * 0.6 * follow;
+    this.torso.rotation.x -= body;
+    this.head.rotation.x -= rest;
+    if (this.aiming) {
+      this.armR.rotation.x -= rest;
+      this.armL.rotation.x -= rest;
+      this.gun.rotation.x -= rest;
+    }
+  }
+
+  /** 땅 위 자세 (걷기·달리기·무기별 팔) */
+  private groundPose(dt: number): void {
+    const armed = this.held === 'gun';
+    const L = this.legL.rotation;
+    const R = this.legR.rotation;
+    const AL = this.armL.rotation;
+    const AR = this.armR.rotation;
     const sp = this.speed;
     const run = Math.max(0, Math.min(1, (sp - 5) / 3)); // 0 걷기 ~ 1 전력 질주
     const amp = Math.min(1, sp / 4.5) * (0.55 + run * 0.4);
@@ -302,6 +334,7 @@ export class Humanoid {
     const atk = this.attackT > 0 ? Math.sin((1 - this.attackT / ATTACK_TIME) * Math.PI) : 0;
     if (this.held === 'fists' && (run < 0.5 || atk > 0)) {
       // 가드 자세: 두 주먹을 얼굴 앞에. 공격하면 한쪽 팔을 쭉 뻗는다
+      this.aiming = true;
       AL.x = -1.1;
       AR.x = -1.1;
       AL.z = -0.25;
@@ -334,6 +367,7 @@ export class Humanoid {
     }
     if (armed && run < 0.5) {
       // 총을 겨눈 자세: 오른팔 앞으로, 왼팔이 총열을 받친다
+      this.aiming = true;
       AR.x = -1.45;
       AR.y = -0.15;
       this.elbowR.rotation.x = -0.35;

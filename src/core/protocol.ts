@@ -7,7 +7,7 @@ import { ACTIONS, aliveCount, heldId } from './match.ts';
 import type { LifeState } from './movement.ts';
 import type { AmmoType } from './data.ts';
 
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -82,7 +82,7 @@ export interface Snapshot {
   plane: [number, number, number];
   /** [x, z, r, toX, toZ, toR, stage(0 대기/1 축소/2 끝), timer, phase] */
   zone: number[];
-  /** 플레이어마다 PLAYER_FIELDS 개씩 평탄화: id, x, z, alt, yaw, hp, life, weapon, armorLevel */
+  /** 플레이어마다 PLAYER_FIELDS 개씩 평탄화: id, x, z, alt, yaw, hp, life, weapon, armorLevel, pitch(조준 상하 각 — 캐릭터 머리·총 방향 표시용) */
   p: number[];
   ev: GameEvent[];
   me?: SelfState;
@@ -105,7 +105,7 @@ export type ServerMsg =
   | Snapshot
   | { t: 'end'; winner: number | null; reason: EndReason; results: ResultRow[] };
 
-export const PLAYER_FIELDS = 9;
+export const PLAYER_FIELDS = 10;
 export const LIFE_CODES: readonly LifeState[] = ['plane', 'air', 'ground', 'dead'];
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -134,6 +134,7 @@ export function buildSnapshot(m: Match, events: GameEvent[]): Omit<Snapshot, 'me
       LIFE_CODES.indexOf(pl.life),
       pl.life === 'ground' ? weapons.indexOf(heldId(pl)) : -1,
       pl.armor ? m.data.items.armor[pl.armor]!.level : 0,
+      r2(pl.pitch),
     );
   }
   return {
