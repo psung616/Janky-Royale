@@ -241,6 +241,17 @@ body.touch #overlay { overflow-y: auto; }
 @keyframes jr-logo-in { from { opacity: 0; transform: scale(1.25); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
 @keyframes jr-fade-in { from { opacity: 0; } to { opacity: 1; } }
 
+/* ---- 게임 로고 (RC-049): 대문자, 굵고 좁은 글꼴, 따뜻한 흰색 + 아래 금색 막대. 외부 글꼴 없이 기기 글꼴만 ---- */
+:root { --logo-font: 'Bahnschrift', 'DIN Condensed', 'Roboto Condensed', 'Arial Narrow', Impact, sans-serif; --logo-ink: #f1ebde; --logo-accent: #e3a83e; }
+.intro-logo, .panel h1, .home-top .home-logo { font-family: var(--logo-font); font-stretch: 75%; font-weight: 700; letter-spacing: .08em; color: var(--logo-ink);
+  -webkit-text-stroke: 0; text-shadow: 0 2px 0 #14110e, 0 6px 18px rgba(0,0,0,.6); }
+.intro-logo { display: inline-block; font-size: clamp(54px, 12vw, 132px); line-height: .95; text-shadow: 0 3px 0 #14110e, 0 4px 0 #3b3128, 0 14px 34px rgba(0,0,0,.75); }
+.intro-logo::after, .panel.title h1::after { content: ''; display: block; width: 36%; height: 5px; margin: .14em auto 0; background: var(--logo-accent);
+  box-shadow: 0 2px 0 #14110e; clip-path: polygon(3% 0, 100% 0, 97% 100%, 0 100%); }
+.panel.title h1::after { height: 3px; }
+.intro-sub, .panel.title .sub:first-of-type { letter-spacing: .32em; font-weight: 700; color: #e6dccb; }
+.home-top .home-logo { text-shadow: 0 2px 0 #14110e; border-left: 4px solid var(--logo-accent); padding-left: 10px; }
+
 /* ---- 회원 (RC-020) ---- */
 /* 회원 화면은 전체 화면 (RC-021): 화면 전체를 덮고 가운데에 입력 칸 */
 .panel.auth { position: fixed; inset: 0; width: auto; max-width: none; border-radius: 0; border: 0; margin: 0;
