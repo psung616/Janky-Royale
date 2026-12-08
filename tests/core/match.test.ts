@@ -30,7 +30,7 @@ describe('매치 (봇만)', () => {
       }
     }
     expect(swings).toBeGreaterThan(0);
-  }, 20_000); // 100명 매치 두 판 시뮬레이션 — PC 가 바쁘면 5초를 넘길 수 있다
+  }, 20_000); // 경기 인원 가득 찬 매치 두 판 시뮬레이션 — PC 가 바쁘면 5초를 넘길 수 있다
 
   it('끝까지 진행하면 우승자 1명이 남는다', () => {
     const m = createMatch(3, bots(DATA.match.maxPlayers), DATA);

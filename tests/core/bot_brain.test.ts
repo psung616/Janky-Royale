@@ -109,7 +109,7 @@ describe('두뇌 봇 경기', () => {
     expect(checked).toBeGreaterThan(50);
   });
 
-  it('두뇌 봇 100명도 끝까지 진행하고, 같은 시드면 같은 결과(결정론)', () => {
+  it('두뇌 봇만으로 한 판(경기 인원 가득)도 끝까지 진행하고, 같은 시드면 같은 결과(결정론)', () => {
     const net = seededNet(9);
     const play = () => {
       const m = createMatch(13, bots(DATA.match.maxPlayers), DATA);

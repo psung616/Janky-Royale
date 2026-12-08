@@ -1,7 +1,7 @@
 {
   "tickRate": 30,
   "snapshotRate": 15,
-  "maxPlayers": 100,
+  "maxPlayers": 50,
   "fillWithBots": true,
   "endWhenHumansOut": true,
   "lobbyCountdownSec": 20,
