@@ -4,6 +4,7 @@
  *   PORT=9000 npm start → 포트 변경 (Render 같은 호스팅은 PORT 를 넣어 준다)
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { extname, join, normalize, resolve, sep } from 'node:path';
@@ -13,16 +14,31 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { Room } from './room.ts';
 import { ConsoleMailer } from './auth/mailer.ts';
 import { AuthService } from './auth/service.ts';
-import { JsonAccountStore } from './auth/store.ts';
+import { JsonAccountStore, readStoreFile, type AccountStore } from './auth/store.ts';
+import { PgAccountStore } from './auth/pg_store.ts';
+import pg from 'pg';
 import { handleAuthRequest } from './auth/http.ts';
+import { AdminAuth, adminCredentialsFromEnv } from './admin/auth.ts';
+import { GitHubClient, githubConfigFromEnv } from './admin/github.ts';
+import { handleAdminRequest } from './admin/http.ts';
+import { AdminService } from './admin/service.ts';
+import { SettingsStore } from './admin/settings.ts';
+import { FILE_KEYS, SETTING_FILES, type Json, type SettingsFiles } from '../src/core/settings_scope.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const DIST = resolve(fileURLToPath(new URL('../dist', import.meta.url)));
-/** 회원 계정 임시 저장 파일 (DB 를 붙이기 전까지). ACCOUNTS_FILE 로 바꿀 수 있다 */
+/** 회원 계정 저장: DATABASE_URL(Neon Postgres)이 있으면 DB, 없으면 이 JSON 파일(개발용). ACCOUNTS_FILE 로 바꿀 수 있다 */
 const ACCOUNTS_FILE = process.env.ACCOUNTS_FILE ?? resolve(fileURLToPath(new URL('../.data/accounts.json', import.meta.url)));
+const PRODUCTION = process.env.NODE_ENV === 'production';
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+/** 게임 설정(data/*.json). 어드민이 바꾸면 다음 경기부터 새 값 (RC-037) */
+const settings = new SettingsStore(Object.fromEntries(FILE_KEYS.map((f) => [f, JSON.parse(readFileSync(join(ROOT, SETTING_FILES[f]), 'utf8')) as Json])) as SettingsFiles);
 const mailer = new ConsoleMailer();
 // 실제 메일 서비스가 없으니, 개발 중에는 인증번호를 화면에도 보여 준다. 배포(NODE_ENV=production)에서는 보이지 않는다
-const auth = new AuthService(new JsonAccountStore(ACCOUNTS_FILE), mailer, { showDevCode: process.env.NODE_ENV !== 'production' });
+/** 서버를 끌 때 DB 에 남은 것을 마저 쓴다 (DB 를 쓸 때만 채워짐) */
+let closeAccountStore: () => Promise<void> = async () => {};
+const accountStore = await openAccountStore();
+const auth = new AuthService(accountStore, mailer, { showDevCode: !PRODUCTION, economy: () => settings.current().economy });
 /** 프록시가 조용한 연결을 끊지 않게, 그리고 죽은 연결을 치우려고 주기적으로 핑을 보낸다 */
 const HEARTBEAT_MS = 25_000;
 const TYPES: Record<string, string> = {
@@ -57,7 +73,8 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
     res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     return;
   }
-  let file = normalize(join(DIST, urlPath));
+  // 어드민 화면은 별도 페이지 (dist/admin.html)
+  let file = normalize(join(DIST, urlPath === '/admin' || urlPath === '/admin/' ? '/admin.html' : urlPath));
   if (file !== DIST && !file.startsWith(DIST + sep)) {
     res.writeHead(403).end();
     return;
@@ -78,8 +95,15 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
   }
 }
 
+const room = new Room(auth, settings);
+const githubCfg = githubConfigFromEnv();
+const admin = new AdminService({ settings, github: githubCfg ? new GitHubClient(githubCfg) : null, room, production: PRODUCTION, dataDir: join(ROOT, 'data'), accounts: auth });
+const adminAuth = new AdminAuth(adminCredentialsFromEnv());
+void admin.loadRemote();
+
 const server = createServer((req, res) => {
-  handleAuthRequest(auth, req, res)
+  handleAdminRequest(adminAuth, admin, req, res)
+    .then((done) => (done ? true : handleAuthRequest(auth, req, res)))
     .then((done) => (done ? undefined : serveStatic(req, res)))
     .catch(() => {
       if (res.headersSent) return void res.end();
@@ -87,7 +111,6 @@ const server = createServer((req, res) => {
     });
 });
 
-const room = new Room(auth);
 // 큰 메시지(경기 시작 때 아이템 수천 개)만 압축한다. 작은 스냅숏은 압축 비용이 더 크다
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096, perMessageDeflate: { threshold: 8192 } });
 const alive = new WeakMap<WebSocket, boolean>();
@@ -109,17 +132,54 @@ const heartbeat = setInterval(() => {
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[server] 게임 서버 실행 중: http://localhost:${PORT}`);
+  console.log(
+    `[admin] 어드민: http://localhost:${PORT}/admin — ${adminAuth.enabled ? (adminAuth.devDefault ? '개발용 계정 admin / admin1234 (배포에선 ADMIN_ID·ADMIN_PASSWORD 환경변수)' : '환경변수 계정') : '꺼짐(ADMIN_ID·ADMIN_PASSWORD 없음)'} · 저장: ${admin.saveMode === 'github' ? `GitHub ${githubCfg!.repo}@${githubCfg!.branch}` : admin.saveMode === 'local' ? '이 PC 의 data/*.json' : '메모리(GitHub 미설정 — 재시작 시 사라짐)'}`,
+  );
   for (const list of Object.values(networkInterfaces())) {
     for (const a of list ?? []) if (a.family === 'IPv4' && !a.internal) console.log(`[server] 같은 네트워크의 친구는: http://${a.address}:${PORT}`);
   }
 });
 
-// 호스팅이 재배포할 때 보내는 종료 신호: 연결을 정리하고 끝낸다
+// 호스팅이 재배포할 때 보내는 종료 신호: 연결을 정리하고, DB 에 못 쓴 계정을 마저 쓰고 끝낸다
 for (const sig of ['SIGTERM', 'SIGINT'] as const) {
   process.on(sig, () => {
     clearInterval(heartbeat);
     for (const ws of wss.clients) ws.close(1001, '서버 재시작');
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 3000).unref();
+    setTimeout(() => process.exit(0), 8000).unref();
+    void closeAccountStore().finally(() => server.close(() => process.exit(0)));
   });
+}
+
+
+/**
+ * 계정 저장소 열기 (RC-041). DATABASE_URL 이 있으면 Postgres(Neon) — 다 읽기 전에는 서버를 열지 않는다
+ * (빈 저장소로 열면 새 가입이 DB 의 계정 번호와 겹칠 수 있어서). 잠든 Neon 이 깨는 동안을 위해 몇 번 다시 시도한다.
+ */
+async function openAccountStore(): Promise<AccountStore> {
+  const url = process.env.DATABASE_URL?.trim();
+  if (!url) {
+    if (PRODUCTION) console.warn('[db] DATABASE_URL 이 없어 회원 계정을 임시 파일에 저장합니다 — Render 무료는 재시작 때 지워집니다');
+    return new JsonAccountStore(ACCOUNTS_FILE);
+  }
+  // Neon 주소의 sslmode=require 는 pg 에서 verify-full 과 같다 → 경고 없이 그대로 쓰도록 이름만 바꿈
+  const connectionString = url.replace(/([?&]sslmode=)(require|prefer|verify-ca)\b/, '$1verify-full');
+  // 연결은 몇 개만, 놀면 10초 뒤 닫는다 → Neon 이 5분 뒤 잠들 수 있어 무료 컴퓨트 시간을 아낀다
+  const pool = new pg.Pool({ connectionString, max: 3, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 20_000 });
+  pool.on('error', (e) => console.warn(`[db] 연결 끊김(다시 연결함): ${e.message}`));
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const store = await PgAccountStore.open(pool, { seed: readStoreFile(ACCOUNTS_FILE) });
+      closeAccountStore = async () => {
+        await store.close();
+        await pool.end().catch(() => {});
+      };
+      console.log(`[db] 회원 계정 DB(Postgres) 연결 — ${store.all().length}명`);
+      return store;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (attempt >= 6) throw new Error(`[db] DB 에 연결하지 못했습니다: ${msg}`);
+      console.warn(`[db] DB 연결 실패 ${attempt}번째 (${msg}) — ${attempt * 2}초 뒤 다시`);
+      await new Promise((r) => setTimeout(r, attempt * 2000));
+    }
+  }
 }

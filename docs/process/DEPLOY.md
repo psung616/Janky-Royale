@@ -33,6 +33,42 @@ Vercel·Netlify 는 요청이 올 때만 잠깐 실행되는 서버리스 방식
 무료 모니터링 서비스(예: UptimeRobot)로 `https://<주소>/healthz` 를 10분마다 호출하면 깨어 있다.
 단, 월 750시간 한도 안에서만 무료(한 달 내내 켜 두면 약 744시간 — 서비스 하나면 맞음).
 
+## 어드민 화면 켜기 (RC-037)
+주소: **https://janky-royale.onrender.com/admin** — 게임과 별도 로그인. Render 대시보드 → 서비스 → **Environment** 에 아래를 넣고 저장(자동 재배포)한다. 값은 사람만 넣는다(비밀).
+
+| 변수 | 값 | 없으면 |
+|---|---|---|
+| `ADMIN_ID` | 관리자 아이디 (예: `boss`) | 어드민 로그인 불가 |
+| `ADMIN_PASSWORD` | 10자 이상 비밀번호 | 어드민 로그인 불가 |
+| `GITHUB_TOKEN` | GitHub 토큰 (아래) | 설정이 서버 메모리에만 — 재시작하면 사라짐, 재배포 값은 저장 불가, 봇 학습 불가 |
+| `GITHUB_REPO` | `psung616/Janky-Royale` | 위와 같음 |
+| `GITHUB_BRANCH` | (선택) 기본 `main` | |
+
+GitHub 토큰 만들기: GitHub → Settings → Developer settings → **Fine-grained tokens** → Generate new token → Repository access: *Only select repositories* → `Janky-Royale` → Permissions: **Contents: Read and write** + **Actions: Read and write**(봇 학습 실행, RC-039) — 나머지는 없음 → 만료일 지정 → 만든 토큰을 `GITHUB_TOKEN` 에 붙여 넣기. 만료되면 어드민 현황에 '저장소 보관 실패'가 뜬다 → 새 토큰으로 바꾼다.
+
+저장하면 어떻게 되나:
+- **다음 경기** 표시 값(봇·두뇌·무기 피해·자기장 단계·보상 등 서버만 쓰는 값): 다음 경기부터 바로. 커밋 메시지에 `[skip render]` 를 붙여 재배포하지 않는다. 서버가 다시 켜질 때(잠들기·재배포) 저장소 최신 파일을 가져와 이어 쓴다
+- **재배포** 표시 값(이동·지도·이름·색·장전 시간·스킨 등 게임 화면에도 들어 있는 값): 진행 중인 경기가 끝난 뒤 커밋 → Render 재배포(서버 1~2분 재시작, 접속자는 다시 들어와야 함)
+- 커밋 작성자는 'Janky Royale 어드민', 메시지는 `RC-037 어드민: …`. 되돌리려면 GitHub 에서 그 커밋을 revert
+
+### 봇 학습 (GitHub Actions, RC-039)
+- 어드민 → 봇 유형·학습 → 학습 시작 → GitHub Actions 의 `봇 두뇌 학습` 워크플로가 유형마다 돈다. 공개 저장소라 무료. 결과는 `training-results` 브랜치에 쌓이고 main 은 그대로(재배포 없음) → 어드민에서 비교 후 적용
+- 워크플로 파일이 **main 에 있어야** 실행된다(PR 을 합친 뒤부터). 토큰에 Actions 권한이 없으면 '실행 권한이 없습니다'가 뜬다
+- 손으로 돌리기: GitHub → Actions → 봇 두뇌 학습 → Run workflow (요청 번호는 아무 영문·숫자)
+
+## 회원 DB 연결 — Neon 무료 Postgres (RC-041)
+`DATABASE_URL` 이 없으면 회원·기록은 서버의 임시 파일에 저장되고 **Render 가 다시 켜질 때(재배포·잠들기) 사라진다.** 아래를 한 번 하면 DB 에 남는다.
+1. https://neon.com 가입 (GitHub 계정으로, 카드 없음) → **New project**
+   - 이름 아무거나(예: `janky-royale`), Postgres 버전 기본값
+   - **Region: AWS US West 2 (Oregon)** — Render 서비스 지역(render.yaml 에 지정 안 함 = 기본 Oregon)과 같은 곳이 빠르다. Render 지역을 바꿨다면 그 근처로
+2. 만든 뒤 **Connect** 버튼 → 연결 문자열(`postgresql://…neon.tech/neondb?sslmode=require…`)을 복사. Pooled(‑pooler 붙은 주소)·Direct 어느 쪽이든 된다
+3. Render → janky-royale → **Environment** → `DATABASE_URL` 에 붙여 넣고 저장 → 자동 재배포
+4. 확인: Render **Logs** 에 `[db] 회원 계정 DB(Postgres) 연결 — N명`. 어드민 → 회원 탭 안내가 'DB(Postgres)에 저장됩니다' 로 바뀜
+- 표(`jr_accounts`·`jr_sessions`)는 서버가 처음 켜질 때 스스로 만든다. Neon 콘솔 → Tables 에서 볼 수 있다(계정 내용은 `data` 칸 jsonb, 비밀번호는 해시만)
+- 무료 한도(2026-12): 프로젝트당 저장 1GB(회원 한 명 몇 KB → 수만 명), 컴퓨트 월 100 CU-시간, 5분 안 쓰면 잠들고 다음 요청에 깸(서버는 연결 실패 시 다시 시도). 넘으면 쓰기가 막힐 뿐 요금은 안 나간다
+- 서버는 DB 에 연결하기 전에는 열리지 않는다(약 40초 동안 6번 시도 → 실패하면 종료, Render 가 다시 띄움). 주소가 틀리면 Logs 에 `[db] DB 에 연결하지 못했습니다`
+- 연결 문자열은 비밀번호가 들어 있다 — 저장소·채팅에 붙이지 말고 Render Environment 에만
+
 ## 다른 무료 선택지
 | 서비스 | 특징 |
 |---|---|

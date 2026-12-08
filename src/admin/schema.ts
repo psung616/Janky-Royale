@@ -1,0 +1,206 @@
+/**
+ * 어드민 화면의 설정 설명표 (RC-037). 경로 → 이름·도움말·범위.
+ * 여기 없는 값도 화면에 자동으로 나온다(키 이름 그대로) — data/*.json 에 값을 더하면 바로 편집 가능.
+ * 이름을 붙이려면 여기에 한 줄 더하면 된다. '*' 는 아무 키(무기 id 등), 배열 번호에도 맞는다.
+ */
+
+export interface FieldMeta {
+  label: string;
+  help?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  /** 처음에 접어 둘 묶음 */
+  collapsed?: boolean;
+  /** 이 화면에서 숨김 (다른 탭에서 다룸) */
+  hidden?: boolean;
+}
+
+const M: Record<string, FieldMeta> = {
+  // ---------- 경기 ----------
+  'match.tickRate': { label: '서버 틱', unit: '회/초', help: '1초에 게임을 몇 번 계산할지. 화면 예측과 맞물려 있어 바꾸면 재배포' },
+  'match.snapshotRate': { label: '상태 전송', unit: '회/초', help: '화면에 상태를 보내는 횟수' },
+  'match.maxPlayers': { label: '최대 인원', unit: '명', min: 2, max: 100, step: 1, help: '빈 자리는 봇으로 채움' },
+  'match.fillWithBots': { label: '빈 자리를 봇으로 채우기' },
+  'match.endWhenHumansOut': { label: '사람이 모두 탈락하면 바로 끝내기' },
+  'match.lobbyCountdownSec': { label: '대기실 대기 시간', unit: '초', min: 3, max: 300, step: 1 },
+  'match.readyCountdownSec': { label: '모두 준비 후 시작까지', unit: '초', min: 1, max: 30, step: 1 },
+  'match.postMatchSec': { label: '결과 화면 시간', unit: '초', min: 3, max: 60, step: 1 },
+  'match.map': { label: '섬 만들기', help: '서버와 화면이 같은 시드로 같은 섬을 만든다 — 바꾸면 재배포', collapsed: true },
+  'match.map.size': { label: '섬 크기', unit: 'm' },
+  'match.map.towns': { label: '마을 수' },
+  'match.map.trees': { label: '나무 수' },
+  'match.map.rocks': { label: '바위 수' },
+  'match.map.crates': { label: '상자 수' },
+  'match.plane': { label: '수송기', collapsed: true },
+  'match.plane.altitude': { label: '비행 고도', unit: 'm' },
+  'match.plane.speed': { label: '비행 속도', unit: 'm/s' },
+  'match.player': { label: '플레이어 몸', help: '화면이 내 이동을 미리 계산(예측)하는 값 — 바꾸면 재배포', collapsed: true },
+  'match.player.maxHp': { label: '최대 체력' },
+  'match.player.walkSpeed': { label: '걷기 속도', unit: 'm/s', min: 1, max: 15, step: 0.1 },
+  'match.player.sprintSpeed': { label: '달리기 속도', unit: 'm/s', min: 1, max: 25, step: 0.1 },
+  'match.player.healingSpeed': { label: '회복 중 속도', unit: 'm/s' },
+  'match.player.jumpSpeed': { label: '점프 힘', unit: 'm/s' },
+  'match.player.gravity': { label: '중력', unit: 'm/s²' },
+  'match.player.headshotMult': { label: '머리 맞으면 피해 배수', unit: '×' },
+  'match.player.pickupRange': { label: '줍기 거리', unit: 'm' },
+  'match.zone': { label: '자기장' },
+  'match.zone.startRadius': { label: '처음 반경', unit: 'm', help: '화면이 시작할 때 그리는 값 — 재배포' },
+  'match.zone.firstRevealSec': { label: '첫 안전 구역 공개', unit: '초 뒤' },
+  'match.zone.phases': { label: '단계', help: '단계마다 기다림 → 줄어듦. 반경은 단계마다 작아져야 함' },
+  'match.zone.phases.*.waitSec': { label: '기다림', unit: '초', min: 0, step: 1 },
+  'match.zone.phases.*.shrinkSec': { label: '줄어드는 시간', unit: '초', min: 1, step: 1 },
+  'match.zone.phases.*.radius': { label: '목표 반경', unit: 'm', min: 0, step: 1 },
+  'match.zone.phases.*.dps': { label: '밖에 있으면 초당 피해', min: 0, step: 0.5 },
+
+  // ---------- 아이템 ----------
+  'items.weapons': { label: '총' },
+  'items.weapons.*.name': { label: '이름' },
+  'items.weapons.*.ammo': { label: '탄 종류', help: 'light · heavy · shell' },
+  'items.weapons.*.damage': { label: '한 발 피해', min: 0, step: 1 },
+  'items.weapons.*.pellets': { label: '한 번에 나가는 탄 수', min: 1, step: 1 },
+  'items.weapons.*.interval': { label: '발사 간격', unit: '초', min: 0.02, step: 0.01 },
+  'items.weapons.*.mag': { label: '탄창', unit: '발', min: 1, step: 1 },
+  'items.weapons.*.reload': { label: '장전 시간', unit: '초', min: 0.1, step: 0.1 },
+  'items.weapons.*.spread': { label: '탄 퍼짐', unit: 'rad', min: 0, step: 0.005 },
+  'items.weapons.*.range': { label: '사거리', unit: 'm', min: 1, step: 1 },
+  'items.weapons.*.auto': { label: '연사' },
+  'items.weapons.*.color': { label: '색' },
+  'items.melee': { label: '근접 무기' },
+  'items.melee.*.name': { label: '이름' },
+  'items.melee.*.damage': { label: '피해', min: 0, step: 1 },
+  'items.melee.*.interval': { label: '휘두르기 간격', unit: '초', min: 0.1, step: 0.05 },
+  'items.melee.*.range': { label: '닿는 거리', unit: 'm', min: 0.5, step: 0.1 },
+  'items.melee.*.arc': { label: '판정 각도', unit: 'rad', min: 0.1, step: 0.1 },
+  'items.melee.*.color': { label: '색' },
+  'items.ammo': { label: '탄약', collapsed: true },
+  'items.ammo.*.name': { label: '이름' },
+  'items.ammo.*.pickup': { label: '한 번에 줍는 양', min: 1, step: 1 },
+  'items.ammo.*.color': { label: '색' },
+  'items.armor': { label: '방어구', collapsed: true },
+  'items.armor.*.name': { label: '이름' },
+  'items.armor.*.level': { label: '등급', step: 1 },
+  'items.armor.*.reduction': { label: '피해 감소', min: 0, max: 0.95, step: 0.05, unit: '비율' },
+  'items.armor.*.color': { label: '색' },
+  'items.heals': { label: '회복약', collapsed: true },
+  'items.heals.*.name': { label: '이름' },
+  'items.heals.*.heal': { label: '회복량', min: 0, step: 1 },
+  'items.heals.*.maxHp': { label: '여기까지만 회복', min: 1, step: 1 },
+  'items.heals.*.time': { label: '쓰는 시간', unit: '초', min: 0.5, step: 0.5 },
+  'items.heals.*.color': { label: '색' },
+  'items.spawnWeights': { label: '바닥에 나오는 비율', help: '숫자가 클수록 자주 나옴 (상대 비율)' },
+  'items.ammoWithWeapon': { label: '총과 함께 나오는 탄창 수' },
+
+  // ---------- 봇 ----------
+  'bots.thinkInterval': { label: '생각 간격', unit: '초', min: 0.05, max: 2, step: 0.05, help: '짧을수록 빠르게 판단(서버 부담 조금 늘어남)' },
+  'bots.viewRange': { label: '시야 거리', unit: 'm', min: 5, max: 200, step: 1 },
+  'bots.reactionSec': { label: '반응 시간', unit: '초', min: 0, max: 3, step: 0.05, help: '적을 본 뒤 쏘기까지. 클수록 쉬움' },
+  'bots.aimErrorRad': { label: '조준 오차', unit: 'rad', min: 0, max: 0.6, step: 0.01, help: '클수록 덜 맞힘 = 쉬움' },
+  'bots.lootSearchRange': { label: '아이템 찾는 거리', unit: 'm', min: 5, max: 200, step: 1 },
+  'bots.healBelowHp': { label: '이 체력보다 낮으면 회복', min: 1, max: 100, step: 1 },
+  'bots.jumpWindow': { label: '수송기에서 뛰어내리는 구간', help: '경로의 몇 %~몇 % 사이 (0~1)' },
+  'bots.stuckSec': { label: '막혔다고 볼 시간', unit: '초', min: 0.2, step: 0.1 },
+  'bots.namePrefix': { label: '봇 이름 앞글자' },
+  // 두뇌 관련은 '봇 두뇌' 탭에서
+  'bots.brainShare': { label: '두뇌 봇 비율', hidden: true },
+  'bots.skillAimSpread': { label: '실력 폭', hidden: true },
+  'bots.brainTuning': { label: '두뇌 손잡이', hidden: true },
+  'bots.types': { label: '봇 유형', hidden: true },
+  'bots.training': { label: '학습 설정', hidden: true },
+
+  // ---------- 경제 ----------
+  'economy.currency': { label: '화폐', collapsed: true },
+  'economy.currency.name': { label: '이름' },
+  'economy.currency.icon': { label: '아이콘' },
+  'economy.signupCoins': { label: '가입하면 주는 코인', min: 0, step: 1 },
+  'economy.rewards': { label: '경기 보상' },
+  'economy.rewards.participation': { label: '참가 보상', min: 0, step: 1 },
+  'economy.rewards.perKill': { label: '처치마다', min: 0, step: 1 },
+  'economy.rewards.maxKills': { label: '처치 보상 최대 횟수', min: 0, step: 1 },
+  'economy.rewards.minSurviveSec': { label: '이만큼 버텨야 보상', unit: '초', min: 0, step: 1 },
+  'economy.rewards.placementBonus': { label: '순위 보상', help: '위에서부터 처음 맞는 하나. top 은 오름차순' },
+  'economy.rewards.placementBonus.*.top': { label: '이 순위 안', step: 1 },
+  'economy.rewards.placementBonus.*.coins': { label: '코인', step: 1 },
+  'economy.defaultSkin': { label: '기본 스킨 id' },
+  'economy.skins': { label: '스킨', help: '목록·가격은 상점 화면에도 들어가 있어 재배포', collapsed: true },
+  'economy.skins.*.price': { label: '가격', min: 0, step: 10 },
+  'economy.skins.*.name': { label: '이름' },
+  'economy.skins.*.desc': { label: '설명' },
+};
+
+/** 'a.b.c' 경로의 설명. 정확한 경로 → '*' 경로 순으로 찾는다 */
+export function metaFor(path: string[]): FieldMeta | undefined {
+  const exact = M[path.join('.')];
+  if (exact) return exact;
+  for (const [pat, meta] of Object.entries(M)) {
+    const ps = pat.split('.');
+    if (ps.length === path.length && ps.every((p, i) => p === '*' || p === path[i])) return meta;
+  }
+  return undefined;
+}
+
+/** 두뇌 행동 이름 (화면용) */
+export const ACTION_LABELS: Record<string, string> = {
+  fight: '교전',
+  charge: '돌격',
+  flee: '후퇴',
+  loot: '루팅',
+  zone: '자기장 이동',
+  heal: '회복',
+  reload: '장전',
+  roam: '배회',
+};
+
+export const ACTION_HELP: Record<string, string> = {
+  fight: '거리를 유지하며 좌우로 움직이고 쏜다',
+  charge: '적에게 곧장 달려든다(맨손이면 근접 공격)',
+  flee: '적에게서 멀어진다(적이 없으면 안전 구역 가운데로)',
+  loot: '가까운 필요한 아이템으로',
+  zone: '다음 안전 구역 안으로',
+  heal: '위험해도 회복약을 쓴다',
+  reload: '탄창이 덜 비어도 장전',
+  roam: '안전 구역 안을 돌아다닌다',
+};
+
+export const TRAIT_LABELS: Record<string, string> = { aggression: '공격성', caution: '신중함' };
+
+/** 두뇌 입력 이름 (화면용, 순서 = BRAIN_INPUTS) */
+export const INPUT_LABELS: Record<string, string> = {
+  hp: '내 체력',
+  armor: '방어구 등급',
+  hasGun: '쓸 수 있는 총',
+  gunRange: '총 사거리',
+  ammo: '남은 탄',
+  mag: '탄창',
+  hasMelee: '근접 무기',
+  heals: '회복약 개수',
+  canHeal: '지금 회복 가능',
+  enemySeen: '적이 보임',
+  enemyDist: '적과의 거리',
+  enemyRangeRatio: '사거리 대비 적 거리',
+  enemyHasGun: '적이 총을 가짐',
+  enemyHp: '적 체력',
+  nearbyEnemies: '주변 적 수',
+  hurt: '방금 맞음',
+  outsideZone: '자기장 밖 정도',
+  outsideNextZone: '다음 자기장 밖 정도',
+  zoneUrgency: '자기장 급함',
+  zoneDps: '자기장 피해',
+  aliveRatio: '남은 인원 비율',
+  lootNear: '근처 아이템',
+  busy: '장전·회복 중',
+  indoor: '건물 안',
+  aggression: '성격: 공격성',
+  caution: '성격: 신중함',
+  skill: '성격: 실력',
+};
+
+/** 학습 목표 설명 (봇 유형·학습 탭) */
+export const GOAL_FIELDS: { key: 'placement' | 'kills' | 'damage' | 'zoneDeath' | 'minEngage'; label: string; help: string; max: number; step: number; fmt: (v: number) => string }[] = [
+  { key: 'placement', label: '오래 살아남기', help: '순위가 높을수록 점수', max: 2, step: 0.05, fmt: (v) => v.toFixed(2) },
+  { key: 'kills', label: '처치', help: '처치 1번당 점수', max: 2, step: 0.05, fmt: (v) => v.toFixed(2) },
+  { key: 'damage', label: '딜', help: '피해 100 당 점수 = 값 × 100', max: 0.02, step: 0.001, fmt: (v) => `${(v * 100).toFixed(1)} / 100딜` },
+  { key: 'zoneDeath', label: '자기장 사망 벌점', help: '자기장에 죽으면 빼는 점수', max: 2, step: 0.05, fmt: (v) => `−${v.toFixed(2)}` },
+  { key: 'minEngage', label: '최소 교전 비율', help: '적이 보일 때 이보다 덜 싸우는 두뇌는 고르지 않음', max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` },
+];

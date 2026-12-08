@@ -12,10 +12,14 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.server.json",
     "test": "vitest run",
     "check": "npm run typecheck && npm test",
-    "sim": "node scripts/sim.ts"
+    "sim": "node scripts/sim.ts",
+    "train:bots": "node scripts/train_bots.ts",
+    "bench:bots": "node scripts/bench_bots.ts"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.2",
     "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
     "@types/three": "^0.187.0",
     "@types/ws": "^8.18.2",
     "typescript": "^7.0.2",
@@ -23,6 +27,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "pg": "^8.23.1",
     "three": "^0.187.0",
     "ws": "^8.23.1"
   },

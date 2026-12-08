@@ -17,17 +17,21 @@ import {
   cleanNickname,
   normalizeEmail,
   type AccountProfile,
+  type AccountStats,
   type CodePurpose,
+  type MatchRecord,
 } from '../../src/core/account.ts';
 import { DATA, type EconomyConfig } from '../../src/core/data.ts';
 import type { Mailer } from './mailer.ts';
-import type { Account, AccountStore } from './store.ts';
+import type { Account, AccountStore, StoreInfo } from './store.ts';
 
 const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 
 /** 인증번호 틀릴 수 있는 횟수, 인증 뒤 가입·재설정까지 주는 시간 */
 const CODE_MAX_TRIES = 5;
 const TICKET_TTL_MS = 15 * 60_000;
+/** 관리자가 만든 비밀번호 재설정 링크의 유효 시간 (RC-040) */
+const ADMIN_RESET_TTL_MS = 24 * 3600_000;
 /** 로그인 유지 기간 */
 const SESSION_TTL_MS = 30 * 24 * 3600_000;
 /** 한 IP 가 10분에 받을 수 있는 인증번호 수 */
@@ -110,11 +114,35 @@ export function equippedSkin(a: Account, eco: EconomyConfig = DATA.economy): str
   return ownedSkins(a, eco).includes(a.skin) ? a.skin : eco.defaultSkin;
 }
 
-export const profileOf = (a: Account): AccountProfile => ({ loginId: a.loginId, email: a.email, nickname: a.nickname, coins: a.coins, skins: ownedSkins(a), skin: equippedSkin(a) });
+export const profileOf = (a: Account): AccountProfile => ({ loginId: a.loginId, email: a.email, nickname: a.nickname, coins: a.coins, skins: ownedSkins(a), skin: equippedSkin(a), stats: a.stats });
+
+/** 관리자 화면용 회원 요약 — 비밀번호(해시 포함)는 절대 넣지 않는다 */
+export interface UserSummary {
+  id: number;
+  loginId: string;
+  nickname: string;
+  email: string;
+  createdAt: number;
+  lastLoginAt: number;
+  coins: number;
+  skins: number;
+  stats: AccountStats;
+  /** 관리자가 비밀번호를 초기화해 아직 새로 정하지 않음 */
+  pwReset: boolean;
+  pwResetAt: number;
+  sessions: number;
+}
+
+export interface UserDetail extends UserSummary {
+  skin: string;
+  recent: MatchRecord[];
+}
 
 export interface AuthOptions {
   /** 실제 메일이 없을 때 인증번호를 응답에 실어 화면에 보여 줄지 (개발용. 배포에서는 false) */
   showDevCode: boolean;
+  /** 지금 경제 설정 (어드민이 바꾼 가입 코인 등). 스킨 목록·가격은 화면과 맞춰야 해서 배포된 값(DATA) 그대로 */
+  economy?: () => EconomyConfig;
   now?: () => number;
 }
 
@@ -122,6 +150,7 @@ export class AuthService {
   private readonly store: AccountStore;
   private readonly mailer: Mailer;
   private readonly showDevCode: boolean;
+  private readonly economy: () => EconomyConfig;
   private readonly now: () => number;
   private readonly codes = new Map<string, PendingCode>();
   private readonly tickets = new Map<string, Ticket>();
@@ -132,6 +161,7 @@ export class AuthService {
     this.store = store;
     this.mailer = mailer;
     this.showDevCode = opts.showDevCode;
+    this.economy = opts.economy ?? (() => DATA.economy);
     this.now = opts.now ?? Date.now;
   }
 
@@ -214,20 +244,23 @@ export class AuthService {
     const passHash = await hashPassword(password);
     // 해시를 계산하는 사이 같은 인증표로 두 번 가입하지 못하게 다시 확인
     if (!this.tickets.delete(ticket) || this.store.byEmail(t.email) || this.store.byLoginId(loginId)) return { ok: false, error: '이미 처리된 요청입니다' };
-    const a = this.store.create({ email: t.email, loginId, nickname, passHash, createdAt: this.now(), coins: DATA.economy.signupCoins, skins: [], skin: DATA.economy.defaultSkin });
+    const a = this.store.create({ email: t.email, loginId, nickname, passHash, createdAt: this.now(), coins: this.economy().signupCoins, skins: [], skin: DATA.economy.defaultSkin });
     console.log(`[auth] 가입: ${a.loginId} (${a.nickname})`);
+    this.store.touchLogin(a.id, this.now()); // 가입하면 바로 로그인 상태
     return { ok: true, token: this.newSession(a), profile: profileOf(a) };
   }
 
   async resetPassword(ticket: string, password: string): Promise<AuthResult> {
+    // 메일 인증으로 받은 표(메모리) 또는 관리자가 만든 재설정 링크의 표(계정에 해시)
     const t = this.takeTicket(ticket, 'reset-pw');
-    if (!t) return { ok: false, error: '이메일 인증이 만료됐습니다. 처음부터 다시 해 주세요' };
+    const viaAdmin = t ? undefined : /^[0-9a-f]{64}$/.test(ticket) ? this.store.byResetHash(sha256(ticket), this.now()) : undefined;
+    if (!t && !viaAdmin) return { ok: false, error: '재설정 링크(이메일 인증)가 만료됐습니다. 처음부터 다시 해 주세요' };
     const bad = checkPassword(password);
     if (bad) return { ok: false, error: bad };
-    const a = this.store.byEmail(t.email);
+    const a = viaAdmin ?? this.store.byEmail(t!.email);
     if (!a) return { ok: false, error: '가입된 계정이 없습니다' };
     const passHash = await hashPassword(password);
-    if (!this.tickets.delete(ticket)) return { ok: false, error: '이미 처리된 요청입니다' };
+    if (t && !this.tickets.delete(ticket)) return { ok: false, error: '이미 처리된 요청입니다' };
     this.store.setPassword(a.id, passHash);
     this.store.removeSessionsOf(a.id); // 다른 기기의 로그인은 끊는다
     this.loginFails.clear(`acc:${a.id}`);
@@ -247,9 +280,11 @@ export class AuthService {
     if (!a || !good) {
       this.loginFails.add(`ip:${ip}`, now);
       if (a) this.loginFails.add(`acc:${a.id}`, now);
+      if (a && a.passHash === '') return { ok: false, error: '관리자가 비밀번호를 초기화했습니다. 받은 재설정 링크나 \'비밀번호 찾기\'로 새 비밀번호를 정하세요' };
       return { ok: false, error: '아이디(이메일) 또는 비밀번호가 맞지 않습니다' };
     }
     this.loginFails.clear(`acc:${a.id}`);
+    this.store.touchLogin(a.id, now);
     return { ok: true, token: this.newSession(a), profile: profileOf(a) };
   }
 
@@ -301,6 +336,73 @@ export class AuthService {
 
   accountById(id: number): Account | undefined {
     return this.store.byId(id);
+  }
+
+  // ---- 경기 기록 (RC-040) ----
+  /** 경기가 끝나면 게임 서버가 회원마다 부른다 */
+  recordMatch(accountId: number, r: MatchRecord): void {
+    this.store.recordMatch(accountId, r);
+  }
+
+  // ---- 관리자 (RC-040) — 비밀번호는 보여 주지 않는다 ----
+  private summary(a: Account): UserSummary {
+    return {
+      id: a.id,
+      loginId: a.loginId,
+      nickname: a.nickname,
+      email: a.email,
+      createdAt: a.createdAt,
+      lastLoginAt: a.lastLoginAt,
+      coins: a.coins,
+      skins: ownedSkins(a).length,
+      stats: a.stats,
+      pwReset: a.passHash === '',
+      pwResetAt: a.pwResetAt,
+      sessions: this.store.sessionCount(a.id),
+    };
+  }
+
+  /** 회원을 어디에 저장하는지 (관리자 화면 안내) */
+  storage(): StoreInfo {
+    return this.store.info?.() ?? { kind: 'memory' };
+  }
+
+  listUsers(): UserSummary[] {
+    return this.store.all().map((a) => this.summary(a));
+  }
+
+  userDetail(id: number): UserDetail | null {
+    const a = this.store.byId(id);
+    return a ? { ...this.summary(a), skin: equippedSkin(a), recent: a.recent } : null;
+  }
+
+  /**
+   * 관리자 비밀번호 초기화: 지금 비밀번호로는 로그인 불가 + 모든 기기 로그아웃 + 24시간짜리 재설정 표(ticket).
+   * 메일 서비스가 있으면 사용자에게 링크를 보내고, 없으면 링크를 돌려줘 관리자가 전달한다.
+   * 어느 쪽이든 관리자는 비밀번호를 볼 수 없다(새 비밀번호는 사용자가 정한다).
+   */
+  async adminResetPassword(id: number, linkBase: string): Promise<AuthResult<{ mailed: boolean; link?: string; expiresAt: number }>> {
+    const a = this.store.byId(id);
+    if (!a) return { ok: false, error: '없는 회원입니다' };
+    const now = this.now();
+    const ticket = randomBytes(32).toString('hex');
+    const expiresAt = now + ADMIN_RESET_TTL_MS;
+    // 표는 해시만 계정에 저장 → 서버가 다시 켜져도(계정 파일이 남아 있으면) 링크가 산다. 예전 링크는 덮어써져 무효
+    this.store.clearPassword(a.id, now, sha256(ticket), expiresAt);
+    this.store.removeSessionsOf(a.id);
+    for (const [k, t] of this.tickets) if (t.email === a.email && t.purpose === 'reset-pw') this.tickets.delete(k);
+    const link = `${linkBase.replace(/\/$/, '')}/?reset=${ticket}`;
+    let mailed = false;
+    if (this.mailer.real && this.mailer.sendResetLink) {
+      try {
+        await this.mailer.sendResetLink(a.email, link);
+        mailed = true;
+      } catch {
+        mailed = false;
+      }
+    }
+    console.log(`[auth] 관리자 비밀번호 초기화: ${a.loginId}${mailed ? ' (재설정 링크 메일 발송)' : ''}`);
+    return { ok: true, mailed, expiresAt, ...(mailed ? {} : { link }) };
   }
 
   logout(token: string): void {
