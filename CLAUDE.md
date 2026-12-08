@@ -45,6 +45,7 @@ npm run sim        # 봇만으로 한 판 시뮬레이션 (밸런스 측정): np
 npm run train:bots # 봇 MLP 두뇌 학습 → data/bot_brain.json (RC-036, D-016). 입력·행동 목록을 바꾸면 꼭 다시 학습
 npm run bench:bots # 두뇌 봇 vs 규칙 봇 반반 대결: npm run bench:bots -- [판 수]
 node scripts/smoke.ts [포트]   # 실행 중인 서버에 접속해 착지·점프까지 확인
+# 어드민: http://localhost:8787/admin (npm start, 개발 계정 admin / admin1234) · 개발 서버는 http://localhost:5173/admin.html
 ```
 
 배포: Render 무료 플랜 (`render.yaml`, 절차는 `docs/process/DEPLOY.md`) — **https://janky-royale.onrender.com** (2026-12-08 연결, `main` push 마다 자동 재배포)

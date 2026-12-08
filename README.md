@@ -54,6 +54,7 @@ npm start         # http://localhost:8787 (서버가 dist/ 도 제공)
 | `npm run train:bots -- [--gens 150 --pop 16 --matches 6]` | 봇 MLP 두뇌 학습 → `data/bot_brain.json` (따라 하기 → 진화 → 처음 보는 맵에서 확인, 약 20분) |
 | `npm run bench:bots -- [판 수]` | 두뇌 봇 vs 규칙 봇 반반 대결로 실력 비교 + 판단 1회 계산 시간 |
 | `node scripts/smoke.ts [포트]` | 실행 중인 서버에 접속 → 준비 → 강하 → 착지 → 점프까지 확인 |
+| 어드민 화면 | `npm start` 후 http://localhost:8787/admin (개발 계정 admin / admin1234, 개발 서버는 :5173/admin.html). 배포는 Render 환경변수 필요 — `docs/process/DEPLOY.md` |
 
 ## 조작
 | 입력 | 동작 |

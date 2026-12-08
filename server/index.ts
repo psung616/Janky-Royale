@@ -4,6 +4,7 @@
  *   PORT=9000 npm start → 포트 변경 (Render 같은 호스팅은 PORT 를 넣어 준다)
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { networkInterfaces } from 'node:os';
 import { extname, join, normalize, resolve, sep } from 'node:path';
@@ -15,14 +16,24 @@ import { ConsoleMailer } from './auth/mailer.ts';
 import { AuthService } from './auth/service.ts';
 import { JsonAccountStore } from './auth/store.ts';
 import { handleAuthRequest } from './auth/http.ts';
+import { AdminAuth, adminCredentialsFromEnv } from './admin/auth.ts';
+import { GitHubClient, githubConfigFromEnv } from './admin/github.ts';
+import { handleAdminRequest } from './admin/http.ts';
+import { AdminService } from './admin/service.ts';
+import { SettingsStore } from './admin/settings.ts';
+import { FILE_KEYS, SETTING_FILES, type Json, type SettingsFiles } from '../src/core/settings_scope.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const DIST = resolve(fileURLToPath(new URL('../dist', import.meta.url)));
 /** 회원 계정 임시 저장 파일 (DB 를 붙이기 전까지). ACCOUNTS_FILE 로 바꿀 수 있다 */
 const ACCOUNTS_FILE = process.env.ACCOUNTS_FILE ?? resolve(fileURLToPath(new URL('../.data/accounts.json', import.meta.url)));
+const PRODUCTION = process.env.NODE_ENV === 'production';
+const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+/** 게임 설정(data/*.json). 어드민이 바꾸면 다음 경기부터 새 값 (RC-037) */
+const settings = new SettingsStore(Object.fromEntries(FILE_KEYS.map((f) => [f, JSON.parse(readFileSync(join(ROOT, SETTING_FILES[f]), 'utf8')) as Json])) as SettingsFiles);
 const mailer = new ConsoleMailer();
 // 실제 메일 서비스가 없으니, 개발 중에는 인증번호를 화면에도 보여 준다. 배포(NODE_ENV=production)에서는 보이지 않는다
-const auth = new AuthService(new JsonAccountStore(ACCOUNTS_FILE), mailer, { showDevCode: process.env.NODE_ENV !== 'production' });
+const auth = new AuthService(new JsonAccountStore(ACCOUNTS_FILE), mailer, { showDevCode: !PRODUCTION, economy: () => settings.current().economy });
 /** 프록시가 조용한 연결을 끊지 않게, 그리고 죽은 연결을 치우려고 주기적으로 핑을 보낸다 */
 const HEARTBEAT_MS = 25_000;
 const TYPES: Record<string, string> = {
@@ -57,7 +68,8 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
     res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
     return;
   }
-  let file = normalize(join(DIST, urlPath));
+  // 어드민 화면은 별도 페이지 (dist/admin.html)
+  let file = normalize(join(DIST, urlPath === '/admin' || urlPath === '/admin/' ? '/admin.html' : urlPath));
   if (file !== DIST && !file.startsWith(DIST + sep)) {
     res.writeHead(403).end();
     return;
@@ -78,8 +90,15 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
   }
 }
 
+const room = new Room(auth, settings);
+const githubCfg = githubConfigFromEnv();
+const admin = new AdminService({ settings, github: githubCfg ? new GitHubClient(githubCfg) : null, room, production: PRODUCTION, dataDir: join(ROOT, 'data') });
+const adminAuth = new AdminAuth(adminCredentialsFromEnv());
+void admin.loadRemote();
+
 const server = createServer((req, res) => {
-  handleAuthRequest(auth, req, res)
+  handleAdminRequest(adminAuth, admin, req, res)
+    .then((done) => (done ? true : handleAuthRequest(auth, req, res)))
     .then((done) => (done ? undefined : serveStatic(req, res)))
     .catch(() => {
       if (res.headersSent) return void res.end();
@@ -87,7 +106,6 @@ const server = createServer((req, res) => {
     });
 });
 
-const room = new Room(auth);
 // 큰 메시지(경기 시작 때 아이템 수천 개)만 압축한다. 작은 스냅숏은 압축 비용이 더 크다
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096, perMessageDeflate: { threshold: 8192 } });
 const alive = new WeakMap<WebSocket, boolean>();
@@ -109,6 +127,9 @@ const heartbeat = setInterval(() => {
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`[server] 게임 서버 실행 중: http://localhost:${PORT}`);
+  console.log(
+    `[admin] 어드민: http://localhost:${PORT}/admin — ${adminAuth.enabled ? (adminAuth.devDefault ? '개발용 계정 admin / admin1234 (배포에선 ADMIN_ID·ADMIN_PASSWORD 환경변수)' : '환경변수 계정') : '꺼짐(ADMIN_ID·ADMIN_PASSWORD 없음)'} · 저장: ${admin.saveMode === 'github' ? `GitHub ${githubCfg!.repo}@${githubCfg!.branch}` : admin.saveMode === 'local' ? '이 PC 의 data/*.json' : '메모리(GitHub 미설정 — 재시작 시 사라짐)'}`,
+  );
   for (const list of Object.values(networkInterfaces())) {
     for (const a of list ?? []) if (a.family === 'IPv4' && !a.internal) console.log(`[server] 같은 네트워크의 친구는: http://${a.address}:${PORT}`);
   }

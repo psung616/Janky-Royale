@@ -12,5 +12,21 @@
   "stuckSec": 1.2,
   "brainShare": 1,
   "skillAimSpread": 0.5,
+  "brainTuning": {
+    "actionBias": {
+      "fight": 0,
+      "charge": 0,
+      "flee": 0,
+      "loot": 0,
+      "zone": 0,
+      "heal": 0,
+      "reload": 0,
+      "roam": 0
+    },
+    "personaStrength": {
+      "aggression": 0,
+      "caution": 0
+    }
+  },
   "namePrefix": "[BOT]"
 }

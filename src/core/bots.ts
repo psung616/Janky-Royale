@@ -6,7 +6,7 @@
  *  - 규칙 봇: 아래 ruleThink 의 if 문 (두뇌 파일이 비었거나 brainShare 밖인 봇, 학습의 출발점)
  * 이동·조준·사격·길찾기는 두 방식이 같은 코드를 쓴다.
  */
-import { BRAIN_ACTIONS, decide, hash01, personaFor, type BrainAction, type BrainNet, type Persona } from './bot_brain.ts';
+import { BRAIN_ACTIONS, decideTuned, hash01, personaFor, type BrainAction, type BrainNet, type Persona } from './bot_brain.ts';
 import type { AmmoType } from './data.ts';
 import { buildingAt, hasLineOfSight, type MapData } from './map.ts';
 import type { Item, Match, Player } from './match.ts';
@@ -418,7 +418,7 @@ function think(m: Match, p: Player, b: BotBrain): void {
 
   if (b.net) {
     const obs = observe(m, p, b, enemy);
-    const act = decide(b.net, obs);
+    const act = decideTuned(b.net, obs, cfg.brainTuning, b.persona);
     b.trace?.(obs, act);
     b.lastAction = brainThink(m, p, b, enemy, act);
   } else {

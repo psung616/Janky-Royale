@@ -113,6 +113,59 @@ export function decide(net: BrainNet, input: readonly number[]): number {
   return argmax(forward(net, input));
 }
 
+/**
+ * 학습 없이 행동 성향을 조정하는 손잡이 (data/bots.json 의 brainTuning, 어드민 화면에서 조정 — RC-037).
+ * 두뇌 출력(행동별 점수)에 더한 뒤 가장 큰 행동을 고른다. 점수 차이는 보통 5 안팎이라 ±5 면 꽤 바뀐다.
+ * 새 손잡이를 더할 땐 이 인터페이스 + applyTuning + data.ts 검사 + 어드민 화면 설명(src/admin/schema.ts)에 넣는다.
+ */
+export interface BrainTuning {
+  /** 행동별 점수 더하기 (+ = 더 자주 고름) */
+  actionBias: Partial<Record<BrainAction, number>>;
+  /** 성격이 행동에 주는 영향 세기 (0 = 두뇌가 배운 그대로) */
+  personaStrength: { aggression: number; caution: number };
+}
+
+/** 성격 1단위(-1~1)가 행동 점수에 주는 방향. 세기는 personaStrength 가 곱해진다 */
+export const PERSONA_EFFECTS: Record<keyof BrainTuning['personaStrength'], Partial<Record<BrainAction, number>>> = {
+  aggression: { fight: 1, charge: 1, flee: -1 },
+  caution: { flee: 1, heal: 1, fight: -1 },
+};
+
+/** 행동 점수에 손잡이를 적용한다 (제자리 수정) */
+export function applyTuning(logits: number[], tuning: BrainTuning | undefined, persona: Persona): number[] {
+  if (!tuning) return logits;
+  for (const [a, v] of Object.entries(tuning.actionBias)) {
+    const i = BRAIN_ACTIONS.indexOf(a as BrainAction);
+    if (i >= 0 && v) logits[i]! += v;
+  }
+  for (const [trait, strength] of Object.entries(tuning.personaStrength) as [keyof BrainTuning['personaStrength'], number][]) {
+    if (!strength) continue;
+    const centered = (persona[trait] - 0.5) * 2; // -1 ~ 1
+    for (const [a, dir] of Object.entries(PERSONA_EFFECTS[trait])) logits[BRAIN_ACTIONS.indexOf(a as BrainAction)]! += strength * centered * dir!;
+  }
+  return logits;
+}
+
+/** 손잡이까지 적용한 행동 고르기 (게임에서 쓰는 것) */
+export function decideTuned(net: BrainNet, input: readonly number[], tuning: BrainTuning | undefined, persona: Persona): number {
+  return argmax(applyTuning(forward(net, input), tuning, persona));
+}
+
+/** 손잡이 값 검사 */
+export function validateTuning(t: BrainTuning | undefined): string[] {
+  if (!t) return [];
+  const errors: string[] = [];
+  for (const [a, v] of Object.entries(t.actionBias ?? {})) {
+    if (!BRAIN_ACTIONS.includes(a as BrainAction)) errors.push(`bots.brainTuning.actionBias: 모르는 행동 ${a}`);
+    if (!Number.isFinite(v) || Math.abs(v) > 50) errors.push(`bots.brainTuning.actionBias.${a}: -50~50 숫자여야 함`);
+  }
+  for (const [k, v] of Object.entries(t.personaStrength ?? {})) {
+    if (!(k in PERSONA_EFFECTS)) errors.push(`bots.brainTuning.personaStrength: 모르는 성격 ${k}`);
+    if (!Number.isFinite(v) || v < 0 || v > 50) errors.push(`bots.brainTuning.personaStrength.${k}: 0~50 숫자여야 함`);
+  }
+  return errors;
+}
+
 /** 가중치 파일 검사. 문제 목록을 돌려준다 (빈 배열 = 정상) */
 export function validateNet(net: BrainNet): string[] {
   const errors: string[] = [];

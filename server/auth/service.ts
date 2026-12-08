@@ -115,6 +115,8 @@ export const profileOf = (a: Account): AccountProfile => ({ loginId: a.loginId, 
 export interface AuthOptions {
   /** 실제 메일이 없을 때 인증번호를 응답에 실어 화면에 보여 줄지 (개발용. 배포에서는 false) */
   showDevCode: boolean;
+  /** 지금 경제 설정 (어드민이 바꾼 가입 코인 등). 스킨 목록·가격은 화면과 맞춰야 해서 배포된 값(DATA) 그대로 */
+  economy?: () => EconomyConfig;
   now?: () => number;
 }
 
@@ -122,6 +124,7 @@ export class AuthService {
   private readonly store: AccountStore;
   private readonly mailer: Mailer;
   private readonly showDevCode: boolean;
+  private readonly economy: () => EconomyConfig;
   private readonly now: () => number;
   private readonly codes = new Map<string, PendingCode>();
   private readonly tickets = new Map<string, Ticket>();
@@ -132,6 +135,7 @@ export class AuthService {
     this.store = store;
     this.mailer = mailer;
     this.showDevCode = opts.showDevCode;
+    this.economy = opts.economy ?? (() => DATA.economy);
     this.now = opts.now ?? Date.now;
   }
 
@@ -214,7 +218,7 @@ export class AuthService {
     const passHash = await hashPassword(password);
     // 해시를 계산하는 사이 같은 인증표로 두 번 가입하지 못하게 다시 확인
     if (!this.tickets.delete(ticket) || this.store.byEmail(t.email) || this.store.byLoginId(loginId)) return { ok: false, error: '이미 처리된 요청입니다' };
-    const a = this.store.create({ email: t.email, loginId, nickname, passHash, createdAt: this.now(), coins: DATA.economy.signupCoins, skins: [], skin: DATA.economy.defaultSkin });
+    const a = this.store.create({ email: t.email, loginId, nickname, passHash, createdAt: this.now(), coins: this.economy().signupCoins, skins: [], skin: DATA.economy.defaultSkin });
     console.log(`[auth] 가입: ${a.loginId} (${a.nickname})`);
     return { ok: true, token: this.newSession(a), profile: profileOf(a) };
   }

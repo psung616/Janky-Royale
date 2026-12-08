@@ -33,6 +33,24 @@ Vercel·Netlify 는 요청이 올 때만 잠깐 실행되는 서버리스 방식
 무료 모니터링 서비스(예: UptimeRobot)로 `https://<주소>/healthz` 를 10분마다 호출하면 깨어 있다.
 단, 월 750시간 한도 안에서만 무료(한 달 내내 켜 두면 약 744시간 — 서비스 하나면 맞음).
 
+## 어드민 화면 켜기 (RC-037)
+주소: **https://janky-royale.onrender.com/admin** — 게임과 별도 로그인. Render 대시보드 → 서비스 → **Environment** 에 아래를 넣고 저장(자동 재배포)한다. 값은 사람만 넣는다(비밀).
+
+| 변수 | 값 | 없으면 |
+|---|---|---|
+| `ADMIN_ID` | 관리자 아이디 (예: `boss`) | 어드민 로그인 불가 |
+| `ADMIN_PASSWORD` | 10자 이상 비밀번호 | 어드민 로그인 불가 |
+| `GITHUB_TOKEN` | GitHub 토큰 (아래) | 설정이 서버 메모리에만 — 재시작하면 사라짐, 재배포 값은 저장 불가 |
+| `GITHUB_REPO` | `psung616/Janky-Royale` | 위와 같음 |
+| `GITHUB_BRANCH` | (선택) 기본 `main` | |
+
+GitHub 토큰 만들기: GitHub → Settings → Developer settings → **Fine-grained tokens** → Generate new token → Repository access: *Only select repositories* → `Janky-Royale` → Permissions: **Contents: Read and write** (나머지는 없음) → 만료일 지정 → 만든 토큰을 `GITHUB_TOKEN` 에 붙여 넣기. 만료되면 어드민 현황에 '저장소 보관 실패'가 뜬다 → 새 토큰으로 바꾼다.
+
+저장하면 어떻게 되나:
+- **다음 경기** 표시 값(봇·두뇌·무기 피해·자기장 단계·보상 등 서버만 쓰는 값): 다음 경기부터 바로. 커밋 메시지에 `[skip render]` 를 붙여 재배포하지 않는다. 서버가 다시 켜질 때(잠들기·재배포) 저장소 최신 파일을 가져와 이어 쓴다
+- **재배포** 표시 값(이동·지도·이름·색·장전 시간·스킨 등 게임 화면에도 들어 있는 값): 진행 중인 경기가 끝난 뒤 커밋 → Render 재배포(서버 1~2분 재시작, 접속자는 다시 들어와야 함)
+- 커밋 작성자는 'Janky Royale 어드민', 메시지는 `RC-037 어드민: …`. 되돌리려면 GitHub 에서 그 커밋을 revert
+
 ## 다른 무료 선택지
 | 서비스 | 특징 |
 |---|---|

@@ -7,7 +7,7 @@ import itemsJson from '../../data/items.json' with { type: 'json' };
 import botsJson from '../../data/bots.json' with { type: 'json' };
 import economyJson from '../../data/economy.json' with { type: 'json' };
 import brainJson from '../../data/bot_brain.json' with { type: 'json' };
-import { loadNet, validateNet, type BrainNet } from './bot_brain.ts';
+import { loadNet, validateNet, validateTuning, type BrainNet, type BrainTuning } from './bot_brain.ts';
 
 export type AmmoType = 'light' | 'heavy' | 'shell';
 
@@ -137,6 +137,8 @@ export interface BotsConfig {
   brainShare: number;
   /** 두뇌 봇 실력(성격 skill)에 따른 조준 오차·반응 시간 폭. 0.5 = ×0.5~×1.5 (평균 ×1 — 규칙 봇과 같은 평균 난이도) */
   skillAimSpread: number;
+  /** 두뇌 행동 성향 손잡이 (학습 없이 조정, 어드민 화면) */
+  brainTuning?: BrainTuning;
   /** 봇 이름 = 접두어 + 번호 (예: [BOT]1 ~ [BOT]100) */
   namePrefix: string;
 }
@@ -249,6 +251,7 @@ export function validateData(d: GameData): string[] {
   if (!(d.bots.brainShare >= 0 && d.bots.brainShare <= 1)) errors.push('bots.brainShare 는 0~1');
   if (!(d.bots.skillAimSpread >= 0 && d.bots.skillAimSpread < 1)) errors.push('bots.skillAimSpread 는 0 이상 1 미만');
   if (d.brain) errors.push(...validateNet(d.brain));
+  errors.push(...validateTuning(d.bots.brainTuning));
   const eco = d.economy;
   const def = eco.skins[eco.defaultSkin];
   if (!def) errors.push(`economy.defaultSkin ${eco.defaultSkin} 없음`);

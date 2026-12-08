@@ -10,7 +10,7 @@
 - 이전 PC 의 Claude 메모리는 따라오지 않는다 — 필요한 규칙은 모두 `CLAUDE.md` 에 옮겨 두었다
 - 이전 게임 백업 `../claude_game_bungbung/` 은 원래 PC 에만 있다 (저장소에 없음, 이 게임과 무관)
 
-## 현재 상태 (2026-12-08, v0.5, 마지막 변경 RC-036)
+## 현재 상태 (2026-12-08, v0.5, 마지막 변경 RC-037)
 | 영역 | 상태 |
 |---|---|
 | 첫 화면 | 로딩 화면(index.html 인라인 CSS) → 전장 인트로(사용자가 준 실사풍 그림 `public/images/splash_battle.webp` + 천천히 줌·섬광·먼지, 약 3초·누르면 넘어감) → 이름 입력. 타이틀·대기실은 전장 위 반투명 패널 |
@@ -22,6 +22,7 @@
 | 카메라 | 3인칭 숄더뷰(RC-026, 수치 `camera_config.ts`·설정 메뉴): 세로 fov 55·뒤 2.6m·오른쪽 어깨 0.7m·카메라 +0.2m(RC-028), 우클릭 조준(fov 40·1.4m), Q 어깨 전환, 벽 충돌 부드럽게 당김(최소 0.6m)·가까우면 서서히 반투명·잎 반투명. 1인칭 손 = 스킨 팔 + IK·bob·sway(`first_person.ts`). 조준점 = 탄착(눈에서 카메라 광선 명중점으로 각도 계산, 서버 그대로) |
 | 자기장 | 첫 안전 구역은 시작 60초 뒤 공개(서버가 숨김), 섬을 다 덮는 동안 벽 숨김 |
 | 봇 | 문으로 건물 1층 출입, 3D 시야, 위아래 조준, 바깥 땅에 착지. 계단은 못 오름. **MLP 두뇌**(RC-036, D-016): 0.2초마다 상황 27개 숫자 → 행동 8종(`bot_brain.ts`, 가중치 `data/bot_brain.json`, 학습 `npm run train:bots`, 비교 `npm run bench:bots`). 봇마다 성격(공격성·신중함·실력). 두뇌 파일이 비거나 `brainShare` 밖이면 규칙 AI |
+| 어드민 | `/admin` 별도 페이지(RC-037, D-017): 환경변수 관리자 로그인, 탭(현황·경기·무기·아이템·봇·봇 두뇌·경제·스킨), 값마다 '다음 경기'/'재배포' 표시, 저장 = 검사 → 다음 경기부터 + GitHub 커밋(서버만 쓰는 값은 `[skip render]`, 화면 값은 경기 끝난 뒤 → 재배포). 봇 두뇌: 비율·실력 폭·행동 성향·성격 영향·예상 행동 막대·가중치 교체. **Render 환경변수는 아직 안 넣음**(P6-16b) |
 | 웹·앱 | 웹 브라우저 + 홈 화면 앱(PWA: manifest·sw.js·아이콘). 모바일은 터치 조작(조이스틱·시점 끌기·버튼), 세로면 가로 안내. 서버 로그에 접속 환경 `(웹·PC)`/`(앱·모바일)`, 화면(대기실·처치 알림·결과)에 🖥️/📱 |
 | 조준·시점 | 마우스 = 화면 회전(FPS/TPS). 캐릭터 머리·상체·팔·총이 조준 상하 각을 따라감, 몸 방향 = 실제 총알 방향. 마우스 원본 입력(unadjustedMovement)·튀는 값 무시. 감도 슬라이더(마우스·터치, 타이틀·Esc 메뉴) |
 | 렌더링 | ACES 톤매핑·sRGB·하늘 돔+구름(`sky.ts`, 안개 색 = 지평선 색)·코드로 만든 하늘 환경맵·해(플레이어 주변 그림자, 1칸 맞춤)+반구광+옅은 보조광 (`lighting.ts`). 화질 낮음/중간/높음 + 개별 옵션(`gfx_presets.ts`), 높음은 주변광 차폐 후처리(`post.ts`). FPS 표시 `?fps`(`perf_overlay.ts`) |
@@ -41,6 +42,7 @@
   - 기획 결정 모음(항상 지킴): 병맛은 무기 이름·성능으로만, 그래픽·캐릭터는 진지하게(D-005 기본 도형, 비율 사실적). 9~13단계(지형·부위 판정·접두사 무기·신발·인벤토리)는 서버 수정 → 바꿀 서버 파일을 계획에 쓰고 승인
   - GLB 캐릭터 안(D-015 초안·glb_skin_plan)은 이 계획의 'D-005 유지'에 따라 폐기(커밋 안 하고 지움)
 - ⏸ DB(오라클 프리티어 검토 중 — 사람이 확인 후 결정)·👤 메일 발송 서비스 선택(P6-13b)
+0. 👤 **어드민 켜기**(P6-16b): Render → Environment 에 ADMIN_ID·ADMIN_PASSWORD(10자+)·GITHUB_TOKEN(이 저장소 Contents 쓰기) — 절차 `docs/process/DEPLOY.md`. 안 넣으면 배포 어드민은 꺼져 있음
 0. ✅ 배포 완료(RC-033, 2026-12-08): **https://janky-royale.onrender.com** — Render 무료, `main` push 마다 자동 재배포. 계정 파일은 재배포·잠들기 때 사라짐(DB 전까지), 가입 인증번호는 Render Logs 에만 찍힘
 1. P6-07b 휴대폰 플레이테스트 (같은 와이파이: `npm start` 후 `http://<PC IP>:8787`) — 터치 감도 `touch.ts` LOOK_SENS, 버튼 위치 `style.css` `.tbtn.t-*`
 2. P5-10 사람 플레이테스트 — 조준감, 봇 난이도(`data/bots.json` aimErrorRad·reactionSec), 두 브라우저 동시 접속. **RC-036 두뇌 봇 체감**(P6-15b): 쏘면서 물러나는 성향·맨손 돌격 거의 없음·후반 생존이 많음이 괜찮은지 → 바꾸려면 `scripts/bot_lab.ts` botScore 수정 후 `npm run train:bots`, 전부 예전 봇으로는 `brainShare` 0
@@ -79,6 +81,10 @@
 - 봇 두뇌: `src/core/bot_brain.ts` 의 `BRAIN_INPUTS`·`BRAIN_ACTIONS`(순서 포함)를 바꾸거나 `bots.ts` 의 `observe` 정규화를 바꾸면 **반드시 `npm run train:bots` 로 다시 학습**(데이터 검사가 입력 목록 불일치를 잡지만 정규화 변경은 못 잡음). 무기·자기장 수치(`data/*.json`)를 크게 바꿔도 다시 학습하는 게 좋다. 학습은 PC 코어 수만큼 작업자 스레드를 쓰고 2코어에서 150세대 약 30분
 - 봇 두뇌 학습 점수(`scripts/bot_lab.ts` botScore)에서 순위만 크게 치면 '적이 보이면 도망'만 배운다(RC-036 1차 학습). 학습 스크립트는 적이 보일 때 교전 비율(`--engage`, 기본 25%) 미만인 두뇌는 고르지 않는다
 - `data/bot_brain.json` 은 클라이언트 번들에도 들어간다(data.ts 를 같이 쓰므로, 약 20KB). 클라이언트는 봇을 돌리지 않는다
+
+- 어드민: 설정 값을 **게임 화면 코드(src/client)에서도 읽게 되면** `src/core/settings_scope.ts` scopeOf 에서 그 경로를 deploy 로 바꿀 것(안 그러면 어드민 저장 후 서버만 새 값을 써서 예측이 어긋남). 새 설정 값에 이름을 붙이려면 `src/admin/schema.ts` 에 한 줄. 새 두뇌 손잡이는 bot_brain.ts BrainTuning·applyTuning·validateTuning + bots.json brainTuning (화면엔 자동으로 칸이 생김)
+- 어드민 저장은 `main` 에 커밋한다 → 로컬 작업 전 `git pull`. `[skip render]` 커밋은 재배포되지 않지만 서버가 켜질 때 저장소에서 가져와 쓴다. 서버 방은 `room.ts` 가 경기 시작 때 `settings.current()` 를 읽으므로 core 에서 DATA 를 직접 쓰지 말고 `m.data` 를 쓸 것
+- 개발 서버(GitHub 미설정)에서 어드민 저장은 이 PC 의 data/*.json 을 직접 고친다(커밋은 직접). 계정 admin / admin1234
 
 ### 테스트·자동화
 - **자동화 테스트는 소리 끄고**: `?mute` (사용자 요청)

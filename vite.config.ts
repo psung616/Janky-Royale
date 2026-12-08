@@ -4,7 +4,11 @@ const SERVER_PORT = Number(process.env.PORT ?? 8787);
 
 export default defineConfig({
   base: './',
-  build: { chunkSizeWarningLimit: 800 }, // three.js 포함
+  build: {
+    chunkSizeWarningLimit: 800, // three.js 포함
+    // 게임(index.html)과 어드민(admin.html, RC-037)은 별도 페이지 — 어드민은 three.js 를 받지 않는다
+    rollupOptions: { input: { main: 'index.html', admin: 'admin.html' } },
+  },
   server: {
     host: true,
     proxy: {

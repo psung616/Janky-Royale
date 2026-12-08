@@ -39,7 +39,7 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown> |
 
 const str = (v: unknown, max = 256) => (typeof v === 'string' ? v.slice(0, max) : '');
 
-function clientIp(req: IncomingMessage): string {
+export function clientIp(req: IncomingMessage): string {
   // 프록시(Render 등) 뒤에서만 X-Forwarded-For 를 믿는다 — 아니면 누구나 꾸밀 수 있다
   if (process.env.TRUST_PROXY === '1') {
     const f = String(req.headers['x-forwarded-for'] ?? '').split(',')[0]?.trim();

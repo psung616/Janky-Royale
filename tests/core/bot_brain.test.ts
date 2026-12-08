@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyTuning,
+  argmax,
   BRAIN_ACTIONS,
   BRAIN_INPUTS,
   createNet,
   decide,
+  decideTuned,
   flatten,
   forward,
   loadNet,
@@ -11,6 +14,7 @@ import {
   personaFor,
   unflatten,
   validateNet,
+  validateTuning,
   type BrainNet,
 } from '../../src/core/bot_brain.ts';
 import { observe, setBotNet, usesBrain } from '../../src/core/bots.ts';
@@ -165,5 +169,33 @@ describe('두뇌 봇 경기', () => {
     expect(avg).toBeGreaterThan(0.9);
     expect(avg).toBeLessThan(1.1);
     for (const p of m.players) expect(p.brain!.aimScale).toBeGreaterThanOrEqual(1 - DATA.bots.skillAimSpread - 1e-9);
+  });
+});
+
+describe('두뇌 손잡이 (RC-037)', () => {
+  const persona = { aggression: 0.5, caution: 0.5, skill: 0.5 };
+  it('행동 점수 더하기로 고르는 행동이 바뀐다', () => {
+    const net = constantNet('roam');
+    const obs = new Array(BRAIN_INPUTS.length).fill(0.3);
+    expect(BRAIN_ACTIONS[decideTuned(net, obs, undefined, persona)]).toBe('roam');
+    expect(BRAIN_ACTIONS[decideTuned(net, obs, { actionBias: { fight: 2 }, personaStrength: { aggression: 0, caution: 0 } }, persona)]).toBe('fight');
+  });
+
+  it('성격 영향: 공격적인 봇은 교전 쪽, 신중한 봇은 후퇴 쪽으로', () => {
+    const tuning = { actionBias: {}, personaStrength: { aggression: 3, caution: 3 } };
+    const logits = () => new Array(BRAIN_ACTIONS.length).fill(0);
+    const bold = applyTuning(logits(), tuning, { aggression: 1, caution: 0, skill: 0.5 });
+    const shy = applyTuning(logits(), tuning, { aggression: 0, caution: 1, skill: 0.5 });
+    expect(BRAIN_ACTIONS[argmax(bold)]).toBe('fight');
+    expect(bold[BRAIN_ACTIONS.indexOf('flee')]!).toBeLessThan(0);
+    expect(BRAIN_ACTIONS[argmax(shy)]).toBe('flee');
+    // 보통 성격(0.5)은 영향 없음
+    expect(applyTuning(logits(), tuning, persona).every((v) => v === 0)).toBe(true);
+  });
+
+  it('손잡이 값 검사', () => {
+    expect(validateTuning({ actionBias: { fight: 3 }, personaStrength: { aggression: 1, caution: 0 } })).toEqual([]);
+    expect(validateTuning({ actionBias: { dance: 1 } as never, personaStrength: { aggression: 0, caution: 0 } })).not.toEqual([]);
+    expect(validateTuning({ actionBias: {}, personaStrength: { aggression: -1, caution: 0 } })).not.toEqual([]);
   });
 });
