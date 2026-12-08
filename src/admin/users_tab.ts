@@ -19,6 +19,23 @@ interface User {
   pwResetAt: number;
   sessions: number;
 }
+interface StoreInfo {
+  kind: 'postgres' | 'file' | 'memory';
+  pending?: number;
+  lastError?: string;
+}
+
+/** 저장 위치 안내 (RC-041): DB 면 조용한 안내, 임시 파일·메모리면 경고 */
+function storageNote(s: StoreInfo | undefined): HTMLElement {
+  if (s?.kind === 'postgres') {
+    if (s.lastError) return h('p', { class: 'warn-text users-note' }, `DB 저장이 잠시 실패해 다시 시도하고 있습니다 (밀린 ${s.pending ?? 0}건, 서버가 켜져 있는 동안은 기록이 남아 있음): ${s.lastError}`);
+    return h('p', { class: 'muted users-note' }, '회원 정보·기록은 DB(Postgres)에 저장됩니다. 서버가 다시 켜져도 남아 있습니다.');
+  }
+  return h('p', { class: 'warn-text users-note' }, s?.kind === 'memory'
+    ? '회원 정보·기록이 메모리에만 있습니다. 서버를 끄면 사라집니다.'
+    : '회원 정보·기록이 게임 서버의 임시 파일에 저장됩니다. Render 무료 서버는 다시 켜질 때(재배포·잠들기) 파일이 지워지므로 회원과 기록이 사라질 수 있습니다. Render 환경변수 DATABASE_URL 에 Neon 주소를 넣으면 DB 에 저장됩니다.');
+}
+
 interface UserDetail extends User {
   skin: string;
   recent: MatchRecord[];
@@ -234,20 +251,25 @@ export function renderUsersTab(): { el: HTMLElement; dispose: () => void } {
     dlg.showModal();
   }
 
+  let note: HTMLElement = h('p', { class: 'muted users-note' }, '');
+
   async function reload() {
-    const out = await api<{ users?: User[] }>('users');
+    const out = await api<{ users?: User[]; storage?: StoreInfo }>('users');
     if (!out.ok) {
       tableWrap.replaceChildren(h('p', { class: 'error-text' }, String(out.error ?? '회원 목록을 불러오지 못했습니다')));
       return;
     }
     users = out.users ?? [];
+    const n = storageNote(out.storage);
+    note.replaceWith(n);
+    note = n;
     drawSummary();
     drawTable();
   }
 
   el.append(
     h('section', { class: 'card' }, summary),
-    h('p', { class: 'warn-text users-note' }, '회원 정보·기록은 아직 게임 서버의 임시 파일에 저장됩니다. Render 무료 서버는 다시 켜질 때(재배포·잠들기) 파일이 지워지므로, DB 를 연결하기 전까지는 회원과 기록이 사라질 수 있습니다.'),
+    note,
     h('div', { class: 'users-tools' }, search, h('button', { class: 'btn ghost small', onclick: () => void reload() }, '새로고침')),
     tableWrap,
   );

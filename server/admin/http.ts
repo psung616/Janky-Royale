@@ -97,7 +97,7 @@ export async function handleAdminRequest(auth: AdminAuth, admin: AdminService, r
       return true;
     }
     if (action === 'users' && method === 'GET') {
-      send(res, 200, { ok: true, users: accounts.listUsers() });
+      send(res, 200, { ok: true, users: accounts.listUsers(), storage: accounts.storage() });
       return true;
     }
     const id = Number(userMatch?.[1]);

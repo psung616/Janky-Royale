@@ -532,3 +532,15 @@
 - API: `/api/admin/users`, `/api/admin/users/<id>`, `POST /api/admin/users/<id>/reset-password`. 링크 주소는 `PUBLIC_URL` 환경변수 또는 요청 주소(프록시 뒤면 X-Forwarded-Proto)
 - 확인: `npm run check` 144개(새 5개: 기록 누계·최근 20판, 목록에 해시 없음, 초기화→옛 비번 실패→링크로 재설정→재사용·만료 불가, 메일 있으면 링크 숨김, 옛 계정 파일). 실제 개발 서버: 가입 → 로그인한 채 한 판(착지 후 나감) → 관리자 목록 판수 1·순위 → 초기화 → 옛 비밀번호 로그인 거부 → 게임 화면에서 링크 열어 새 비밀번호 → 새 비밀번호 로그인 성공(기록 유지). 화면 캡처 확인
 - ⚠️ 한계: 회원·기록은 여전히 `.data/accounts.json`(임시 파일). Render 무료 서버는 재배포·잠들기 때 파일이 지워져 **회원과 기록이 사라진다** → DB(P6-13c) 연결 필요. 회원 정보(이메일)는 공개 저장소에 커밋하면 안 되므로 어드민 설정처럼 GitHub 에 보관하지 않는다
+
+## RC-041 회원 DB = Neon 무료 Postgres
+- 날짜: 2026-12-08
+- 상태: **반영** (사용자 요청: 무료 DB 비교 후 "neon 을 사용하면 좋을 거 같다") — D-019
+- `DATABASE_URL` 이 있으면 회원 계정·로그인·경기 기록을 Postgres(Neon)에 저장, 없으면 지금처럼 `.data/accounts.json`(개발). `server/auth/store.ts` 를 MemoryAccountStore(공통) + JsonAccountStore(파일)로 나누고 `server/auth/pg_store.ts` PgAccountStore 추가 — 서비스 코드는 그대로
+- 방식: 시작할 때 표(`jr_accounts` 계정 jsonb·`jr_sessions`)를 만들고 전부 읽은 뒤 서버를 연다(Neon 이 잠들어 있으면 깰 때까지 약 40초 재시도). 바뀐 계정·로그인 행만 0.3초 모아 한 번에 upsert/delete. 실패하면 다시 표시해 두고 1·2·4…30초 뒤 다시(밀린 건수·오류는 어드민 회원 탭에). 재배포 SIGTERM 때 남은 것을 마저 씀. DB 가 비어 있고 예전 계정 파일이 있으면 한 번 옮김
+- 연결은 최대 3개·10초 놀면 닫음(Neon 이 쉬면 잠들어 무료 컴퓨트 시간 절약). Neon 주소의 `sslmode=require` 는 `verify-full` 로 바꿔 씀(같은 뜻, 경고 없음)
+- 어드민 회원 탭 안내: DB 면 'DB(Postgres)에 저장됩니다', 저장 실패 중이면 경고, 파일이면 'DATABASE_URL 을 넣으세요'
+- 의존성: 런타임 `pg`(사용자 승인 — D-008 표에 추가), dev `@types/pg`·`@electric-sql/pglite`. `render.yaml` 에 `DATABASE_URL`(sync: false), 절차 `docs/process/DEPLOY.md` '회원 DB 연결'
+- 확인: `npm run check` 149개(새 5개 — PGlite 로 쓰기·다시 열기·끝난 로그인 정리·실패 후 재시도·파일 옮기기·서비스 가입→기록→재시작 후 로그인 유지). 진짜 `pg` 드라이버 + Postgres 프로토콜 서버(PGlite 소켓)로 E2E: DB 늦게 켜져도 재시도 후 연결 → 가입·한 판 → 서버 재시작 후 계정·기록·비밀번호 로그인 유지 → DB 끊긴 동안 로그인(밀림 3건·오류 표시) → DB 다시 켜면 '다시 연결됨 — 밀린 3건 저장' → 재시작 후에도 반영. 이 E2E 에서 종료 처리 변수 선언 순서 버그를 찾아 고침
+- 👤 남은 일: Neon 가입 → Render `DATABASE_URL` (P6-13d)
+

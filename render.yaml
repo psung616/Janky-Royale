@@ -27,3 +27,6 @@ services:
         sync: false
       - key: GITHUB_REPO
         value: psung616/Janky-Royale
+      # 회원 DB(RC-041): Neon 연결 문자열 — 대시보드에서 사람이 넣는다. 없으면 임시 파일(재시작 때 사라짐)
+      - key: DATABASE_URL
+        sync: false

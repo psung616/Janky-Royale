@@ -56,6 +56,19 @@ GitHub 토큰 만들기: GitHub → Settings → Developer settings → **Fine-g
 - 워크플로 파일이 **main 에 있어야** 실행된다(PR 을 합친 뒤부터). 토큰에 Actions 권한이 없으면 '실행 권한이 없습니다'가 뜬다
 - 손으로 돌리기: GitHub → Actions → 봇 두뇌 학습 → Run workflow (요청 번호는 아무 영문·숫자)
 
+## 회원 DB 연결 — Neon 무료 Postgres (RC-041)
+`DATABASE_URL` 이 없으면 회원·기록은 서버의 임시 파일에 저장되고 **Render 가 다시 켜질 때(재배포·잠들기) 사라진다.** 아래를 한 번 하면 DB 에 남는다.
+1. https://neon.com 가입 (GitHub 계정으로, 카드 없음) → **New project**
+   - 이름 아무거나(예: `janky-royale`), Postgres 버전 기본값
+   - **Region: AWS US West 2 (Oregon)** — Render 서비스 지역(render.yaml 에 지정 안 함 = 기본 Oregon)과 같은 곳이 빠르다. Render 지역을 바꿨다면 그 근처로
+2. 만든 뒤 **Connect** 버튼 → 연결 문자열(`postgresql://…neon.tech/neondb?sslmode=require…`)을 복사. Pooled(‑pooler 붙은 주소)·Direct 어느 쪽이든 된다
+3. Render → janky-royale → **Environment** → `DATABASE_URL` 에 붙여 넣고 저장 → 자동 재배포
+4. 확인: Render **Logs** 에 `[db] 회원 계정 DB(Postgres) 연결 — N명`. 어드민 → 회원 탭 안내가 'DB(Postgres)에 저장됩니다' 로 바뀜
+- 표(`jr_accounts`·`jr_sessions`)는 서버가 처음 켜질 때 스스로 만든다. Neon 콘솔 → Tables 에서 볼 수 있다(계정 내용은 `data` 칸 jsonb, 비밀번호는 해시만)
+- 무료 한도(2026-12): 프로젝트당 저장 1GB(회원 한 명 몇 KB → 수만 명), 컴퓨트 월 100 CU-시간, 5분 안 쓰면 잠들고 다음 요청에 깸(서버는 연결 실패 시 다시 시도). 넘으면 쓰기가 막힐 뿐 요금은 안 나간다
+- 서버는 DB 에 연결하기 전에는 열리지 않는다(약 40초 동안 6번 시도 → 실패하면 종료, Render 가 다시 띄움). 주소가 틀리면 Logs 에 `[db] DB 에 연결하지 못했습니다`
+- 연결 문자열은 비밀번호가 들어 있다 — 저장소·채팅에 붙이지 말고 Render Environment 에만
+
 ## 다른 무료 선택지
 | 서비스 | 특징 |
 |---|---|

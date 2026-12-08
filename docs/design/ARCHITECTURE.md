@@ -26,7 +26,7 @@ server/          Node (ws)
                  경기 시작 때 설정 공급자(SettingsStore)의 값, 경기 끝 알림, 두뇌 봇 통계·입력 표본(어드민용)
   admin/         어드민(RC-037, D-017): auth.ts(환경변수 관리자·잠금·토큰) · settings.ts(배포된 값/저장값/실제 쓰는 값) ·
                  service.ts(저장·커밋 시점·두뇌 정보) · github.ts(Git Data API 커밋) · http.ts(/api/admin/*)
-  auth/          회원(D-013): service.ts(인증번호·가입·로그인·찾기 규칙) · http.ts(/api/auth/*) · store.ts(AccountStore, 임시 JSON 파일 .data/accounts.json) · mailer.ts(ConsoleMailer)
+  auth/          회원(D-013): service.ts(인증번호·가입·로그인·찾기 규칙) · http.ts(/api/auth/*) · store.ts(AccountStore · MemoryAccountStore · JsonAccountStore = 개발용 .data/accounts.json) · pg_store.ts(PgAccountStore = DATABASE_URL 의 Postgres/Neon: 시작 때 전부 읽고 바뀐 행만 뒤에서 씀, RC-041) · mailer.ts(ConsoleMailer)
 src/client/      브라우저
   main.ts        화면 전환(로딩 → 인트로 → 타이틀 → 대기실 → 게임 → 결과), 입력 전송, 예측·보정, 보간, 이벤트 처리, 3인칭 조준점 → 조준 각
   world.ts       three.js 장면(지형·플레이어·아이템·자기장·궤적), 3인칭(어깨 너머, 3D 충돌)·1인칭 카메라, 1인칭 손·총

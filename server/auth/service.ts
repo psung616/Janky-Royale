@@ -23,7 +23,7 @@ import {
 } from '../../src/core/account.ts';
 import { DATA, type EconomyConfig } from '../../src/core/data.ts';
 import type { Mailer } from './mailer.ts';
-import type { Account, AccountStore } from './store.ts';
+import type { Account, AccountStore, StoreInfo } from './store.ts';
 
 const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 
@@ -360,6 +360,11 @@ export class AuthService {
       pwResetAt: a.pwResetAt,
       sessions: this.store.sessionCount(a.id),
     };
+  }
+
+  /** 회원을 어디에 저장하는지 (관리자 화면 안내) */
+  storage(): StoreInfo {
+    return this.store.info?.() ?? { kind: 'memory' };
   }
 
   listUsers(): UserSummary[] {
