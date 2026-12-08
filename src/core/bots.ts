@@ -6,7 +6,7 @@
  *  - 규칙 봇: 아래 ruleThink 의 if 문 (두뇌 파일이 비었거나 brainShare 밖인 봇, 학습의 출발점)
  * 이동·조준·사격·길찾기는 두 방식이 같은 코드를 쓴다.
  */
-import { BRAIN_ACTIONS, decide, hash01, personaFor, type BrainAction, type BrainNet, type Persona } from './bot_brain.ts';
+import { BRAIN_ACTIONS, combineTuning, decideTuned, hash01, personaFor, pickType, type BrainAction, type BrainNet, type BrainTuning, type Persona } from './bot_brain.ts';
 import type { AmmoType } from './data.ts';
 import { buildingAt, hasLineOfSight, type MapData } from './map.ts';
 import type { Item, Match, Player } from './match.ts';
@@ -30,6 +30,10 @@ export interface BotBrain {
   path: { x: number; z: number }[];
   /** MLP 두뇌 (null = 규칙 봇) */
   net: BrainNet | null;
+  /** 두뇌 봇 유형 id (RC-039, 유형이 없으면 null) */
+  typeId: string | null;
+  /** 이 봇이 쓰는 손잡이 = 전체 + 유형 */
+  tuning: BrainTuning | undefined;
   persona: Persona;
   /** 조준 오차·반응 시간 배율 (규칙 봇 1) */
   aimScale: number;
@@ -69,11 +73,21 @@ function skillScaleFor(m: Match, persona: Persona, net: BrainNet | null): number
   return net ? 1 + m.data.bots.skillAimSpread * (1 - 2 * persona.skill) : 1;
 }
 
-/** 봇의 두뇌를 바꿔 끼운다 (학습·비교 스크립트용. null = 규칙 봇) */
-export function setBotNet(m: Match, p: Player, net: BrainNet | null): void {
+/** 유형에 맞는 두뇌·손잡이 (유형 두뇌가 없으면 기본 두뇌) */
+function brainForType(m: Match, typeId: string | null): { net: BrainNet | null; tuning: BrainTuning | undefined } {
+  const type = typeId ? m.data.bots.types?.find((t) => t.id === typeId) : undefined;
+  return { net: (type && m.data.typeBrains[type.id]) || m.data.brain, tuning: combineTuning(m.data.bots.brainTuning, type?.tuning) };
+}
+
+/** 봇의 두뇌를 바꿔 끼운다 (학습·비교 스크립트용. null = 규칙 봇). typeId 를 주면 그 유형의 손잡이를 쓴다 */
+export function setBotNet(m: Match, p: Player, net: BrainNet | null, typeId?: string | null): void {
   const b = p.brain;
   if (!b) return;
   b.net = net;
+  if (typeId !== undefined) {
+    b.typeId = typeId;
+    b.tuning = brainForType(m, typeId).tuning;
+  }
   b.aimScale = b.reactScale = skillScaleFor(m, b.persona, net);
 }
 
@@ -89,7 +103,10 @@ export function createBrain(m: Match, p: Player): BotBrain {
   const [lo, hi] = m.data.bots.jumpWindow;
   const jumpK = Math.max(lo, Math.min(hi, k + m.rng.range(-0.05, 0.05)));
   const persona = personaFor(m.seed, p.id);
-  const net = usesBrain(m, p) ? m.data.brain : null;
+  const brain = usesBrain(m, p);
+  const typeId = brain ? (pickType(m.data.bots.types, hash01(m.seed, p.id, 8))?.id ?? null) : null;
+  const chosen = brainForType(m, typeId);
+  const net = brain ? chosen.net : null;
   const skillScale = skillScaleFor(m, persona, net);
   return {
     thinkLeft: m.rng.range(0, m.data.bots.thinkInterval),
@@ -107,6 +124,8 @@ export function createBrain(m: Match, p: Player): BotBrain {
     stuckFor: 0,
     path: [],
     net,
+    typeId,
+    tuning: chosen.tuning,
     persona,
     aimScale: skillScale,
     reactScale: skillScale,
@@ -418,7 +437,7 @@ function think(m: Match, p: Player, b: BotBrain): void {
 
   if (b.net) {
     const obs = observe(m, p, b, enemy);
-    const act = decide(b.net, obs);
+    const act = decideTuned(b.net, obs, b.tuning, b.persona);
     b.trace?.(obs, act);
     b.lastAction = brainThink(m, p, b, enemy, act);
   } else {

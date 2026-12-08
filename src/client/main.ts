@@ -232,12 +232,25 @@ async function joinGame(name: string, token: string | null): Promise<void> {
   }
 }
 
+/** 관리자가 보낸 비밀번호 재설정 링크(?reset=표) — 한 번만 쓰고 주소에서 지운다 (RC-040) */
+let pendingReset = (() => {
+  const t = new URLSearchParams(location.search).get('reset') ?? '';
+  return /^[0-9a-f]{64}$/.test(t) ? t : '';
+})();
+
 /** 첫 화면: 회원은 사이드바 메인 화면(home.ts), 게스트는 이름 입력 + 로그인·회원가입 */
 function showTitle(error = ''): void {
   screen = 'title';
   hud.show(false);
   useSplash(true);
   overlay.hidden = false;
+  if (pendingReset) {
+    const t = pendingReset;
+    pendingReset = '';
+    history.replaceState(null, '', location.pathname);
+    showAuthScreen(overlay, 'reset-pw', () => showTitle(), '', t);
+    return;
+  }
   const me = authProfile();
   if (me) {
     showHome(overlay, {

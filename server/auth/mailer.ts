@@ -8,6 +8,8 @@ export interface Mailer {
   /** 실제로 사람에게 메일이 가는가 (false 면 개발용: 화면에 인증번호를 보여 준다) */
   readonly real: boolean;
   sendCode(to: string, purpose: CodePurpose, code: string): Promise<void>;
+  /** 관리자가 비밀번호를 초기화했을 때 재설정 링크 보내기 (RC-040). 없으면 관리자 화면에 링크를 보여 준다 */
+  sendResetLink?(to: string, link: string): Promise<void>;
 }
 
 export const PURPOSE_TEXT: Record<CodePurpose, string> = {

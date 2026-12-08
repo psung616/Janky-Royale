@@ -113,6 +113,59 @@ export function decide(net: BrainNet, input: readonly number[]): number {
   return argmax(forward(net, input));
 }
 
+/**
+ * 학습 없이 행동 성향을 조정하는 손잡이 (data/bots.json 의 brainTuning, 어드민 화면에서 조정 — RC-037).
+ * 두뇌 출력(행동별 점수)에 더한 뒤 가장 큰 행동을 고른다. 점수 차이는 보통 5 안팎이라 ±5 면 꽤 바뀐다.
+ * 새 손잡이를 더할 땐 이 인터페이스 + applyTuning + data.ts 검사 + 어드민 화면 설명(src/admin/schema.ts)에 넣는다.
+ */
+export interface BrainTuning {
+  /** 행동별 점수 더하기 (+ = 더 자주 고름) */
+  actionBias: Partial<Record<BrainAction, number>>;
+  /** 성격이 행동에 주는 영향 세기 (0 = 두뇌가 배운 그대로) */
+  personaStrength: { aggression: number; caution: number };
+}
+
+/** 성격 1단위(-1~1)가 행동 점수에 주는 방향. 세기는 personaStrength 가 곱해진다 */
+export const PERSONA_EFFECTS: Record<keyof BrainTuning['personaStrength'], Partial<Record<BrainAction, number>>> = {
+  aggression: { fight: 1, charge: 1, flee: -1 },
+  caution: { flee: 1, heal: 1, fight: -1 },
+};
+
+/** 행동 점수에 손잡이를 적용한다 (제자리 수정) */
+export function applyTuning(logits: number[], tuning: BrainTuning | undefined, persona: Persona): number[] {
+  if (!tuning) return logits;
+  for (const [a, v] of Object.entries(tuning.actionBias)) {
+    const i = BRAIN_ACTIONS.indexOf(a as BrainAction);
+    if (i >= 0 && v) logits[i]! += v;
+  }
+  for (const [trait, strength] of Object.entries(tuning.personaStrength) as [keyof BrainTuning['personaStrength'], number][]) {
+    if (!strength) continue;
+    const centered = (persona[trait] - 0.5) * 2; // -1 ~ 1
+    for (const [a, dir] of Object.entries(PERSONA_EFFECTS[trait])) logits[BRAIN_ACTIONS.indexOf(a as BrainAction)]! += strength * centered * dir!;
+  }
+  return logits;
+}
+
+/** 손잡이까지 적용한 행동 고르기 (게임에서 쓰는 것) */
+export function decideTuned(net: BrainNet, input: readonly number[], tuning: BrainTuning | undefined, persona: Persona): number {
+  return argmax(applyTuning(forward(net, input), tuning, persona));
+}
+
+/** 손잡이 값 검사 */
+export function validateTuning(t: BrainTuning | undefined): string[] {
+  if (!t) return [];
+  const errors: string[] = [];
+  for (const [a, v] of Object.entries(t.actionBias ?? {})) {
+    if (!BRAIN_ACTIONS.includes(a as BrainAction)) errors.push(`bots.brainTuning.actionBias: 모르는 행동 ${a}`);
+    if (!Number.isFinite(v) || Math.abs(v) > 50) errors.push(`bots.brainTuning.actionBias.${a}: -50~50 숫자여야 함`);
+  }
+  for (const [k, v] of Object.entries(t.personaStrength ?? {})) {
+    if (!(k in PERSONA_EFFECTS)) errors.push(`bots.brainTuning.personaStrength: 모르는 성격 ${k}`);
+    if (!Number.isFinite(v) || v < 0 || v > 50) errors.push(`bots.brainTuning.personaStrength.${k}: 0~50 숫자여야 함`);
+  }
+  return errors;
+}
+
 /** 가중치 파일 검사. 문제 목록을 돌려준다 (빈 배열 = 정상) */
 export function validateNet(net: BrainNet): string[] {
   const errors: string[] = [];
@@ -169,4 +222,92 @@ export function unflatten(shape: BrainNet, flat: readonly number[]): BrainNet {
     return { inSize: L.inSize, outSize: L.outSize, w, b };
   });
   return { version: shape.version, inputs: shape.inputs, actions: shape.actions, layers };
+}
+
+// ---------------- 봇 유형 (RC-039) ----------------
+
+/** 유형별 학습 목표: 학습 점수의 무게. 어드민에서 정하고 GitHub Actions 학습이 쓴다 */
+export interface TrainGoal {
+  /** 순위(최후의 1인 = 1) 무게 */
+  placement: number;
+  /** 처치 1번 무게 */
+  kills: number;
+  /** 딜 1점 무게 (100딜 = 무게 × 100) */
+  damage: number;
+  /** 자기장에 죽으면 빼는 점수 */
+  zoneDeath: number;
+  /** 적이 보일 때 교전(fight·charge) 최소 비율 — 이보다 적게 싸우는 두뇌는 고르지 않는다 */
+  minEngage: number;
+}
+
+/** 유형이 전체 손잡이에 더하는 값 (일부만 줘도 됨) */
+export interface TuningPatch {
+  actionBias?: Partial<Record<BrainAction, number>>;
+  personaStrength?: Partial<BrainTuning['personaStrength']>;
+}
+
+export interface BotType {
+  /** 영문 소문자 id (유형별 두뇌 파일의 키) */
+  id: string;
+  name: string;
+  /** 두뇌 봇 중 이 유형 비율 (유형끼리 상대 비율) */
+  share: number;
+  /** 전체 손잡이에 더하는 이 유형의 손잡이 */
+  tuning?: TuningPatch;
+  goal: TrainGoal;
+}
+
+export interface TrainingConfig {
+  gens: number;
+  pop: number;
+  matches: number;
+}
+
+/** 0~1 값으로 유형 하나 고르기 (비율대로) */
+export function pickType(types: readonly BotType[] | undefined, r: number): BotType | null {
+  if (!types || types.length === 0) return null;
+  const total = types.reduce((s, t) => s + Math.max(0, t.share), 0);
+  if (total <= 0) return null;
+  let acc = 0;
+  for (const t of types) {
+    acc += Math.max(0, t.share) / total;
+    if (r < acc) return t;
+  }
+  return types[types.length - 1]!;
+}
+
+/** 전체 손잡이 + 유형 손잡이 (행동 점수·성격 세기를 더한다) */
+export function combineTuning(base: BrainTuning | undefined, extra: TuningPatch | undefined): BrainTuning | undefined {
+  if (!extra) return base;
+  const bias: Partial<Record<BrainAction, number>> = { ...(base?.actionBias ?? {}) };
+  for (const [a, v] of Object.entries(extra.actionBias ?? {})) bias[a as BrainAction] = (bias[a as BrainAction] ?? 0) + (v ?? 0);
+  const ps = { aggression: base?.personaStrength.aggression ?? 0, caution: base?.personaStrength.caution ?? 0 };
+  for (const [k, v] of Object.entries(extra.personaStrength ?? {})) ps[k as keyof typeof ps] += v ?? 0;
+  return { actionBias: bias, personaStrength: ps };
+}
+
+export function validateTypes(types: readonly BotType[] | undefined, typeBrains: Record<string, BrainNet>): string[] {
+  const errors: string[] = [];
+  const ids = new Set<string>();
+  for (const [i, t] of (types ?? []).entries()) {
+    const at = `bots.types[${i}]`;
+    if (!/^[a-z][a-z0-9_]{0,23}$/.test(t.id ?? '')) errors.push(`${at}.id 는 영문 소문자로 시작 (영문·숫자·_ 24자까지)`);
+    if (ids.has(t.id)) errors.push(`${at}.id ${t.id} 가 겹침`);
+    ids.add(t.id);
+    if (!t.name) errors.push(`${at}.name 이 비어 있음`);
+    if (!(t.share >= 0)) errors.push(`${at}.share 는 0 이상`);
+    const g = t.goal;
+    if (!g) errors.push(`${at}.goal 이 없음`);
+    else {
+      for (const k of ['placement', 'kills', 'damage', 'zoneDeath'] as const) if (!(g[k] >= 0 && g[k] <= 10)) errors.push(`${at}.goal.${k} 는 0~10`);
+      if (!(g.minEngage >= 0 && g.minEngage <= 1)) errors.push(`${at}.goal.minEngage 는 0~1`);
+    }
+    if (t.tuning) errors.push(...validateTuning({ actionBias: t.tuning.actionBias ?? {}, personaStrength: { aggression: 0, caution: 0, ...(t.tuning.personaStrength ?? {}) } }).map((e) => `${at}.${e.replace('bots.brainTuning.', 'tuning.')}`));
+  }
+  if (types && types.length > 0 && types.every((t) => !(t.share > 0))) errors.push('bots.types: 비율이 0 보다 큰 유형이 하나는 있어야 함');
+  for (const [id, net] of Object.entries(typeBrains)) {
+    if (!ids.has(id)) errors.push(`bot_type_brains: ${id} 유형이 bots.types 에 없음`);
+    errors.push(...validateNet(net).map((e) => `bot_type_brains.${id}: ${e}`));
+  }
+  return errors;
 }

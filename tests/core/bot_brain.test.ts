@@ -1,16 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyTuning,
+  argmax,
+  combineTuning,
   BRAIN_ACTIONS,
   BRAIN_INPUTS,
   createNet,
   decide,
+  decideTuned,
   flatten,
   forward,
   loadNet,
   paramCount,
   personaFor,
+  pickType,
   unflatten,
   validateNet,
+  validateTuning,
+  validateTypes,
   type BrainNet,
 } from '../../src/core/bot_brain.ts';
 import { observe, setBotNet, usesBrain } from '../../src/core/bots.ts';
@@ -132,8 +139,8 @@ describe('두뇌 봇 경기', () => {
     const healer = m.players[0]!;
     healer.hp = 30;
     healer.heals.bandage = 2;
-    setBotNet(m, healer, constantNet('heal'));
-    setBotNet(m, m.players[1]!, constantNet('roam'));
+    setBotNet(m, healer, constantNet('heal'), null);
+    setBotNet(m, m.players[1]!, constantNet('roam'), null);
     let healing = false;
     let fired = false;
     for (let i = 0; i < 30; i++) {
@@ -165,5 +172,84 @@ describe('두뇌 봇 경기', () => {
     expect(avg).toBeGreaterThan(0.9);
     expect(avg).toBeLessThan(1.1);
     for (const p of m.players) expect(p.brain!.aimScale).toBeGreaterThanOrEqual(1 - DATA.bots.skillAimSpread - 1e-9);
+  });
+});
+
+describe('두뇌 손잡이 (RC-037)', () => {
+  const persona = { aggression: 0.5, caution: 0.5, skill: 0.5 };
+  it('행동 점수 더하기로 고르는 행동이 바뀐다', () => {
+    const net = constantNet('roam');
+    const obs = new Array(BRAIN_INPUTS.length).fill(0.3);
+    expect(BRAIN_ACTIONS[decideTuned(net, obs, undefined, persona)]).toBe('roam');
+    expect(BRAIN_ACTIONS[decideTuned(net, obs, { actionBias: { fight: 2 }, personaStrength: { aggression: 0, caution: 0 } }, persona)]).toBe('fight');
+  });
+
+  it('성격 영향: 공격적인 봇은 교전 쪽, 신중한 봇은 후퇴 쪽으로', () => {
+    const tuning = { actionBias: {}, personaStrength: { aggression: 3, caution: 3 } };
+    const logits = () => new Array(BRAIN_ACTIONS.length).fill(0);
+    const bold = applyTuning(logits(), tuning, { aggression: 1, caution: 0, skill: 0.5 });
+    const shy = applyTuning(logits(), tuning, { aggression: 0, caution: 1, skill: 0.5 });
+    expect(BRAIN_ACTIONS[argmax(bold)]).toBe('fight');
+    expect(bold[BRAIN_ACTIONS.indexOf('flee')]!).toBeLessThan(0);
+    expect(BRAIN_ACTIONS[argmax(shy)]).toBe('flee');
+    // 보통 성격(0.5)은 영향 없음
+    expect(applyTuning(logits(), tuning, persona).every((v) => v === 0)).toBe(true);
+  });
+
+  it('손잡이 값 검사', () => {
+    expect(validateTuning({ actionBias: { fight: 3 }, personaStrength: { aggression: 1, caution: 0 } })).toEqual([]);
+    expect(validateTuning({ actionBias: { dance: 1 } as never, personaStrength: { aggression: 0, caution: 0 } })).not.toEqual([]);
+    expect(validateTuning({ actionBias: {}, personaStrength: { aggression: -1, caution: 0 } })).not.toEqual([]);
+  });
+});
+
+describe('봇 유형 (RC-039)', () => {
+  const goal = { placement: 0.4, kills: 0.4, damage: 0.004, zoneDeath: 0.3, minEngage: 0.3 };
+  it('비율대로 유형을 고른다', () => {
+    const types = [
+      { id: 'a', name: 'A', share: 0.3, goal },
+      { id: 'b', name: 'B', share: 0.6, goal },
+      { id: 'c', name: 'C', share: 0.3, goal },
+    ];
+    expect(pickType(types, 0.1)?.id).toBe('a');
+    expect(pickType(types, 0.5)?.id).toBe('b');
+    expect(pickType(types, 0.99)?.id).toBe('c');
+    expect(pickType([], 0.5)).toBeNull();
+    expect(pickType([{ id: 'z', name: 'Z', share: 0, goal }], 0.5)).toBeNull();
+  });
+
+  it('전체 손잡이와 유형 손잡이를 더한다', () => {
+    const t = combineTuning({ actionBias: { fight: 1 }, personaStrength: { aggression: 2, caution: 0 } }, { actionBias: { fight: 2, flee: -1 }, personaStrength: { caution: 1 } });
+    expect(t).toEqual({ actionBias: { fight: 3, flee: -1 }, personaStrength: { aggression: 2, caution: 1 } });
+  });
+
+  it('유형 검사: id 모양·겹침·목표 범위·없는 유형의 두뇌', () => {
+    expect(validateTypes([{ id: 'ok', name: '좋음', share: 1, goal }], {})).toEqual([]);
+    expect(validateTypes([{ id: 'Bad Id', name: 'x', share: 1, goal }], {}).length).toBeGreaterThan(0);
+    expect(validateTypes([{ id: 'a', name: 'x', share: 1, goal }, { id: 'a', name: 'y', share: 1, goal }], {}).length).toBeGreaterThan(0);
+    expect(validateTypes([{ id: 'a', name: 'x', share: 1, goal: { ...goal, minEngage: 2 } }], {}).length).toBeGreaterThan(0);
+    expect(validateTypes([{ id: 'a', name: 'x', share: 1, goal }], { ghost: seededNet(1) }).length).toBeGreaterThan(0);
+  });
+
+  it('경기에서 봇이 유형별로 나뉘고, 유형 두뇌가 있으면 그 두뇌를 쓴다', () => {
+    const aggr = seededNet(5);
+    const data: GameData = {
+      ...DATA,
+      brain: seededNet(4),
+      typeBrains: { aggressive: aggr },
+      bots: { ...DATA.bots, brainShare: 1, types: [{ id: 'aggressive', name: '공격형', share: 1, goal }, { id: 'calm', name: '침착', share: 1, goal, tuning: { actionBias: { flee: 2 } } }] },
+    };
+    const m = createMatch(3, bots(100), data);
+    const a = m.players.filter((p) => p.brain!.typeId === 'aggressive');
+    const c = m.players.filter((p) => p.brain!.typeId === 'calm');
+    expect(a.length).toBeGreaterThan(30);
+    expect(c.length).toBeGreaterThan(30);
+    expect(a.every((p) => p.brain!.net === aggr)).toBe(true);
+    expect(c.every((p) => p.brain!.net === data.brain)).toBe(true);
+    expect(c[0]!.brain!.tuning?.actionBias.flee).toBe(2);
+  });
+
+  it('배포 데이터의 유형 설정이 검사를 통과한다', () => {
+    expect(validateTypes(DATA.bots.types, DATA.typeBrains)).toEqual([]);
   });
 });

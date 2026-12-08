@@ -7,7 +7,8 @@ import itemsJson from '../../data/items.json' with { type: 'json' };
 import botsJson from '../../data/bots.json' with { type: 'json' };
 import economyJson from '../../data/economy.json' with { type: 'json' };
 import brainJson from '../../data/bot_brain.json' with { type: 'json' };
-import { loadNet, validateNet, type BrainNet } from './bot_brain.ts';
+import typeBrainsJson from '../../data/bot_type_brains.json' with { type: 'json' };
+import { loadNet, validateNet, validateTuning, validateTypes, type BotType, type BrainNet, type BrainTuning, type TrainingConfig } from './bot_brain.ts';
 
 export type AmmoType = 'light' | 'heavy' | 'shell';
 
@@ -137,6 +138,12 @@ export interface BotsConfig {
   brainShare: number;
   /** 두뇌 봇 실력(성격 skill)에 따른 조준 오차·반응 시간 폭. 0.5 = ×0.5~×1.5 (평균 ×1 — 규칙 봇과 같은 평균 난이도) */
   skillAimSpread: number;
+  /** 두뇌 행동 성향 손잡이 (학습 없이 조정, 어드민 화면) */
+  brainTuning?: BrainTuning;
+  /** 두뇌 봇 유형 (RC-039). 비율대로 나뉘고 유형마다 두뇌(bot_type_brains.json)·손잡이·학습 목표가 있다 */
+  types?: BotType[];
+  /** GitHub Actions 학습 기본값 */
+  training?: TrainingConfig;
   /** 봇 이름 = 접두어 + 번호 (예: [BOT]1 ~ [BOT]100) */
   namePrefix: string;
 }
@@ -214,6 +221,8 @@ export interface GameData {
   economy: EconomyConfig;
   /** 봇 MLP 두뇌. null = 학습 전(모든 봇 규칙 AI) */
   brain: BrainNet | null;
+  /** 유형별 두뇌 (없는 유형은 brain 을 쓴다) */
+  typeBrains: Record<string, BrainNet>;
 }
 
 export const DATA: GameData = {
@@ -222,7 +231,18 @@ export const DATA: GameData = {
   bots: botsJson as BotsConfig,
   economy: economyJson as EconomyConfig,
   brain: loadNet(brainJson),
+  typeBrains: loadTypeBrains(typeBrainsJson),
 };
+
+/** 유형별 두뇌 파일 → 층이 있는 것만 */
+export function loadTypeBrains(json: unknown): Record<string, BrainNet> {
+  const out: Record<string, BrainNet> = {};
+  if (json && typeof json === 'object' && !Array.isArray(json)) for (const [k, v] of Object.entries(json)) {
+    const net = loadNet(v);
+    if (net) out[k] = net;
+  }
+  return out;
+}
 
 /** 데이터 오류를 문자열 목록으로 돌려준다 (테스트에서 사용). */
 export function validateData(d: GameData): string[] {
@@ -249,6 +269,10 @@ export function validateData(d: GameData): string[] {
   if (!(d.bots.brainShare >= 0 && d.bots.brainShare <= 1)) errors.push('bots.brainShare 는 0~1');
   if (!(d.bots.skillAimSpread >= 0 && d.bots.skillAimSpread < 1)) errors.push('bots.skillAimSpread 는 0 이상 1 미만');
   if (d.brain) errors.push(...validateNet(d.brain));
+  errors.push(...validateTuning(d.bots.brainTuning));
+  errors.push(...validateTypes(d.bots.types, d.typeBrains ?? {}));
+  const tr = d.bots.training;
+  if (tr && !(tr.gens >= 1 && tr.gens <= 2000 && tr.pop >= 4 && tr.pop <= 64 && tr.matches >= 1 && tr.matches <= 20)) errors.push('bots.training: 세대 1~2000, 개체 4~64, 세대당 판 1~20');
   const eco = d.economy;
   const def = eco.skins[eco.defaultSkin];
   if (!def) errors.push(`economy.defaultSkin ${eco.defaultSkin} 없음`);

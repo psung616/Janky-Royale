@@ -4,7 +4,8 @@
  */
 import { randomInt } from 'node:crypto';
 import type { WebSocket } from 'ws';
-import { botName, DATA } from '../src/core/data.ts';
+import { BRAIN_ACTIONS } from '../src/core/bot_brain.ts';
+import { botName, DATA, type GameData } from '../src/core/data.ts';
 import { createBrain } from '../src/core/bots.ts';
 import { createMatch, drainEvents, forfeitPlayer, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
 import { equippedSkin, type AuthService } from './auth/service.ts';
@@ -39,6 +40,27 @@ export function clientLabel(ci: ClientInfo | null): string {
 }
 
 const MAX_QUEUE = 6;
+/** 어드민 화면의 '예상 행동 분포' 계산에 쓰는 두뇌 입력 표본 수 */
+const SAMPLE_MAX = 1500;
+
+/** 어드민 화면에 보여 줄 방·봇 현황 */
+export interface RoomStats {
+  state: 'lobby' | 'match' | 'post';
+  humans: number;
+  matchTime: number | null;
+  alive: number;
+  brainBots: number;
+  ruleBots: number;
+  /** 이번(또는 지난) 경기 두뇌 봇이 고른 행동 횟수 · 적이 보일 때만 */
+  actions: Record<string, number>;
+  actionsSeen: Record<string, number>;
+  samples: number;
+}
+
+/** 방이 쓰는 설정 공급자 (어드민이 바꾸면 다음 경기부터 새 값) */
+export interface SettingsSource {
+  current(): GameData;
+}
 
 export class Room {
   private readonly clients = new Set<Client>();
@@ -60,10 +82,81 @@ export class Room {
   private readonly snapEvery = Math.max(1, Math.round(DATA.match.tickRate / DATA.match.snapshotRate));
 
   private readonly auth: AuthService | null;
+  private readonly settings: SettingsSource;
+  private readonly matchEndListeners: (() => void)[] = [];
+  private actionCounts = new Array<number>(BRAIN_ACTIONS.length).fill(0);
+  private actionSeenCounts = new Array<number>(BRAIN_ACTIONS.length).fill(0);
+  private samples: number[][] = [];
+  private samplesSeen = 0;
 
-  constructor(auth: AuthService | null = null) {
+  constructor(auth: AuthService | null = null, settings: SettingsSource = { current: () => DATA }) {
     this.auth = auth;
+    this.settings = settings;
     setInterval(() => this.update(), 1000 / DATA.match.tickRate / 2);
+  }
+
+  /** 다음 경기 설정 (진행 중인 경기는 시작할 때의 값 this.match.data) */
+  private get data(): GameData {
+    return this.settings.current();
+  }
+
+  get matchRunning(): boolean {
+    return this.state === 'match';
+  }
+
+  /** 경기가 끝나 대기실·결과 화면으로 넘어갈 때마다 (재배포가 필요한 설정 커밋을 여기까지 미룬다) */
+  onMatchEnd(fn: () => void): void {
+    this.matchEndListeners.push(fn);
+  }
+
+  private setState(s: 'lobby' | 'match' | 'post'): void {
+    const wasMatch = this.state === 'match';
+    this.state = s;
+    if (wasMatch && s !== 'match') for (const fn of this.matchEndListeners) fn();
+  }
+
+  stats(): RoomStats {
+    const m = this.match;
+    const alive = m ? m.players.filter((p) => p.life !== 'dead') : [];
+    const toRec = (v: number[]) => Object.fromEntries(BRAIN_ACTIONS.map((a, i) => [a, v[i]!]));
+    return {
+      state: this.state,
+      humans: this.humans().length,
+      matchTime: m ? Math.floor(m.time) : null,
+      alive: alive.length,
+      brainBots: alive.filter((p) => p.bot && p.brain?.net).length,
+      ruleBots: alive.filter((p) => p.bot && p.brain && !p.brain.net).length,
+      actions: toRec(this.actionCounts),
+      actionsSeen: toRec(this.actionSeenCounts),
+      samples: this.samples.length,
+    };
+  }
+
+  /** 최근 경기 두뇌 봇 입력 표본 (어드민이 손잡이를 바꿨을 때 행동 분포를 미리 계산) */
+  brainSamples(): number[][] {
+    return this.samples;
+  }
+
+  /** 두뇌 봇의 생각을 엿봐 통계·표본을 모은다 (저수지 표본 추출 — 경기 전체에서 고르게) */
+  private watchBrains(m: Match): void {
+    this.actionCounts.fill(0);
+    this.actionSeenCounts.fill(0);
+    this.samples = [];
+    this.samplesSeen = 0;
+    const seenIdx = m.data.brain ? m.data.brain.inputs.indexOf('enemySeen') : -1;
+    for (const p of m.players) {
+      if (!p.brain?.net) continue;
+      p.brain.trace = (obs, act) => {
+        this.actionCounts[act]!++;
+        if (obs[seenIdx] === 1) this.actionSeenCounts[act]!++;
+        this.samplesSeen++;
+        if (this.samples.length < SAMPLE_MAX) this.samples.push(obs.map((v) => Math.round(v * 1000) / 1000));
+        else {
+          const j = Math.floor(Math.random() * this.samplesSeen);
+          if (j < SAMPLE_MAX) this.samples[j] = obs.map((v) => Math.round(v * 1000) / 1000);
+        }
+      };
+    }
   }
 
   connect(ws: WebSocket): void {
@@ -112,7 +205,7 @@ export class Room {
       c.accountId = acc ? acc.id : null;
       c.client = msg.client;
       if (first) console.log(`[room] 접속: ${c.name} (${clientLabel(c.client)}${acc ? `, 회원 ${acc.loginId}` : ', 게스트'}) — 접속 중 ${this.humans().length}명`);
-      if (this.state === 'lobby' && this.countdown === null) this.countdown = DATA.match.lobbyCountdownSec;
+      if (this.state === 'lobby' && this.countdown === null) this.countdown = this.data.match.lobbyCountdownSec;
       this.broadcastLobby();
     } else if (msg.t === 'ready') {
       if (c.name === null) return;
@@ -165,7 +258,7 @@ export class Room {
   private checkAllReady(): void {
     if (this.state !== 'lobby') return;
     const humans = this.humans();
-    if (humans.length > 0 && humans.every((c) => c.ready)) this.countdown = Math.min(this.countdown ?? DATA.match.readyCountdownSec, DATA.match.readyCountdownSec);
+    if (humans.length > 0 && humans.every((c) => c.ready)) this.countdown = Math.min(this.countdown ?? this.data.match.readyCountdownSec, this.data.match.readyCountdownSec);
   }
 
   private lobbyState(c: Client): LobbyState {
@@ -187,7 +280,7 @@ export class Room {
       players: this.humans().map((c) => ({ id: c.id, name: c.name!, state: this.lobbyState(c), ...(c.client ? { client: c.client } : {}) })),
       countdown: this.countdown === null ? null : Math.ceil(this.countdown),
       matchRunning: this.state !== 'lobby',
-      maxPlayers: DATA.match.maxPlayers,
+      maxPlayers: this.data.match.maxPlayers,
       match,
     };
   }
@@ -216,16 +309,18 @@ export class Room {
   }
 
   private startMatch(): void {
-    const humans = this.humans().slice(0, DATA.match.maxPlayers);
+    const data = this.data;
+    const humans = this.humans().slice(0, data.match.maxPlayers);
     const roster = humans.map((c) => ({ name: c.name!, bot: false }));
-    for (let n = 1; DATA.match.fillWithBots && roster.length < DATA.match.maxPlayers; n++) roster.push({ name: botName(DATA, n), bot: true });
-    this.match = createMatch(randomInt(1, 2 ** 31), roster, DATA);
+    for (let n = 1; data.match.fillWithBots && roster.length < data.match.maxPlayers; n++) roster.push({ name: botName(data, n), bot: true });
+    this.match = createMatch(randomInt(1, 2 ** 31), roster, data);
+    this.watchBrains(this.match);
     this.matchClients = roster.map((_, i) => humans[i]?.client ?? null);
     this.matchAccounts = roster.map((_, i) => humans[i]?.accountId ?? null);
     this.matchSkins = this.matchAccounts.map((id) => {
       const acc = id !== null ? this.auth?.accountById(id) : undefined;
       const skin = acc ? equippedSkin(acc) : null;
-      return skin && skin !== DATA.economy.defaultSkin ? skin : null;
+      return skin && skin !== data.economy.defaultSkin ? skin : null;
     });
     humans.forEach((c, i) => {
       c.playerId = i + 1;
@@ -233,7 +328,7 @@ export class Room {
       c.ack = 0;
     });
     for (const c of this.clients) c.ready = false;
-    this.state = 'match';
+    this.setState('match');
     this.countdown = null;
     this.tickCount = 0;
     for (const c of humans) this.sendStart(c);
@@ -250,21 +345,23 @@ export class Room {
       const accountId = this.matchAccounts[row.id - 1];
       if (accountId === null || accountId === undefined) continue;
       const survived = this.match?.players[row.id - 1]?.outAt ?? 0;
-      const r = matchReward(DATA.economy, row.placement, row.kills, survived);
+      const r = matchReward(this.match?.data.economy ?? this.data.economy, row.placement, row.kills, survived);
       const total = r.total > 0 ? this.auth.grantCoins(accountId, r.total) : (this.auth.accountById(accountId)?.coins ?? 0);
+      // 경기 기록 (RC-040): 판수·순위·처치·딜·생존 시간 — 회원만
+      this.auth.recordMatch(accountId, { at: Date.now(), placement: row.placement, players: this.match?.players.length ?? 0, kills: row.kills, damage: Math.round(row.damage), survivedSec: Math.round(survived), coins: r.total });
       console.log(`[room] 보상: ${row.name} #${row.placement} 처치 ${row.kills} ${Math.round(survived)}초 → +${r.total} (잔액 ${total})`);
       for (const c of this.clients) if (c.accountId === accountId) this.send(c, { t: 'reward', coins: r.total, participation: r.participation, kills: r.kills, placement: r.placement, total });
     }
   }
 
   private toLobby(): void {
-    this.state = 'lobby';
+    this.setState('lobby');
     this.match = null;
     for (const c of this.clients) {
       c.playerId = null;
       c.queue = [];
     }
-    this.countdown = this.humans().length > 0 ? DATA.match.lobbyCountdownSec : null;
+    this.countdown = this.humans().length > 0 ? this.data.match.lobbyCountdownSec : null;
     this.checkAllReady();
     this.broadcastLobby();
   }
@@ -330,7 +427,7 @@ export class Room {
       const msg: ServerMsg = { t: 'end', winner: m.winner, reason: m.endReason ?? 'last', results: rows };
       for (const c of this.clients) this.send(c, msg);
       this.giveRewards(rows);
-      this.state = 'post';
+      this.setState('post');
       this.postTimer = DATA.match.postMatchSec;
       if (this.playing().length === 0) this.toLobby();
       console.log(`[room] 매치 종료(${m.endReason}): 우승 ${m.players[(m.winner ?? 0) - 1]?.name ?? '없음'}, ${m.time.toFixed(0)}초`);

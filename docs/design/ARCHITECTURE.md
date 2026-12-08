@@ -16,12 +16,17 @@ src/core/        순수 게임 로직 — 서버·클라이언트 공유 (DOM·N
   bots.ts        봇 AI (매치 RNG 사용 → 결정론). 문 경유 경로, 3D 시야, 위아래 조준.
                  생각마다 행동 8종(fight·charge·flee·loot·zone·heal·reload·roam) 중 하나를 고른다:
                  두뇌 봇 = observe(상황 27개 숫자) → MLP, 규칙 봇 = ruleThink(if 문). 이동·조준·사격은 같은 코드 (RC-036)
-  bot_brain.ts   봇 두뇌 MLP 순수 계산(ReLU·argmax, 난수 없음): 입력·행동 목록, forward/decide, 성격(personaFor), 가중치 검사
+  bot_brain.ts   봇 두뇌 MLP 순수 계산(ReLU·argmax, 난수 없음): 입력·행동 목록, forward/decide, 성격(personaFor), 가중치 검사,
+                 손잡이(BrainTuning·applyTuning·decideTuned — 어드민에서 조정, RC-037), 봇 유형(BotType·pickType·combineTuning·TrainGoal, RC-039)
+  settings_scope.ts  설정 값의 적용 범위(live=다음 경기 / deploy=재배포)·변경 비교·live 덮어쓰기 — 서버·어드민 화면 공용 (RC-037)
   protocol.ts    메시지 타입(v7), 스냅숏 생성(첫 안전 구역 숨김), 클라이언트 메시지 검증
 server/          Node (ws)
   index.ts       HTTP(dist/ 정적 제공, /healthz) + WebSocket /ws (8KB 넘는 메시지만 압축)
-  room.ts        대기실 → 매치 → 결과 순환, 30Hz 틱, 15Hz 스냅숏, 입력 큐, 빈 자리 봇. hello.token → 회원 닉네임
-  auth/          회원(D-013): service.ts(인증번호·가입·로그인·찾기 규칙) · http.ts(/api/auth/*) · store.ts(AccountStore, 임시 JSON 파일 .data/accounts.json) · mailer.ts(ConsoleMailer)
+  room.ts        대기실 → 매치 → 결과 순환, 30Hz 틱, 15Hz 스냅숏, 입력 큐, 빈 자리 봇. hello.token → 회원 닉네임.
+                 경기 시작 때 설정 공급자(SettingsStore)의 값, 경기 끝 알림, 두뇌 봇 통계·입력 표본(어드민용)
+  admin/         어드민(RC-037, D-017): auth.ts(환경변수 관리자·잠금·토큰) · settings.ts(배포된 값/저장값/실제 쓰는 값) ·
+                 service.ts(저장·커밋 시점·두뇌 정보) · github.ts(Git Data API 커밋) · http.ts(/api/admin/*)
+  auth/          회원(D-013): service.ts(인증번호·가입·로그인·찾기 규칙) · http.ts(/api/auth/*) · store.ts(AccountStore · MemoryAccountStore · JsonAccountStore = 개발용 .data/accounts.json) · pg_store.ts(PgAccountStore = DATABASE_URL 의 Postgres/Neon: 시작 때 전부 읽고 바뀐 행만 뒤에서 씀, RC-041) · mailer.ts(ConsoleMailer)
 src/client/      브라우저
   main.ts        화면 전환(로딩 → 인트로 → 타이틀 → 대기실 → 게임 → 결과), 입력 전송, 예측·보정, 보간, 이벤트 처리, 3인칭 조준점 → 조준 각
   world.ts       three.js 장면(지형·플레이어·아이템·자기장·궤적), 3인칭(어깨 너머, 3D 충돌)·1인칭 카메라, 1인칭 손·총
@@ -58,12 +63,16 @@ src/client/      브라우저
   home.ts        회원 메인 화면(전체 화면): 왼쪽 사이드바(위아래 끝까지: GAME START·상점·설정·내 계정) + 그 오른쪽 맨 위 가로 막대(왼쪽 게임 이름) + 아래 탭 칸
   shop.ts        상점 칸(mountShop → 정리 함수): 3D 미리보기(Humanoid + 별도 WebGL, 정리 때 dispose)·캐릭터 카드(skinThumbs: 화면 밖 렌더러로 한 번 찍은 그림)·구매/장착, coinText·earnHelp
   platform.ts    접속 환경 판별(웹/앱 = display-mode, PC/모바일 = pointer), 서비스 워커 등록, 모바일 전체 화면
+src/admin/       어드민 화면(admin.html, three.js 없음): main.ts(로그인·탭·저장 막대) · editor.ts(JSON → 입력칸) · schema.ts(이름·범위) ·
+                 brain_tab.ts(두뇌 손잡이·예상 행동) · brain_graph.ts(MLP 노드 그래프, 캔버스 — RC-038) · training_tab.ts(봇 유형·학습, RC-039) · users_tab.ts(회원·기록·비밀번호 초기화, RC-040) · overview_tab.ts · state.ts · dom.ts · admin.css
 public/          그대로 dist/ 로 복사: manifest.webmanifest, sw.js(캐시 없음), icons/(scripts/make_icons.ts 로 생성), images/splash_battle.webp(첫 화면 그림, 사용자 제공)
   net.ts / sound.ts
 scripts/         dev.mjs(서버+Vite), sim.ts(봇 시뮬), smoke.ts(접속 → 착지 → 점프 테스트), make_icons.ts(앱 아이콘 PNG),
-                 train_bots.ts(봇 두뇌 학습: 따라 하기 → 진화, 작업자 스레드 bot_worker.ts), bench_bots.ts(두뇌 vs 규칙 반반 대결), bot_lab.ts(공용)
+                 train_bots.ts(봇 두뇌 학습: 기본 = 따라 하기 → 진화, --type = 유형 두뇌 진화·짝 비교·보고서, 작업자 스레드 bot_worker.ts),
+                 bench_bots.ts(두뇌 vs 규칙 반반 대결), bot_lab.ts(공용: runMatch 자리별 두뇌·botScore 목표 무게)
+.github/workflows/train_bots.yml  봇 학습(RC-039): 수동 실행, 유형별 병렬, 결과 → training-results 브랜치
 tests/core/      Vitest (data-map.test.ts, match.test.ts, economy.test.ts, bot_brain.test.ts)
-tests/server/    Vitest (auth.test.ts — 서버 tsconfig 로 타입 검사)
+tests/server/    Vitest (auth.test.ts, admin.test.ts — 서버 tsconfig 로 타입 검사)
 ```
 
 ## 좌표·방향

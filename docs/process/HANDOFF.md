@@ -10,7 +10,7 @@
 - 이전 PC 의 Claude 메모리는 따라오지 않는다 — 필요한 규칙은 모두 `CLAUDE.md` 에 옮겨 두었다
 - 이전 게임 백업 `../claude_game_bungbung/` 은 원래 PC 에만 있다 (저장소에 없음, 이 게임과 무관)
 
-## 현재 상태 (2026-12-08, v0.5, 마지막 변경 RC-036)
+## 현재 상태 (2026-12-08, v0.5, 마지막 변경 RC-041)
 | 영역 | 상태 |
 |---|---|
 | 첫 화면 | 로딩 화면(index.html 인라인 CSS) → 전장 인트로(사용자가 준 실사풍 그림 `public/images/splash_battle.webp` + 천천히 줌·섬광·먼지, 약 3초·누르면 넘어감) → 이름 입력. 타이틀·대기실은 전장 위 반투명 패널 |
@@ -21,11 +21,12 @@
 | 전투 | 3D 사격(위아래 조준, 눈높이에서 광선, 머리 ×1.75, 높이 엄폐), 근접 무기 3종 + 주먹, 방어구·회복 |
 | 카메라 | 3인칭 숄더뷰(RC-026, 수치 `camera_config.ts`·설정 메뉴): 세로 fov 55·뒤 2.6m·오른쪽 어깨 0.7m·카메라 +0.2m(RC-028), 우클릭 조준(fov 40·1.4m), Q 어깨 전환, 벽 충돌 부드럽게 당김(최소 0.6m)·가까우면 서서히 반투명·잎 반투명. 1인칭 손 = 스킨 팔 + IK·bob·sway(`first_person.ts`). 조준점 = 탄착(눈에서 카메라 광선 명중점으로 각도 계산, 서버 그대로) |
 | 자기장 | 첫 안전 구역은 시작 60초 뒤 공개(서버가 숨김), 섬을 다 덮는 동안 벽 숨김 |
-| 봇 | 문으로 건물 1층 출입, 3D 시야, 위아래 조준, 바깥 땅에 착지. 계단은 못 오름. **MLP 두뇌**(RC-036, D-016): 0.2초마다 상황 27개 숫자 → 행동 8종(`bot_brain.ts`, 가중치 `data/bot_brain.json`, 학습 `npm run train:bots`, 비교 `npm run bench:bots`). 봇마다 성격(공격성·신중함·실력). 두뇌 파일이 비거나 `brainShare` 밖이면 규칙 AI |
+| 봇 | 문으로 건물 1층 출입, 3D 시야, 위아래 조준, 바깥 땅에 착지. 계단은 못 오름. **MLP 두뇌**(RC-036, D-016): 0.2초마다 상황 27개 숫자 → 행동 8종(`bot_brain.ts`, 가중치 `data/bot_brain.json`, 학습 `npm run train:bots`, 비교 `npm run bench:bots`). 봇마다 성격(공격성·신중함·실력). **봇 유형**(RC-039): 공격형 30%·균형형 50%·생존형 20%, 유형마다 손잡이·학습 목표·두뇌(`data/bot_type_brains.json`, 없으면 기본 두뇌). 두뇌 파일이 비거나 `brainShare` 밖이면 규칙 AI |
+| 어드민 | `/admin` 별도 페이지(RC-037, D-017): 환경변수 관리자 로그인, 탭(현황·경기·무기·아이템·봇·봇 두뇌·경제·스킨), 값마다 '다음 경기'/'재배포' 표시, 저장 = 검사 → 다음 경기부터 + GitHub 커밋(서버만 쓰는 값은 `[skip render]`, 화면 값은 경기 끝난 뒤 → 재배포). 봇 두뇌: 노드 그래프(실제 상황의 신호 흐름·연결 세기, RC-038)·비율·실력 폭·행동 성향·성격 영향·예상 행동 막대·가중치 교체. 봇 유형·학습 탭: 유형 카드, GitHub Actions 무료 학습 시작·진행·결과 비교·적용(RC-039, D-018). **Render 환경변수는 아직 안 넣음**(P6-16b) |
 | 웹·앱 | 웹 브라우저 + 홈 화면 앱(PWA: manifest·sw.js·아이콘). 모바일은 터치 조작(조이스틱·시점 끌기·버튼), 세로면 가로 안내. 서버 로그에 접속 환경 `(웹·PC)`/`(앱·모바일)`, 화면(대기실·처치 알림·결과)에 🖥️/📱 |
 | 조준·시점 | 마우스 = 화면 회전(FPS/TPS). 캐릭터 머리·상체·팔·총이 조준 상하 각을 따라감, 몸 방향 = 실제 총알 방향. 마우스 원본 입력(unadjustedMovement)·튀는 값 무시. 감도 슬라이더(마우스·터치, 타이틀·Esc 메뉴) |
 | 렌더링 | ACES 톤매핑·sRGB·하늘 돔+구름(`sky.ts`, 안개 색 = 지평선 색)·코드로 만든 하늘 환경맵·해(플레이어 주변 그림자, 1칸 맞춤)+반구광+옅은 보조광 (`lighting.ts`). 화질 낮음/중간/높음 + 개별 옵션(`gfx_presets.ts`), 높음은 주변광 차폐 후처리(`post.ts`). FPS 표시 `?fps`(`perf_overlay.ts`) |
-| 회원 | 이메일 인증번호 가입·로그인(아이디/이메일)·아이디 찾기·비밀번호 재설정 (`/api/auth/*`, D-013). 게스트도 가능. **임시**: 계정은 `.data/accounts.json`, 메일은 서버 콘솔(개발 중엔 화면에도 인증번호). DB·메일 서비스는 나중에 |
+| 회원 | 이메일 인증번호 가입·로그인(아이디/이메일)·아이디 찾기·비밀번호 재설정 (`/api/auth/*`, D-013). 게스트도 가능. 회원 경기 기록(판수·1등·처치·최고 순위 + 최근 20판, RC-040) — 게임 '내 계정'·어드민 '회원' 탭(관리자 비밀번호 초기화 = 재설정 링크, 비밀번호는 안 보임). 저장: `DATABASE_URL` 이 있으면 Neon Postgres(RC-041, D-019), 없으면 `.data/accounts.json`. **Render 에 `DATABASE_URL` 은 아직 안 넣음**(P6-13d). 메일은 서버 콘솔(개발 중엔 화면에도 인증번호) — 메일 서비스는 나중에 |
 | 상점 | 로그인 → 메인 화면(home.ts, 사이드바 오른쪽 맨 위 가로 막대에 게임 이름, 위아래 끝까지 이어진 왼쪽 사이드바: 맨 위 GAME START · 가운데 🛒 상점 · 아래 ⚙️ 설정·👤 내 계정). 경기 보상 코인(참가·처치·순위, 90초 전 이탈 0, `data/economy.json`) → 스킨 11종(모두 기본 캐릭터로 시작, 체형·얼굴·머리·옷 종류·모자·하네스·탄입대·권총집 등 — `outfit.ts`) 구매·장착, 캐릭터 카드 + 3D 미리보기. 장착 스킨은 경기에서 다른 사람에게도 보인다 (D-014) |
 | 네트워크 | 프로토콜 v9 (roster.skin, reward 메시지, hello.token = 회원 토큰, snap 에 조준 상하 각, hello.client = 웹/앱·PC/모바일, lobby·roster 에 client, input.pitch, SelfState.vy). 30Hz 틱 / 15Hz 스냅숏, 예측·보정·보간. 큰 메시지만 압축 |
 | 검증 | `npm run check` 통과(테스트 58개), 봇 100명 시뮬 9~10분·틱당 0.05~0.1ms, 연기 테스트 점프 1.07m, 브라우저 rAF JS 약 9ms, LAN 접속 확인(`npm start` + 방화벽 Node 허용) |
@@ -40,7 +41,8 @@
 - **개선 계획 진행 중**: `docs/design/quality_plan.md` (사용자 작성, 1~13단계 + 기획 결정 모음 + 부록 A 장비 이름). 규칙: 한 번에 한 단계, 계획 → 사용자 승인 → 구현 → 같은 위치 전/후 캡처 비교 → 단계별 커밋. 진행: 1단계 완료(RC-027), 2단계 완료(RC-028), 3단계 완료(RC-029: 맨손 자세·재질 구분·스킨 색 / 손·머리·얼굴·옷 디테일·LOD 3단 / 자세 보간·걸음새·쓰러짐 0.8초) , 4단계 완료(RC-030: HUD CSS 변수·미니맵 오른쪽 위·선명한 지역 이름·킬로그 4줄+아이콘·가운데 안내 줄·작은 핫바·휴대폰 버튼 재배치) , 5단계 완료(RC-031: 명중 표시 머리 구분·데미지 숫자(기본 꺼짐)·총구 화염·조각·맞은 방향 호·카메라 흔들림·처치 알림·1등 화면·무기별 총소리·발소리·좌우·음량 설정 — feedback.ts·fx.ts·fx_settings.ts) , 6단계 완료(RC-032: 땅 얼룩·2겹 흙길·나무 4종(칸별 묶음)·창문 8변형·문틀·풀숲·덤불·울타리·전봇대·드럼통, 판정 없는 장식만 — environment.ts·terrain.ts·trees.ts·foliage.ts·props.ts) · 7단계 완료(RC-034: 수송기 모델 aircraft.ts·탑승 인원/남은 시간·엔진/바람 소리(sound.setLoop)·고도 막대·속도선·날개형 낙하산 chute.ts(0.6초 펴짐)·착지 먼지·착지 자세 — drop.ts) · 사용자 요청 RC-035: PC 미니맵 오른쪽 아래(휴대폰은 버튼 자리라 오른쪽 위 그대로), 킬로그는 생존 수 바로 아래 → **다음은 8단계(성능 점검·최종 확인) 계획부터**. 승인된 계획은 CHANGES RC-029 와 직전 대화 기준. 핫바·다리 겹침은 4단계에서 핫바를 작게. TRELLIS.2 는 나중에 온라인 데모로 품질만 보고, 쓰면 소품·총 용도 + D-005 일부 변경을 그때 결정(설치 안 함). 사용자 요청으로 Q/E = 왼쪽/오른쪽 어깨 시점, 줍기 F, 수송기·낙하 시점 끊김 수정(틱 사이 보간)
   - 기획 결정 모음(항상 지킴): 병맛은 무기 이름·성능으로만, 그래픽·캐릭터는 진지하게(D-005 기본 도형, 비율 사실적). 9~13단계(지형·부위 판정·접두사 무기·신발·인벤토리)는 서버 수정 → 바꿀 서버 파일을 계획에 쓰고 승인
   - GLB 캐릭터 안(D-015 초안·glb_skin_plan)은 이 계획의 'D-005 유지'에 따라 폐기(커밋 안 하고 지움)
-- ⏸ DB(오라클 프리티어 검토 중 — 사람이 확인 후 결정)·👤 메일 발송 서비스 선택(P6-13b)
+- 👤 **회원 DB 켜기**(P6-13d): Neon 가입 → 프로젝트(Oregon) → 연결 문자열을 Render `DATABASE_URL` 에 — 절차 `docs/process/DEPLOY.md`. 👤 메일 발송 서비스 선택(P6-13b)
+0. 👤 **어드민 켜기**(P6-16b): Render → Environment 에 ADMIN_ID·ADMIN_PASSWORD(10자+)·GITHUB_TOKEN(이 저장소 Contents + Actions 쓰기) — 절차 `docs/process/DEPLOY.md`. 안 넣으면 배포 어드민은 꺼져 있음. 그 뒤 어드민 → 봇 유형·학습 → 첫 학습(P6-17b)
 0. ✅ 배포 완료(RC-033, 2026-12-08): **https://janky-royale.onrender.com** — Render 무료, `main` push 마다 자동 재배포. 계정 파일은 재배포·잠들기 때 사라짐(DB 전까지), 가입 인증번호는 Render Logs 에만 찍힘
 1. P6-07b 휴대폰 플레이테스트 (같은 와이파이: `npm start` 후 `http://<PC IP>:8787`) — 터치 감도 `touch.ts` LOOK_SENS, 버튼 위치 `style.css` `.tbtn.t-*`
 2. P5-10 사람 플레이테스트 — 조준감, 봇 난이도(`data/bots.json` aimErrorRad·reactionSec), 두 브라우저 동시 접속. **RC-036 두뇌 봇 체감**(P6-15b): 쏘면서 물러나는 성향·맨손 돌격 거의 없음·후반 생존이 많음이 괜찮은지 → 바꾸려면 `scripts/bot_lab.ts` botScore 수정 후 `npm run train:bots`, 전부 예전 봇으로는 `brainShare` 0
@@ -69,6 +71,8 @@
 - 사람이 모두 나가면 진행 중인 매치는 즉시 끝나고 대기실로 돌아간다
 
 - 회원: 계정 저장을 DB 로 바꿀 땐 `server/auth/store.ts` 의 `AccountStore` 를 구현해 `server/index.ts` 에서 바꿔 끼운다. 메일은 `Mailer` 구현(`real = true`)을 끼우면 화면의 테스트 모드 상자가 사라진다. 배포(`NODE_ENV=production`)에서 메일 없이는 가입이 안 된다(일부러)
+- 회원 DB(RC-041): 서비스는 동기식 AccountStore 만 본다 — 새 변경 메서드를 만들면 MemoryAccountStore 에서 꼭 `accountChanged`/`sessionsChanged` 를 불러야 DB 에 쓰인다(안 부르면 재시작 때 사라짐). 서버가 두 대가 되면 이 방식(메모리 + 뒤에서 쓰기)은 못 쓴다. 테스트는 PGlite, 손 E2E 는 `@electric-sql/pglite-socket` 으로 Postgres 프로토콜 서버를 띄워 `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:포트/postgres?sslmode=disable`
+- 회원 기록은 `room.giveRewards` 에서 `auth.recordMatch`(회원만). 계정 필드를 더하면 `store.ts` 로드 기본값도. 관리자 화면용 `listUsers`/`userDetail` 에 passHash·resetHash 를 절대 넣지 말 것(테스트가 잡음). 재설정 링크 주소가 틀리면 `PUBLIC_URL` 환경변수
 - 스킨 추가는 `data/economy.json` 만 고치면 된다(카드 그림은 자동으로 찍힘). 옷·모자 종류를 늘리면 `src/core/data.ts` 의 *_KINDS + `outfit.ts` 의 build* 함수. 캐릭터 모양은 관절별로 합쳐지니 조각은 그 관절 좌표로 놓을 것. 도형끼리 표면이 거의 겹치면 얼룩지니(z-fighting) 확실히 안쪽이나 바깥에. 계정 필드를 더하면 `store.ts` 로드 때 기본값도 넣을 것(옛 파일 호환)
 - 메인 화면 탭을 떠날 땐(탭 전환·GAME START·로그아웃) home.ts 의 clearPane 으로 상점 3D 미리보기(WebGL)를 해제한다 — 새 탭에 3D 를 넣으면 정리 함수를 돌려줄 것
 - 화질은 `settings.ts` gfxSettings/setGfx(저장 `janky_royale.gfx2`) + `gfx_presets.ts` qualityProfile(실제 값). 하늘 돔은 toneMapped:false 여야 안개와 지평선 색이 맞는다. 캔버스 MSAA 는 페이지를 열 때만 정해짐(canvasMsaa). 그림자 설정이 바뀌면 재질을 다시 컴파일해야 해서 refreshMaterials. 환경맵은 Standard 재질만 받는다(땅·건물은 Lambert → 반구광이 밝기)
@@ -78,7 +82,12 @@
 
 - 봇 두뇌: `src/core/bot_brain.ts` 의 `BRAIN_INPUTS`·`BRAIN_ACTIONS`(순서 포함)를 바꾸거나 `bots.ts` 의 `observe` 정규화를 바꾸면 **반드시 `npm run train:bots` 로 다시 학습**(데이터 검사가 입력 목록 불일치를 잡지만 정규화 변경은 못 잡음). 무기·자기장 수치(`data/*.json`)를 크게 바꿔도 다시 학습하는 게 좋다. 학습은 PC 코어 수만큼 작업자 스레드를 쓰고 2코어에서 150세대 약 30분
 - 봇 두뇌 학습 점수(`scripts/bot_lab.ts` botScore)에서 순위만 크게 치면 '적이 보이면 도망'만 배운다(RC-036 1차 학습). 학습 스크립트는 적이 보일 때 교전 비율(`--engage`, 기본 25%) 미만인 두뇌는 고르지 않는다
+- 봇 유형 학습: `node scripts/train_bots.ts --type 유형id [--gens N] [--report 파일] [--no-save]`. 지금 게임 구성을 상대로 학습하므로 `data/*` 를 바꾸고 바로 돌리면 그 설정이 반영된다. GitHub Actions 워크플로(`.github/workflows/train_bots.yml`)는 main 에 있어야 실행되고, 결과는 `training-results` 브랜치(main 아님 — 지우지 말 것). 유형 id 를 바꾸면 그 유형 두뇌는 연결이 끊긴다(검사가 잡음)
 - `data/bot_brain.json` 은 클라이언트 번들에도 들어간다(data.ts 를 같이 쓰므로, 약 20KB). 클라이언트는 봇을 돌리지 않는다
+
+- 어드민: 설정 값을 **게임 화면 코드(src/client)에서도 읽게 되면** `src/core/settings_scope.ts` scopeOf 에서 그 경로를 deploy 로 바꿀 것(안 그러면 어드민 저장 후 서버만 새 값을 써서 예측이 어긋남). 새 설정 값에 이름을 붙이려면 `src/admin/schema.ts` 에 한 줄. 새 두뇌 손잡이는 bot_brain.ts BrainTuning·applyTuning·validateTuning + bots.json brainTuning (화면엔 자동으로 칸이 생김)
+- 어드민 저장은 `main` 에 커밋한다 → 로컬 작업 전 `git pull`. `[skip render]` 커밋은 재배포되지 않지만 서버가 켜질 때 저장소에서 가져와 쓴다. 서버 방은 `room.ts` 가 경기 시작 때 `settings.current()` 를 읽으므로 core 에서 DATA 를 직접 쓰지 말고 `m.data` 를 쓸 것
+- 개발 서버(GitHub 미설정)에서 어드민 저장은 이 PC 의 data/*.json 을 직접 고친다(커밋은 직접). 계정 admin / admin1234
 
 ### 테스트·자동화
 - **자동화 테스트는 소리 끄고**: `?mute` (사용자 요청)
