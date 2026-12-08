@@ -575,3 +575,11 @@
 - `pg_store.ts`: SCHEMA_SQL 대신 마이그레이션, 쓸 때 열과 data 둘 다. 읽기는 아직 data
 - 테스트 3개 추가(한 번만 실행·열 채움·중복 차단·RC-041 DB 올리기)
 - 남은 것: database.md §4.2·§5 상태 표시 갱신, 메일(Resend) 연결, 8단계 계획
+
+## RC-046 실제 메일 발송 (Brevo·Resend API) — D-021
+- 날짜: 2026-12-08
+- 상태: **반영** (사용자: "전부 추천대로" → 메일 진행)
+- `server/auth/mailer.ts`: ApiMailer(Brevo·Resend, fetch, 15초 제한) + mailerFromEnv(MAIL_PROVIDER·MAIL_API_KEY·MAIL_FROM·MAIL_FROM_NAME). `server/index.ts` 가 이것으로 고름
+- `service.ts`: 인증번호 메일 발송이 실패하면 번호를 지우고 "메일을 보내지 못했습니다" (전에는 예외가 그대로 올라감)
+- 추천을 Resend → **Brevo** 로 바꿈: Resend 무료는 도메인 없이는 본인 주소로만 발송
+- 테스트 4개(tests/server/mailer.test.ts). 남은 것: 사람이 Brevo 가입·키 발급·Render 환경변수

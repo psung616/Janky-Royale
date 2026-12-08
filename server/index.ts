@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { Room } from './room.ts';
-import { ConsoleMailer } from './auth/mailer.ts';
+import { mailerFromEnv } from './auth/mailer.ts';
 import { AuthService } from './auth/service.ts';
 import { JsonAccountStore, readStoreFile, type AccountStore } from './auth/store.ts';
 import { PgAccountStore } from './auth/pg_store.ts';
@@ -33,8 +33,8 @@ const PRODUCTION = process.env.NODE_ENV === 'production';
 const ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
 /** 게임 설정(data/*.json). 어드민이 바꾸면 다음 경기부터 새 값 (RC-037) */
 const settings = new SettingsStore(Object.fromEntries(FILE_KEYS.map((f) => [f, JSON.parse(readFileSync(join(ROOT, SETTING_FILES[f]), 'utf8')) as Json])) as SettingsFiles);
-const mailer = new ConsoleMailer();
-// 실제 메일 서비스가 없으니, 개발 중에는 인증번호를 화면에도 보여 준다. 배포(NODE_ENV=production)에서는 보이지 않는다
+/** MAIL_PROVIDER·MAIL_API_KEY·MAIL_FROM 이 있으면 실제 메일(RC-046), 없으면 콘솔 — 개발 중에는 인증번호를 화면에도 보여 준다(배포에서는 안 보임) */
+const mailer = mailerFromEnv(process.env);
 /** 서버를 끌 때 DB 에 남은 것을 마저 쓴다 (DB 를 쓸 때만 채워짐) */
 let closeAccountStore: () => Promise<void> = async () => {};
 const accountStore = await openAccountStore();

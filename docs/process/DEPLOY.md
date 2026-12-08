@@ -8,7 +8,8 @@ Vercel·Netlify 는 요청이 올 때만 잠깐 실행되는 서버리스 방식
 - 주소: **https://janky-royale.onrender.com** (상태 확인 `/healthz` → `ok`, 게임 접속 `wss://…/ws`)
 - Render Blueprint 로 사람이 연결함. `main` 에 push 하면 자동 재배포(진행 중인 판은 끊김)
 - 회원 계정 파일(`.data/accounts.json`)은 서버 디스크에 있어 **재배포·잠들기 때 사라진다** (DB 붙이기 전까지)
-- 실제 메일이 없어 가입 인증번호는 화면에 안 나오고 Render 대시보드 **Logs** 에 `[mail] … 인증번호` 로 찍힌다. 게스트 접속은 바로 된다
+- 회원 DB: Render 에 `DATABASE_URL` 연결 완료(2026-12-08, 마이그레이션 001·002 적용 확인)
+- 메일: 아래 '메일 발송 켜기' 의 환경변수를 넣기 전에는 가입 인증번호가 Render **Logs** 에 `[mail] … 인증번호` 로만 찍힌다. 게스트 접속은 바로 된다
 
 ## 추천: Render 무료 플랜 (서버 + 화면을 한 곳에)
 | 항목 | 내용 |
@@ -75,6 +76,20 @@ GitHub 토큰 만들기: GitHub → Settings → Developer settings → **Fine-g
 - `neon.ts`(저장소에 있음)는 Neon 쪽 설정 파일: `auth: true`(Neon Auth 켜짐 — **게임은 쓰지 않는다**, 회원은 자체 `/api/auth`), 새 개발 브랜치는 7일 뒤 자동 삭제. 바꾼 뒤 `neon config plan` → `neon deploy`
 - 👤 남은 일: `.env.local` 의 `DATABASE_URL` 값을 Render → Environment → `DATABASE_URL` 에 붙여 넣기
 - 이 PC 에서 운영 DB 로 서버를 띄워 보려면: `ACCOUNTS_FILE=없는경로 node --env-file=.env.local server/index.ts` — **ACCOUNTS_FILE 을 꼭 바꿀 것**(안 바꾸면 DB 가 비어 있을 때 이 PC 의 `.data/accounts.json` 테스트 계정이 운영 DB 로 옮겨진다). 평소 `npm run dev` 는 `.env.local` 을 읽지 않아 파일 저장 그대로
+
+## 메일 발송 켜기 (RC-046, D-021)
+환경변수 3개가 다 있으면 실제 메일을 보낸다(없으면 콘솔에만 찍히고, 배포에서는 가입이 막힘).
+
+| 키 | 값 |
+|---|---|
+| `MAIL_PROVIDER` | `brevo` 또는 `resend` |
+| `MAIL_API_KEY` | 서비스에서 만든 API 키 |
+| `MAIL_FROM` | 서비스에서 인증한 보내는 주소 |
+| `MAIL_FROM_NAME` | (선택) 받은편지함에 보이는 이름. 없으면 게임 이름 |
+
+- **Brevo**(무료 하루 300통): 도메인 없이 **내 이메일 하나를 보내는 주소로 인증**하면 아무에게나 보낼 수 있다. 1) brevo.com 가입 2) Settings → Senders, Domains & Dedicated IPs → Senders → Add a sender(내 이메일, 받은 확인 메일 클릭) 3) SMTP & API → API Keys → Generate 4) Render Environment 에 `MAIL_PROVIDER=brevo`·`MAIL_API_KEY`·`MAIL_FROM=인증한 이메일`. Gmail 주소로 보내면 받는 쪽에서 스팸함에 갈 수 있다(도메인 인증이 없어서)
+- **Resend**(무료 하루 100통): **도메인이 없으면 가입한 내 이메일로만** 보낼 수 있다(테스트용). 친구에게 보내려면 도메인을 사서 DNS 인증 필요
+- 확인: Render Logs 에 `[mail] brevo 로 메일 발송`, 가입 화면에서 인증번호가 메일로 오면 끝. 실패하면 Logs 에 `[mail] 메일 발송 실패 (brevo 401 …)`
 
 ## 다른 무료 선택지
 | 서비스 | 특징 |

@@ -188,7 +188,14 @@ export class AuthService {
     }
     const code = String(randomInt(0, 10 ** CODE_LENGTH)).padStart(CODE_LENGTH, '0');
     this.codes.set(key, { hash: sha256(code), expires: now + CODE_TTL_SEC * 1000, sentAt: now, tries: 0 });
-    await this.mailer.sendCode(email, purpose, code);
+    try {
+      await this.mailer.sendCode(email, purpose, code);
+    } catch (e) {
+      // 못 보냈으면 번호를 지워 바로 다시 받을 수 있게 (횟수 제한은 그대로)
+      this.codes.delete(key);
+      console.warn(`[mail] ${e instanceof Error ? e.message : String(e)}`);
+      return { ok: false, error: '메일을 보내지 못했습니다. 잠시 후 다시 시도하세요' };
+    }
     return { ok: true, resendSec: CODE_RESEND_SEC, ...(!this.mailer.real && this.showDevCode ? { devCode: code } : {}) };
   }
 
