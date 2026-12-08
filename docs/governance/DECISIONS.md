@@ -46,6 +46,7 @@
 | @types/three, @types/ws, @types/node | dev | 타입 |
 | pg | 런타임(서버) | 회원 DB(Postgres·Neon) 연결 — D-019 (2026-12-08 추가) |
 | @types/pg, @electric-sql/pglite | dev | 타입 · 테스트용 메모리 Postgres — D-019 |
+| @neon/config, @neon/env | dev | Neon CLI 설정 파일 `neon.ts` 타입 — RC-042 (사용자 요청 `neon init`, 게임 코드는 안 씀) |
 
 ## D-009 네트워크 모델
 - 상태: **확정** (2026-12-03)

@@ -544,3 +544,13 @@
 - 확인: `npm run check` 149개(새 5개 — PGlite 로 쓰기·다시 열기·끝난 로그인 정리·실패 후 재시도·파일 옮기기·서비스 가입→기록→재시작 후 로그인 유지). 진짜 `pg` 드라이버 + Postgres 프로토콜 서버(PGlite 소켓)로 E2E: DB 늦게 켜져도 재시도 후 연결 → 가입·한 판 → 서버 재시작 후 계정·기록·비밀번호 로그인 유지 → DB 끊긴 동안 로그인(밀림 3건·오류 표시) → DB 다시 켜면 '다시 연결됨 — 밀린 3건 저장' → 재시작 후에도 반영. 이 E2E 에서 종료 처리 변수 선언 순서 버그를 찾아 고침
 - 👤 남은 일: Neon 가입 → Render `DATABASE_URL` (P6-13d)
 
+## RC-042 Neon 프로젝트 연결 (CLI)
+- 날짜: 2026-12-08
+- 상태: **반영** (사용자 요청: Neon CLI 로 연결 문자열을 앱에 — `neon init --services postgres,auth` → `neon deploy`)
+- Neon 공식 CLI `neon` 9.15.3 전역 설치, 사용자가 브라우저로 로그인. 프로젝트 `steep-leaf-02615757`(us-west-2, Postgres 18) 브랜치 `production` 에 연결
+- 생긴 것: `neon.ts`(Neon 설정 — auth 켜짐, 새 브랜치 7일 TTL), `.neon`(프로젝트 id, git 제외), `.env.local`(연결 정보 7개, git 제외). `.gitignore` 에 `.env`·`.env.*`(`.env.example` 제외)·`.neon`
+- 의존성: `neon init` 이 `@neon/config`·`@neon/env` 를 **런타임 의존성으로** 넣었으나 `neon.ts` 타입에만 쓰이므로 **dev 의존성으로 옮김**(런타임 의존성은 그대로 three·ws·pg, D-008 표에 기록)
+- 앱 코드 변경 없음: 서버는 RC-041 부터 `DATABASE_URL` 을 읽는다. 확인 — `node --env-file=.env.local server/index.ts`(옛 계정 파일은 빈 경로) → `[db] 회원 계정 DB(Postgres) 연결 — 0명`, 표 생성, /healthz 200
+- Neon Auth: 요청대로 켰지만 게임 회원은 자체 `/api/auth` 그대로(바꾸지 않음)
+- 에이전트 도구: Neon 스킬 7개(사용자 전역, 최신) · Claude Code 용 Neon 플러그인(MCP `https://mcp.neon.tech/mcp`) 설치됨 — MCP 는 아직 인증 전(CLI 가 이미 로그인되어 있어 작업엔 CLI 사용)
+- 👤 남은 일: `.env.local` 의 `DATABASE_URL` → Render Environment

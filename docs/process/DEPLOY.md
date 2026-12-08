@@ -69,6 +69,13 @@ GitHub 토큰 만들기: GitHub → Settings → Developer settings → **Fine-g
 - 서버는 DB 에 연결하기 전에는 열리지 않는다(약 40초 동안 6번 시도 → 실패하면 종료, Render 가 다시 띄움). 주소가 틀리면 Logs 에 `[db] DB 에 연결하지 못했습니다`
 - 연결 문자열은 비밀번호가 들어 있다 — 저장소·채팅에 붙이지 말고 Render Environment 에만
 
+### 지금 연결된 Neon 프로젝트 (RC-042, 2026-12-08)
+- 사용자 Neon 계정의 프로젝트 `steep-leaf-02615757`(AWS us-west-2 Oregon, Postgres 18), 브랜치 `production`. Neon CLI(`npm i -g neon`)로 이 폴더에 연결함(`.neon` — git 제외)
+- `neon deploy`(또는 `neon env pull`)가 연결 정보를 **`.env.local`**(git 제외)에 받는다: DATABASE_URL(pooled — Render 에 넣을 값)·DATABASE_URL_UNPOOLED·NEON_BRANCH 등
+- `neon.ts`(저장소에 있음)는 Neon 쪽 설정 파일: `auth: true`(Neon Auth 켜짐 — **게임은 쓰지 않는다**, 회원은 자체 `/api/auth`), 새 개발 브랜치는 7일 뒤 자동 삭제. 바꾼 뒤 `neon config plan` → `neon deploy`
+- 👤 남은 일: `.env.local` 의 `DATABASE_URL` 값을 Render → Environment → `DATABASE_URL` 에 붙여 넣기
+- 이 PC 에서 운영 DB 로 서버를 띄워 보려면: `ACCOUNTS_FILE=없는경로 node --env-file=.env.local server/index.ts` — **ACCOUNTS_FILE 을 꼭 바꿀 것**(안 바꾸면 DB 가 비어 있을 때 이 PC 의 `.data/accounts.json` 테스트 계정이 운영 DB 로 옮겨진다). 평소 `npm run dev` 는 `.env.local` 을 읽지 않아 파일 저장 그대로
+
 ## 다른 무료 선택지
 | 서비스 | 특징 |
 |---|---|
