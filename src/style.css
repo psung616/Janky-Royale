@@ -395,6 +395,7 @@ button.primary.shop-btn { background: linear-gradient(180deg, #7ad3ff, #3a8dff);
 .account .info dt { color: #9aa8b5; }
 .account .info dd { margin: 0; font-weight: 700; word-break: break-all; }
 .account .info dd.coin { color: #ffd166; }
+.account .card h3 { margin: 0 0 12px; font-size: 17px; color: #e8edf2; }
 .row-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .row-actions .ghost { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.45); border-radius: 10px; padding: 9px 16px; font-size: 14px; cursor: pointer; }
 .row-actions .danger-ghost { border-color: rgba(255,120,120,.6); color: #ffb0b0; }

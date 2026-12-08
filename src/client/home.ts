@@ -3,6 +3,7 @@
  * 맨 위 가로 막대: 왼쪽에 게임 이름. 그 아래 왼쪽 사이드바: 맨 위 GAME START(노란색 강조) · 가운데 상점 · 맨 아래 설정·내 계정.
  * 오른쪽 칸에 고른 탭(상점·설정·내 계정)을 그린다. 처음엔 상점.
  */
+import type { AccountProfile } from '../core/account.ts';
 import { DATA } from '../core/data.ts';
 import { authProfile, logout } from './auth.ts';
 import { escapeHtml } from './hud.ts';
@@ -115,6 +116,24 @@ function renderSettings(pane: HTMLElement, opts: HomeOptions): void {
   bindFxControls(pane);
 }
 
+/** 내 경기 기록 (RC-040) */
+function statsHtml(s: AccountProfile['stats']): string {
+  if (!s) return '';
+  if (s.games === 0) return '<section class="card"><h3>내 기록</h3><p class="note">아직 경기 기록이 없어요. 로그인한 채로 한 판 하면 쌓입니다.</p></section>';
+  const rate = Math.round((s.wins / s.games) * 100);
+  return `
+      <section class="card">
+        <h3>내 기록</h3>
+        <dl class="info">
+          <dt>판수</dt><dd>${s.games}판</dd>
+          <dt>1등</dt><dd>${s.wins}번 (${rate}%)</dd>
+          <dt>10위 안</dt><dd>${s.top10}번</dd>
+          <dt>처치</dt><dd>${s.kills} (판당 ${(s.kills / s.games).toFixed(1)})</dd>
+          <dt>최고 순위</dt><dd>${s.bestPlacement}위</dd>
+        </dl>
+      </section>`;
+}
+
 function renderAccount(pane: HTMLElement, opts: HomeOptions): void {
   const me = authProfile();
   if (!me) return opts.onLogout();
@@ -133,6 +152,7 @@ function renderAccount(pane: HTMLElement, opts: HomeOptions): void {
         </dl>
         <p class="note">💡 ${escapeHtml(eco.currency.name)} 얻는 법: ${escapeHtml(earnHelp())}</p>
       </section>
+      ${statsHtml(me.stats)}
       <section class="card row-actions">
         <button type="button" class="ghost" id="acc-pw">비밀번호 바꾸기</button>
         <button type="button" class="ghost danger-ghost" id="acc-logout">로그아웃</button>

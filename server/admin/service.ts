@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { BRAIN_ACTIONS, BRAIN_INPUTS, loadNet, paramCount, PERSONA_EFFECTS, validateNet, type BotType, type BrainNet } from '../../src/core/bot_brain.ts';
 import { FILE_KEYS, serialize, SETTING_FILES, type Change, type Json, type SettingFile, type SettingsFiles } from '../../src/core/settings_scope.ts';
 import type { RoomStats } from '../room.ts';
+import type { AuthService } from '../auth/service.ts';
 import type { CommitInfo, GitHubClient, WorkflowRun } from './github.ts';
 import type { SettingsStore } from './settings.ts';
 
@@ -84,7 +85,11 @@ export class AdminService {
   /** 커밋을 한 번에 하나씩 */
   private chain: Promise<unknown> = Promise.resolve();
 
-  constructor(opts: { settings: SettingsStore; github: GitHubClient | null; room: AdminRoomView; production: boolean; dataDir: string }) {
+  /** 회원 관리 (RC-040). 없으면 회원 탭이 비어 있다 */
+  readonly accounts: AuthService | null;
+
+  constructor(opts: { settings: SettingsStore; github: GitHubClient | null; room: AdminRoomView; production: boolean; dataDir: string; accounts?: AuthService | null }) {
+    this.accounts = opts.accounts ?? null;
     this.settings = opts.settings;
     this.github = opts.github;
     this.room = opts.room;

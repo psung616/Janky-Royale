@@ -13,6 +13,8 @@
  *   POST brain {net}                   가중치 파일 교체
  *   GET  training                      학습 실행 목록·진행 (RC-039) / GET training/results?id= 결과 보고서 / GET training/brains 유형 두뇌
  *   POST training/start {types, gens, pop, matches} · training/apply {id, type} · training/reset {type}
+ *   GET  users                         회원 목록(비밀번호 없음, RC-040) / GET users/<id> 상세·최근 경기
+ *   POST users/<id>/reset-password     비밀번호 초기화 → {mailed, link?} (링크는 메일이 없을 때만)
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { clientIp } from '../auth/http.ts';
@@ -41,6 +43,15 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown> |
   } catch {
     return null;
   }
+}
+
+/** 재설정 링크에 쓸 사이트 주소: PUBLIC_URL 이 있으면 그것, 없으면 요청 주소 (프록시 뒤면 X-Forwarded-Proto) */
+function siteOrigin(req: IncomingMessage): string {
+  const fixed = process.env.PUBLIC_URL?.trim();
+  if (fixed) return fixed.replace(/\/$/, '');
+  const proto = process.env.TRUST_PROXY === '1' ? String(req.headers['x-forwarded-proto'] ?? 'https').split(',')[0]!.trim() : 'http';
+  const host = String(req.headers.host ?? 'localhost').replace(/[^\w.:-]/g, '');
+  return `${proto}://${host}`;
 }
 
 const bearer = (req: IncomingMessage) => /^Bearer ([0-9a-f]{64})$/.exec(String(req.headers.authorization ?? ''))?.[1] ?? '';
@@ -74,6 +85,34 @@ export async function handleAdminRequest(auth: AdminAuth, admin: AdminService, r
   if (action === 'logout' && method === 'POST') {
     auth.logout(token);
     send(res, 200, { ok: true });
+    return true;
+  }
+
+  // ---- 회원 (RC-040) ----
+  const userMatch = /^users\/(\d+)(\/reset-password)?$/.exec(action);
+  if (action === 'users' || userMatch) {
+    const accounts = admin.accounts;
+    if (!accounts) {
+      send(res, 404, { ok: false, error: '회원 기능이 꺼져 있습니다' });
+      return true;
+    }
+    if (action === 'users' && method === 'GET') {
+      send(res, 200, { ok: true, users: accounts.listUsers() });
+      return true;
+    }
+    const id = Number(userMatch?.[1]);
+    if (userMatch && !userMatch[2] && method === 'GET') {
+      const u = accounts.userDetail(id);
+      send(res, u ? 200 : 404, u ? { ok: true, user: u } : { ok: false, error: '없는 회원입니다' });
+      return true;
+    }
+    if (userMatch?.[2] && method === 'POST') {
+      const out = await accounts.adminResetPassword(id, siteOrigin(req));
+      if (out.ok) console.log(`[admin] 회원 ${id} 비밀번호 초기화`);
+      send(res, out.ok ? 200 : 400, out);
+      return true;
+    }
+    send(res, 405, { ok: false, error: '지원하지 않는 방식입니다' });
     return true;
   }
 

@@ -347,6 +347,8 @@ export class Room {
       const survived = this.match?.players[row.id - 1]?.outAt ?? 0;
       const r = matchReward(this.match?.data.economy ?? this.data.economy, row.placement, row.kills, survived);
       const total = r.total > 0 ? this.auth.grantCoins(accountId, r.total) : (this.auth.accountById(accountId)?.coins ?? 0);
+      // 경기 기록 (RC-040): 판수·순위·처치·딜·생존 시간 — 회원만
+      this.auth.recordMatch(accountId, { at: Date.now(), placement: row.placement, players: this.match?.players.length ?? 0, kills: row.kills, damage: Math.round(row.damage), survivedSec: Math.round(survived), coins: r.total });
       console.log(`[room] 보상: ${row.name} #${row.placement} 처치 ${row.kills} ${Math.round(survived)}초 → +${r.total} (잔액 ${total})`);
       for (const c of this.clients) if (c.accountId === accountId) this.send(c, { t: 'reward', coins: r.total, participation: r.participation, kills: r.kills, placement: r.placement, total });
     }

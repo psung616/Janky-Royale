@@ -92,7 +92,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
 
 const room = new Room(auth, settings);
 const githubCfg = githubConfigFromEnv();
-const admin = new AdminService({ settings, github: githubCfg ? new GitHubClient(githubCfg) : null, room, production: PRODUCTION, dataDir: join(ROOT, 'data') });
+const admin = new AdminService({ settings, github: githubCfg ? new GitHubClient(githubCfg) : null, room, production: PRODUCTION, dataDir: join(ROOT, 'data'), accounts: auth });
 const adminAuth = new AdminAuth(adminCredentialsFromEnv());
 void admin.loadRemote();
 

@@ -106,9 +106,10 @@ let timer = 0;
 
 /**
  * 회원 화면을 root 에 그린다. done 은 '돌아가기'·로그인 성공·가입 완료 때 부른다.
+ * resetTicket: 관리자가 보낸 비밀번호 재설정 링크(?reset=...)로 들어왔을 때 — 바로 새 비밀번호 단계 (RC-040)
  */
-export function showAuthScreen(root: HTMLElement, mode: AuthMode, done: () => void, prefillId = ''): void {
-  const st = { email: '', ticket: '', devCode: '', resendAt: 0, expiresAt: 0, busy: false };
+export function showAuthScreen(root: HTMLElement, mode: AuthMode, done: () => void, prefillId = '', resetTicket = ''): void {
+  const st = { email: '', ticket: resetTicket, devCode: '', resendAt: 0, expiresAt: 0, busy: false };
 
   const frame = (body: string, msg = '') => {
     clearInterval(timer);
@@ -350,7 +351,7 @@ export function showAuthScreen(root: HTMLElement, mode: AuthMode, done: () => vo
   // 3단계(비밀번호 찾기): 새 비밀번호
   const resetStep = (msg = '') => {
     frame(
-      `<p class="sub">이메일 인증 완료 · 새 비밀번호를 정하세요</p>
+      `<p class="sub">${resetTicket ? '재설정 링크로 들어왔어요 · 새 비밀번호를 정하세요' : '이메일 인증 완료 · 새 비밀번호를 정하세요'}</p>
       <form>
         <label><span>새 비밀번호</span><input id="a-pw" type="password" autocomplete="new-password" maxlength="64" placeholder="영문+숫자 8자 이상" /></label>
         <label><span>비밀번호 확인</span><input id="a-pw2" type="password" autocomplete="new-password" maxlength="64" /></label>
@@ -371,5 +372,6 @@ export function showAuthScreen(root: HTMLElement, mode: AuthMode, done: () => vo
   };
 
   if (mode === 'login') loginStep();
+  else if (mode === 'reset-pw' && resetTicket) resetStep();
   else emailStep(mode);
 }

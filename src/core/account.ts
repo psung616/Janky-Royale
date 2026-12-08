@@ -56,6 +56,55 @@ export function checkCode(s: string): string | null {
   return null;
 }
 
+/** 회원 경기 기록 누계 (RC-040). 게스트는 기록하지 않는다 */
+export interface AccountStats {
+  games: number;
+  /** 1위(최후의 1인) 횟수 */
+  wins: number;
+  /** 10위 안 횟수 */
+  top10: number;
+  kills: number;
+  damage: number;
+  /** 가장 좋은 순위 (0 = 아직 경기 없음) */
+  bestPlacement: number;
+  /** 살아 있던 시간 합(초) */
+  playSec: number;
+  /** 경기 보상으로 받은 코인 합 */
+  coinsEarned: number;
+  /** 마지막 경기 시각 (ms, 0 = 없음) */
+  lastPlayedAt: number;
+}
+
+/** 경기 하나의 기록 (계정마다 최근 것만 보관) */
+export interface MatchRecord {
+  at: number;
+  placement: number;
+  players: number;
+  kills: number;
+  damage: number;
+  survivedSec: number;
+  coins: number;
+}
+
+export const RECENT_MATCHES = 20;
+
+export const emptyStats = (): AccountStats => ({ games: 0, wins: 0, top10: 0, kills: 0, damage: 0, bestPlacement: 0, playSec: 0, coinsEarned: 0, lastPlayedAt: 0 });
+
+/** 기록 하나를 누계에 더한 새 누계 */
+export function addToStats(s: AccountStats, r: MatchRecord): AccountStats {
+  return {
+    games: s.games + 1,
+    wins: s.wins + (r.placement === 1 ? 1 : 0),
+    top10: s.top10 + (r.placement <= 10 ? 1 : 0),
+    kills: s.kills + r.kills,
+    damage: s.damage + Math.round(r.damage),
+    bestPlacement: s.bestPlacement === 0 ? r.placement : Math.min(s.bestPlacement, r.placement),
+    playSec: s.playSec + Math.round(r.survivedSec),
+    coinsEarned: s.coinsEarned + r.coins,
+    lastPlayedAt: r.at,
+  };
+}
+
 /** 로그인한 사람의 화면 표시용 정보 */
 export interface AccountProfile {
   loginId: string;
@@ -67,4 +116,6 @@ export interface AccountProfile {
   skins: string[];
   /** 장착한 스킨 id */
   skin: string;
+  /** 경기 기록 누계 (RC-040, 옛 서버 응답엔 없을 수 있음) */
+  stats?: AccountStats;
 }

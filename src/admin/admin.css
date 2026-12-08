@@ -242,6 +242,33 @@ table.cmp { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 
 .dlg.wide { width: min(1240px, 96vw); background: var(--paper); }
 .dlg.wide .brain-graph { margin: 0; }
 
+/* ---------- 회원 (RC-040) ---------- */
+.users-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.users-note { margin: 14px 0; }
+.users-tools { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+.users-search { max-width: 340px; }
+.table-wrap { overflow-x: auto; background: var(--panel); border: 1px solid var(--rule); border-radius: var(--radius-m); }
+.users-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.users-table th, .users-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid #e3e8df; white-space: nowrap; }
+.users-table th { font-size: 13px; color: var(--ink-3); font-weight: 600; }
+.users-table .n { text-align: right; }
+.users-table tbody tr { cursor: pointer; }
+.users-table tbody tr:hover { background: #eef1ea; }
+.users-table .ids { display: flex; flex-direction: column; }
+.users-table .email { color: var(--ink-3); font-size: 12px; }
+.sort { font: inherit; border: 0; background: none; color: inherit; cursor: pointer; padding: 0; }
+.small-chip { margin-left: 6px; font-size: 11px; }
+.user-dlg h2 { display: flex; align-items: center; gap: 8px; }
+.user-dlg h3 { font-size: 15px; margin: 18px 0 8px; }
+.mini-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.mini-stats .stat b { font-size: 20px; }
+table.recent { margin-top: 10px; }
+.muted { color: var(--ink-3); }
+.reset-result { margin-top: 10px; }
+.link-row { display: flex; gap: 8px; }
+.link-field { max-width: none; flex: 1; font-size: 13px; }
+.ok-text { color: var(--live); font-weight: 600; }
+
 @media (max-width: 960px) {
   .console { grid-template-columns: 1fr; }
   .rail { position: static; height: auto; flex-direction: row; flex-wrap: wrap; grid-row: auto; padding: 10px; }

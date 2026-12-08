@@ -10,6 +10,7 @@ import { api, confirmDialog, fmt, h, session, setUnauthorizedHandler, toast } fr
 import { renderEditor } from './editor.ts';
 import { renderOverview } from './overview_tab.ts';
 import { renderTrainingTab } from './training_tab.ts';
+import { renderUsersTab } from './users_tab.ts';
 import { changedFiles, draftChanges, load, onDraftChange, revertAll } from './state.ts';
 
 const app = document.getElementById('app')!;
@@ -29,6 +30,7 @@ const TABS: Tab[] = [
   { id: 'brain', label: '봇 두뇌', hint: 'MLP 성향·성격·가중치', render: renderBrainTab },
   { id: 'training', label: '봇 유형·학습', hint: '유형별 성향·학습 목표, GitHub 무료 학습', render: renderTrainingTab },
   fileTab('economy', '경제·스킨', '보상·가입 코인·스킨', 'economy'),
+  { id: 'users', label: '회원', hint: '가입한 회원·경기 기록·비밀번호 초기화', render: renderUsersTab },
 ];
 
 // ---------------- 로그인 ----------------

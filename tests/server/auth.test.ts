@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CodePurpose } from '../../src/core/account.ts';
+import { emptyStats, type CodePurpose } from '../../src/core/account.ts';
 import type { Mailer } from '../../server/auth/mailer.ts';
 import { AuthService } from '../../server/auth/service.ts';
 import { JsonAccountStore } from '../../server/auth/store.ts';
@@ -39,7 +39,7 @@ describe('회원 기능', () => {
     const r = await signup();
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.profile).toEqual({ loginId: 'player1', email: 'a@test.com', nickname: '용사', coins: 0, skins: ['basic'], skin: 'basic' });
+    expect(r.profile).toEqual({ loginId: 'player1', email: 'a@test.com', nickname: '용사', coins: 0, skins: ['basic'], skin: 'basic', stats: emptyStats() });
     expect(auth.accountFor(r.token)?.loginId).toBe('player1');
     expect((await auth.login('player1', 'pass1234', 'ip')).ok).toBe(true);
     expect((await auth.login('A@Test.com', 'pass1234', 'ip')).ok).toBe(true);
@@ -131,3 +131,82 @@ describe('회원 기능', () => {
   });
 });
 
+
+describe('회원 기록·관리자 (RC-040)', () => {
+  const rec = (placement: number, kills: number) => ({ at: 5, placement, players: 100, kills, damage: kills * 90, survivedSec: 300, coins: 20 });
+
+  it('경기 기록이 쌓이고(최근 20판) 프로필에도 나온다', async () => {
+    const { auth, signup } = setup();
+    const r = await signup();
+    if (!r.ok) throw new Error(r.error);
+    const id = auth.listUsers()[0]!.id;
+    auth.recordMatch(id, rec(5, 2));
+    auth.recordMatch(id, rec(1, 4));
+    for (let i = 0; i < 25; i++) auth.recordMatch(id, rec(50, 0));
+    const u = auth.userDetail(id)!;
+    expect(u.stats).toMatchObject({ games: 27, wins: 1, top10: 2, kills: 6, bestPlacement: 1, coinsEarned: 540 });
+    expect(u.recent).toHaveLength(20);
+    const me = auth.accountFor(r.token)!;
+    expect(me.stats.games).toBe(27);
+  });
+
+  it('관리자 목록에는 비밀번호(해시)가 없다', async () => {
+    const { auth, signup } = setup();
+    await signup();
+    const text = JSON.stringify([auth.listUsers(), auth.userDetail(auth.listUsers()[0]!.id)]);
+    expect(text).not.toContain('scrypt');
+    expect(text).not.toContain('passHash');
+  });
+
+  it('관리자 초기화: 옛 비밀번호 로그인 불가·로그아웃, 링크로 새 비밀번호를 정하면 다시 로그인', async () => {
+    const { auth, signup, tick } = setup();
+    const r = await signup();
+    if (!r.ok) throw new Error(r.error);
+    const id = auth.listUsers()[0]!.id;
+    const out = await auth.adminResetPassword(id, 'https://game.test/');
+    if (!out.ok) throw new Error(out.error);
+    // 테스트 메일러는 sendResetLink 가 없어 링크를 돌려준다
+    expect(out.mailed).toBe(false);
+    expect(out.link).toMatch(/^https:\/\/game\.test\/\?reset=[0-9a-f]{64}$/);
+    expect(auth.accountFor(r.token)).toBeUndefined();
+    const fail = await auth.login('player1', 'pass1234', '9.9.9.9');
+    expect(fail.ok).toBe(false);
+    if (!fail.ok) expect(fail.error).toContain('초기화');
+    expect(auth.listUsers()[0]!.pwReset).toBe(true);
+    const ticket = out.link!.split('reset=')[1]!;
+    expect((await auth.resetPassword(ticket, 'newpass99')).ok).toBe(true);
+    expect((await auth.login('player1', 'newpass99', '9.9.9.9')).ok).toBe(true);
+    expect(auth.listUsers()[0]!.pwReset).toBe(false);
+    // 한 번 쓴 링크는 다시 못 쓴다
+    expect((await auth.resetPassword(ticket, 'another11')).ok).toBe(false);
+    // 다시 초기화한 링크는 24시간 뒤 만료
+    const again = await auth.adminResetPassword(id, 'https://game.test');
+    if (!again.ok) throw new Error(again.error);
+    tick(25 * 3600);
+    expect((await auth.resetPassword(again.link!.split('reset=')[1]!, 'late1234')).ok).toBe(false);
+  });
+
+  it('메일 서비스가 있으면 링크를 메일로 보내고 관리자에게는 보여 주지 않는다', async () => {
+    let sent = '';
+    const mailer: Mailer = { real: true, sendCode: async () => {}, sendResetLink: async (_to, link) => void (sent = link) };
+    const auth = new AuthService(new JsonAccountStore(null), mailer, { showDevCode: false });
+    const store = (auth as unknown as { store: JsonAccountStore }).store;
+    store.create({ email: 'b@test.com', loginId: 'bbbb', nickname: '비', passHash: 'x', createdAt: 0, coins: 0, skins: [], skin: '' });
+    const out = await auth.adminResetPassword(1, 'https://g.test');
+    if (!out.ok) throw new Error(out.error);
+    expect(out.mailed).toBe(true);
+    expect(out.link).toBeUndefined();
+    expect(sent).toContain('?reset=');
+  });
+
+  it('옛 계정 파일(기록 필드 없음)도 읽힌다', async () => {
+    const { mkdtempSync, writeFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const file = join(mkdtempSync(join(tmpdir(), 'acc-')), 'a.json');
+    writeFileSync(file, JSON.stringify({ accounts: [{ id: 1, email: 'o@t.com', loginId: 'oldy', nickname: '옛', passHash: 'x', createdAt: 0 }], sessions: [] }));
+    const s = new JsonAccountStore(file);
+    expect(s.byId(1)!.stats.games).toBe(0);
+    expect(s.byId(1)!.recent).toEqual([]);
+  });
+});
