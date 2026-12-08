@@ -162,3 +162,34 @@ export const ACTION_HELP: Record<string, string> = {
 };
 
 export const TRAIT_LABELS: Record<string, string> = { aggression: '공격성', caution: '신중함' };
+
+/** 두뇌 입력 이름 (화면용, 순서 = BRAIN_INPUTS) */
+export const INPUT_LABELS: Record<string, string> = {
+  hp: '내 체력',
+  armor: '방어구 등급',
+  hasGun: '쓸 수 있는 총',
+  gunRange: '총 사거리',
+  ammo: '남은 탄',
+  mag: '탄창',
+  hasMelee: '근접 무기',
+  heals: '회복약 개수',
+  canHeal: '지금 회복 가능',
+  enemySeen: '적이 보임',
+  enemyDist: '적과의 거리',
+  enemyRangeRatio: '사거리 대비 적 거리',
+  enemyHasGun: '적이 총을 가짐',
+  enemyHp: '적 체력',
+  nearbyEnemies: '주변 적 수',
+  hurt: '방금 맞음',
+  outsideZone: '자기장 밖 정도',
+  outsideNextZone: '다음 자기장 밖 정도',
+  zoneUrgency: '자기장 급함',
+  zoneDps: '자기장 피해',
+  aliveRatio: '남은 인원 비율',
+  lootNear: '근처 아이템',
+  busy: '장전·회복 중',
+  indoor: '건물 안',
+  aggression: '성격: 공격성',
+  caution: '성격: 신중함',
+  skill: '성격: 실력',
+};

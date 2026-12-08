@@ -64,7 +64,7 @@ src/client/      브라우저
   shop.ts        상점 칸(mountShop → 정리 함수): 3D 미리보기(Humanoid + 별도 WebGL, 정리 때 dispose)·캐릭터 카드(skinThumbs: 화면 밖 렌더러로 한 번 찍은 그림)·구매/장착, coinText·earnHelp
   platform.ts    접속 환경 판별(웹/앱 = display-mode, PC/모바일 = pointer), 서비스 워커 등록, 모바일 전체 화면
 src/admin/       어드민 화면(admin.html, three.js 없음): main.ts(로그인·탭·저장 막대) · editor.ts(JSON → 입력칸) · schema.ts(이름·범위) ·
-                 brain_tab.ts(두뇌 손잡이·예상 행동) · overview_tab.ts · state.ts · dom.ts · admin.css
+                 brain_tab.ts(두뇌 손잡이·예상 행동) · brain_graph.ts(MLP 노드 그래프, 캔버스 — RC-038) · overview_tab.ts · state.ts · dom.ts · admin.css
 public/          그대로 dist/ 로 복사: manifest.webmanifest, sw.js(캐시 없음), icons/(scripts/make_icons.ts 로 생성), images/splash_battle.webp(첫 화면 그림, 사용자 제공)
   net.ts / sound.ts
 scripts/         dev.mjs(서버+Vite), sim.ts(봇 시뮬), smoke.ts(접속 → 착지 → 점프 테스트), make_icons.ts(앱 아이콘 PNG),

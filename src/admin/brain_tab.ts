@@ -5,6 +5,7 @@
  */
 import { applyTuning, argmax, BRAIN_ACTIONS, BRAIN_INPUTS, forward, type BrainNet, type BrainTuning, type Persona } from '../core/bot_brain.ts';
 import type { Json } from '../core/settings_scope.ts';
+import { createBrainGraph } from './brain_graph.ts';
 import { api, confirmDialog, download, h, toast } from './dom.ts';
 import { renderEditor, scopeChip } from './editor.ts';
 import { ACTION_HELP, ACTION_LABELS, TRAIT_LABELS } from './schema.ts';
@@ -83,6 +84,9 @@ export function renderBrainTab(): { el: HTMLElement; dispose: () => void } {
   const disposers: (() => void)[] = [];
   let info: BrainInfo | null = null;
   let samples: number[][] = [];
+  const graph = createBrainGraph();
+  disposers.push(() => graph.dispose());
+  updaters.push(() => graph.setTuning(tuningOf(st.draft)));
 
   // ---------- 예상 행동 (이 탭의 주인공) ----------
   const forecast = h('section', { class: 'forecast', 'aria-live': 'polite' });
@@ -286,6 +290,7 @@ export function renderBrainTab(): { el: HTMLElement; dispose: () => void } {
   };
 
   el.append(
+    graph.el,
     h(
       'div',
       { class: 'brain-grid' },
@@ -308,6 +313,7 @@ export function renderBrainTab(): { el: HTMLElement; dispose: () => void } {
     const [i, s] = await Promise.all([api<BrainInfo & { ok: boolean }>('brain'), api<{ ok: boolean; samples: number[][] }>('brain/samples')]);
     if (i.ok) info = i;
     if (s.ok) samples = s.samples;
+    graph.setData(info?.net ?? null, samples);
     renderInfo();
     renderExtra();
     updateTraitHelp();
