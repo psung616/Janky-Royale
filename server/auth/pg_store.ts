@@ -2,40 +2,36 @@
  * Postgres(Neon) 계정 저장소 (RC-041).
  *
  * 게임 서버는 한 대뿐이라, 계정·로그인은 메모리에 두고(MemoryAccountStore) 서비스 코드는 지금처럼 동기식으로 쓴다.
- * - 시작: open() 이 표를 만들고(없으면) 계정·로그인을 모두 읽는다. 다 읽기 전에는 서버가 열리지 않는다.
+ * - 시작: open() 이 마이그레이션(server/db/migrations, RC-045)을 돌리고 계정·로그인을 모두 읽는다. 다 읽기 전에는 서버가 열리지 않는다.
  * - 바뀜: 바뀐 계정·로그인만 표시해 두었다가 잠깐 모아서(flushMs) DB 에 쓴다. 실패하면 그대로 두고 점점 늦게 다시 쓴다.
  * - 종료: close() 가 남은 것을 마저 쓴다 (Render 재배포 때 SIGTERM).
  *
- * 계정은 통째로 jsonb 한 칸(data)에 넣는다 → 필드가 늘어도 표를 바꿀 필요가 없다(읽을 때 normalizeData 가 기본값을 채움).
- * login_id·email·nickname 은 Neon 콘솔에서 보기 쉽게 따로 적어 둘 뿐이다(중복 검사는 서비스가 한다).
+ * 계정은 통째로 jsonb 한 칸(data)에 넣고 읽을 때도 data 만 읽는다(normalizeData 가 기본값을 채움).
+ * 1단계(RC-045)부터 목표 열(password_hash·coins·equipped_skin·…_at)도 같이 쓴다 — 이름 대응은 database.md §4.11.
+ * 이메일·아이디·닉네임 중복은 서비스가 먼저 막고, DB 유일 인덱스가 한 번 더 막는다.
  * pg.Pool 과 PGlite(테스트) 둘 다 SqlClient 모양이라 그대로 넣을 수 있다.
  * 표·열 이름 규칙과 목표 구조(2단계)는 docs/design/database.md — 표를 바꾸기 전에 그 문서부터 (D-020).
  */
+import { migrate } from '../db/migrate.ts';
 import { MemoryAccountStore, normalizeData, type Account, type Session, type StoreData, type StoreInfo } from './store.ts';
 
 export interface SqlClient {
   query(text: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
+  /** 여러 문장 한 번에 (PGlite — 마이그레이션용). pg.Pool 은 없어도 됨 */
+  exec?(sql: string): Promise<unknown>;
 }
 
-export const SCHEMA_SQL = [
-  `create table if not exists jr_accounts (
-    id integer primary key,
-    login_id text not null,
-    email text not null,
-    nickname text not null,
-    data jsonb not null,
-    updated_at timestamptz not null default now()
-  )`,
-  `create table if not exists jr_sessions (
-    hash text primary key,
-    account_id integer not null,
-    expires bigint not null
-  )`,
-];
-
-const UPSERT_ACCOUNTS = `insert into jr_accounts (id, login_id, email, nickname, data, updated_at)
-  select (x->>'id')::integer, x->>'loginId', x->>'email', x->>'nickname', x, now() from jsonb_array_elements($1::jsonb) as x
-  on conflict (id) do update set login_id = excluded.login_id, email = excluded.email, nickname = excluded.nickname, data = excluded.data, updated_at = now()`;
+/** 코드의 ms 숫자(0 = 없음) → timestamptz */
+const ts = (key: string) => `case when coalesce((x->>'${key}')::bigint, 0) > 0 then to_timestamp((x->>'${key}')::bigint / 1000.0) end`;
+const UPSERT_ACCOUNTS = `insert into jr_accounts (id, login_id, email, nickname, data, updated_at,
+    password_hash, coins, equipped_skin, last_login_at, password_reset_at, reset_token_hash, reset_expires_at, created_at)
+  select (x->>'id')::integer, x->>'loginId', x->>'email', x->>'nickname', x, now(),
+    coalesce(x->>'passHash', ''), greatest(0, coalesce((x->>'coins')::integer, 0)), coalesce(x->>'skin', ''),
+    ${ts('lastLoginAt')}, ${ts('pwResetAt')}, nullif(x->>'resetHash', ''), ${ts('resetExpires')}, coalesce(${ts('createdAt')}, now())
+  from jsonb_array_elements($1::jsonb) as x
+  on conflict (id) do update set login_id = excluded.login_id, email = excluded.email, nickname = excluded.nickname, data = excluded.data, updated_at = now(),
+    password_hash = excluded.password_hash, coins = excluded.coins, equipped_skin = excluded.equipped_skin, last_login_at = excluded.last_login_at,
+    password_reset_at = excluded.password_reset_at, reset_token_hash = excluded.reset_token_hash, reset_expires_at = excluded.reset_expires_at, created_at = excluded.created_at`;
 const UPSERT_SESSIONS = `insert into jr_sessions (hash, account_id, expires)
   select x->>'hash', (x->>'accountId')::integer, (x->>'expires')::bigint from jsonb_array_elements($1::jsonb) as x
   on conflict (hash) do update set account_id = excluded.account_id, expires = excluded.expires`;
@@ -72,7 +68,7 @@ export class PgAccountStore extends MemoryAccountStore {
   /** 표를 만들고 계정·로그인을 모두 읽는다. 연결이 안 되면 예외 */
   static async open(db: SqlClient, opts: PgStoreOptions = {}): Promise<PgAccountStore> {
     const now = (opts.now ?? Date.now)();
-    for (const sql of SCHEMA_SQL) await db.query(sql);
+    await migrate(db, undefined, opts.log ?? ((m) => console.log(m)));
     await db.query('delete from jr_sessions where expires <= $1', [now]);
     const accounts = (await db.query('select data from jr_accounts order by id')).rows.map((r) => parseJson(r.data) as Partial<Account>);
     const sessions = (await db.query('select hash, account_id, expires from jr_sessions')).rows.map((r): Session => ({ hash: String(r.hash), accountId: Number(r.account_id), expires: Number(r.expires) }));

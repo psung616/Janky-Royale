@@ -68,6 +68,7 @@ describe('PgAccountStore (RC-041)', () => {
     const db = new PGlite();
     let failNext = 0;
     const flaky: SqlClient = {
+      exec: (sql) => db.exec(sql),
       query: async (text, params) => {
         if (failNext > 0 && text.startsWith('insert')) {
           failNext--;
@@ -120,6 +121,57 @@ describe('PgAccountStore (RC-041)', () => {
     const li = await auth2.login('neonuser', 'pass12345', '1.1.1.1');
     expect(li.ok).toBe(true);
     expect(auth2.storage()).toEqual({ kind: 'postgres', pending: 2 }); // 로그인 시각 + 새 로그인이 쓰일 차례
+    await db.close();
+  });
+});
+
+describe('마이그레이션 (RC-045)', () => {
+  it('001·002 를 한 번만 돌리고, 목표 열을 함께 쓴다', async () => {
+    const db = new PGlite();
+    const s1 = await PgAccountStore.open(db, quiet);
+    const a = s1.create(newAccount(1));
+    s1.addCoins(a.id, 5);
+    s1.touchLogin(a.id, 7000);
+    await s1.close();
+    const versions = (await db.query<{ version: number }>('select version from jr_schema_migrations order by version')).rows.map((r) => r.version);
+    expect(versions).toEqual([1, 2]);
+    const row = (await db.query<Record<string, unknown>>('select password_hash, coins, equipped_skin, last_login_at, password_reset_at, created_at from jr_accounts where id = $1', [a.id])).rows[0]!;
+    expect(row.password_hash).toBe('scrypt$aa$bb');
+    expect(row.coins).toBe(15);
+    expect(row.equipped_skin).toBe('');
+    expect((row.last_login_at as Date).getTime()).toBe(7000);
+    expect(row.password_reset_at).toBeNull(); // 코드의 0 = DB null
+    expect((row.created_at as Date).getTime()).toBe(1001);
+    // 다시 열어도 다시 돌지 않는다
+    await PgAccountStore.open(db, quiet);
+    expect((await db.query('select * from jr_schema_migrations')).rows).toHaveLength(2);
+    await db.close();
+  });
+
+  it('DB 유일 인덱스가 이메일(대소문자 무시)·아이디·닉네임 중복을 막는다', async () => {
+    const db = new PGlite();
+    const s = await PgAccountStore.open(db, quiet);
+    s.create(newAccount(1));
+    await s.close();
+    const ins = (id: number, login: string, email: string, nick: string) =>
+      db.query(`insert into jr_accounts (id, login_id, email, nickname, data) values ($1, $2, $3, $4, '{}')`, [id, login, email, nick]);
+    await expect(ins(2, 'other1', 'U1@EXAMPLE.com', '다른')).rejects.toThrow(/uq_jr_accounts__email_lower/);
+    await expect(ins(3, 'user1x', 'z@example.com', '다른2')).rejects.toThrow(/uq_jr_accounts__login_id/);
+    await expect(ins(4, 'other4', 'y@example.com', '닉1')).rejects.toThrow(/uq_jr_accounts__nickname_lower/);
+    await db.close();
+  });
+
+  it('RC-041 표만 있던 DB 도 올리면서 data 에서 열을 채운다', async () => {
+    const db = new PGlite();
+    await db.exec(`create table jr_accounts (id integer primary key, login_id text not null, email text not null, nickname text not null, data jsonb not null, updated_at timestamptz not null default now());
+      create table jr_sessions (hash text primary key, account_id integer not null, expires bigint not null);`);
+    const old = { ...newAccount(9), id: 9, coins: 77, skin: 'red', skins: ['red'], lastLoginAt: 0, pwResetAt: 0 };
+    await db.query(`insert into jr_accounts (id, login_id, email, nickname, data) values (9, 'user9x', 'u9@example.com', '닉9', $1)`, [JSON.stringify(old)]);
+    const s = await PgAccountStore.open(db, quiet);
+    expect(s.byId(9)?.coins).toBe(77);
+    const row = (await db.query<Record<string, unknown>>('select coins, equipped_skin, last_login_at, created_at from jr_accounts')).rows[0]!;
+    expect(row).toMatchObject({ coins: 77, equipped_skin: 'red', last_login_at: null });
+    expect((row.created_at as Date).getTime()).toBe(1009);
     await db.close();
   });
 });

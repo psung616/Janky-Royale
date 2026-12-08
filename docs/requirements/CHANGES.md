@@ -567,3 +567,11 @@
 - 대상: `docs/design/database.md`(RC-043). 코드와 대조 — '지금' 구조는 `server/auth/pg_store.ts` SCHEMA_SQL 과 정확히 같음
 - 보완: ① 문서 자체 규칙(줄임말 금지)에 맞게 `pass_hash`→`password_hash`, `pw_reset_at`→`password_reset_at` ② 공통 열(id·created_at·meta) 예외 표 ③ DB 에 두지 않는 것 §3.1(설정·학습 결과·인증번호·잠금·관리자 토큰·게스트 기록·진행 중 경기) + neon_auth 스키마 ④ 1단계에는 DB 유일 인덱스가 없다는 ⚠️ ⑤ 코드↔DB 이름 대응표 §4.11(passHash·skin·top10·MatchRecord.players·EndReason 등) ⑥ `jr_matches.end_reason`·기간 검사·winner 외래 키 이름, 진행 중 시즌 하나만, 순위·잔액 검사, 원장 `migration` 이유, 통계 cascade, `ix_jr_accounts__last_login_at` ⑦ 마이그레이션 동시 실행 잠금(advisory lock)·PGlite 테스트·적용 전 되돌리기 브랜치·2단계 전 중복 검사 ⑧ 확인 쿼리 §8 ⑨ 문서 이력 §9
 - 코드·DB 변경 없음
+
+## RC-045 DB 0~1단계 — 마이그레이션 실행기 + jr_accounts 목표 열·유일 인덱스
+- 날짜: 2026-12-08
+- 상태: **반영** (사용자: "전부 추천대로")
+- `server/db/migrate.ts` + `server/db/migrations/001_create_accounts_sessions.sql`(RC-041 표 그대로, 이미 있는 DB 통과) · `002_add_account_columns.sql`(password_hash·coins·equipped_skin·last_login_at·password_reset_at·reset_token_hash·reset_expires_at·created_at·deleted_at·meta + data 에서 채우기 + 유일 인덱스 4개 + 코인 음수 검사)
+- `pg_store.ts`: SCHEMA_SQL 대신 마이그레이션, 쓸 때 열과 data 둘 다. 읽기는 아직 data
+- 테스트 3개 추가(한 번만 실행·열 채움·중복 차단·RC-041 DB 올리기)
+- 남은 것: database.md §4.2·§5 상태 표시 갱신, 메일(Resend) 연결, 8단계 계획
