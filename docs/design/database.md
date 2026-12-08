@@ -115,8 +115,8 @@
 
 | 표 | 하는 일 | 상태 | 늘어나는 속도 |
 |---|---|---|---|
-| `jr_schema_migrations` | 적용한 마이그레이션 기록 | 📐 | 마이그레이션마다 1줄 |
-| `jr_accounts` | 회원 계정 | ✅ (⚠️ 1단계 구조) | 가입마다 1줄 |
+| `jr_schema_migrations` | 적용한 마이그레이션 기록 | ✅ (RC-045) | 마이그레이션마다 1줄 |
+| `jr_accounts` | 회원 계정 | ✅ (1단계 적용 — 목표 열·유일 인덱스 있음, `data` 는 아직 남음) | 가입마다 1줄 |
 | `jr_sessions` | 로그인 상태(토큰 해시) | ✅ (⚠️) | 로그인마다 1줄, 30일 뒤 지움 |
 | `jr_seasons` | 시즌(기간). 0 = 통산 | 📐 | 시즌마다 1줄 |
 | `jr_account_stats` | 계정의 시즌별 경기 누계 · 랭킹 | 📐 (지금은 `jr_accounts.data.stats`) | 계정 × 시즌 |
@@ -161,7 +161,7 @@ erDiagram
 
 열 표의 `null`: ⭕ = null 허용, — = not null.
 
-### 4.1 `jr_schema_migrations` 📐
+### 4.1 `jr_schema_migrations` ✅ (RC-045, `server/db/migrate.ts`)
 | 열 | 자료형 | null | 기본값 | 설명 |
 |---|---|---|---|---|
 | `version` | `integer` | — | | 파일 번호(PK) |
@@ -170,7 +170,7 @@ erDiagram
 
 ### 4.2 `jr_accounts` — 회원 계정
 
-**지금(1단계, RC-041) ✅** — 계정 전체를 `data` jsonb 한 칸에 넣고, 콘솔에서 보기 쉽게 몇 칸만 따로 적는다. 서버가 시작할 때 전부 읽어 메모리에 두는 방식(D-019)에 맞춘 구조. 정의 = `server/auth/pg_store.ts` `SCHEMA_SQL`.
+**처음 구조(RC-041, 마이그레이션 `001`)** — 계정 전체를 `data` jsonb 한 칸에 넣고, 콘솔에서 보기 쉽게 몇 칸만 따로 적는다. 서버가 시작할 때 전부 읽어 메모리에 두는 방식(D-019)에 맞춘 구조. 정의 = `server/db/migrations/001_create_accounts_sessions.sql`.
 
 | 열 | 자료형 | null | 설명 |
 |---|---|---|---|
@@ -181,9 +181,9 @@ erDiagram
 | `data` | `jsonb` | — | 계정 전체(`server/auth/store.ts` Account). ⚠️ 규칙상 자유 칸은 `meta` — 1단계 예외 |
 | `updated_at` | `timestamptz` | — | `now()` |
 
-⚠️ 1단계에는 유일 인덱스가 없다 — 이메일·아이디·닉네임 중복은 지금 앱(메모리)만 막는다. 2단계(`002`)에서 DB 유일 인덱스를 건다.
+✅ **RC-045(`002`, 운영 DB 2026-12-08 적용)**: 아래 목표 열 중 `id` 형식 변경을 뺀 열이 모두 추가됐고 유일 인덱스 4개·`ck_jr_accounts__coins_nonnegative` 가 걸렸다. 서버는 쓸 때 열과 `data` 를 둘 다 쓰고, 읽을 때는 아직 `data` 만 읽는다. `login_id` 형식·닉네임 길이 검사, `id` → `bigint` identity, `data` 삭제는 남음(5단계).
 
-**목표(2단계) 📐**
+**목표 구조** (✅ 열 추가됨 · 📐 `id` 형식·형식 검사·`ix_jr_accounts__last_login_at` 는 남음)
 | 열 | 자료형 | null | 기본값 | 설명 |
 |---|---|---|---|---|
 | `id` | `bigint` identity | — | | PK. 옮길 때 기존 번호 유지 후 시퀀스를 최대값 다음으로 |
@@ -370,8 +370,8 @@ camelCase ↔ snake_case 로 기계적으로 안 바뀌는 것만 적는다(나�
 
 | 단계 | 마이그레이션 | 코드 |
 |---|---|---|
-| 0 | `001_create_accounts_sessions.sql` = 지금 표 그대로 + `jr_schema_migrations` | `pg_store.ts` 의 `SCHEMA_SQL` 을 마이그레이션 실행기로 바꿈(이미 있는 DB 는 001 을 '적용됨'으로 기록) |
-| 1 | `002_add_account_columns.sql`: `jr_accounts` 에 목표 열 추가(null 허용·기본값) + `data` 에서 값 채우기 + 유일 인덱스. 채우기 전에 중복(`lower(email)`·`lower(nickname)`)을 찾는 쿼리를 먼저 돌려 0건인지 확인 | 쓸 때 열과 `data` 둘 다 씀 |
+| 0 ✅ RC-045 | `001_create_accounts_sessions.sql` = 지금 표 그대로 + `jr_schema_migrations` | `pg_store.ts` 의 `SCHEMA_SQL` 을 마이그레이션 실행기로 바꿈(이미 있는 DB 는 001 을 '적용됨'으로 기록) |
+| 1 ✅ RC-045 | `002_add_account_columns.sql`: `jr_accounts` 에 목표 열 추가(null 허용·기본값) + `data` 에서 값 채우기 + 유일 인덱스. 채우기 전에 중복(`lower(email)`·`lower(nickname)`)을 찾는 쿼리를 먼저 돌려 0건인지 확인 | 쓸 때 열과 `data` 둘 다 씀 |
 | 2 | `003_create_stats_matches.sql`: `jr_seasons`(0 행) · `jr_account_stats` · `jr_matches` · `jr_match_results` + `data.stats` 를 통산 행으로 옮김(`data.recent` 는 경기 번호가 없으니 옮기지 않고 그대로 둠) | 경기 끝날 때 새 표에 씀(한 트랜잭션) |
 | 3 | `004_create_skins_coins.sql`: `jr_account_skins` · `jr_coin_transactions`(옮길 때 현재 잔액을 `migration` 한 줄로) | 구매·보상이 원장을 거침 |
 | 4 | `005_fix_sessions.sql`: `token_hash`·`expires_at`·FK 로 바꾼 새 표 → 옮기기 → 옛 표 삭제 | |
@@ -421,4 +421,5 @@ Neon 콘솔 → SQL Editor 에서 읽기 전용으로 돌린다. 이메일이 �
 | 날짜 | RC | 내용 |
 |---|---|---|
 | 2026-12-08 | RC-043 | 처음 작성(명명 규칙·확장성 원칙·표 10개·옮기기 계획·운영·체크리스트) |
+| 2026-12-08 | RC-045 | 0~1단계 적용(마이그레이션 실행기, `002` — 목표 열·유일 인덱스), 상태 표시 갱신 |
 | 2026-12-08 | RC-044 | 검토 보완: 줄임말 규칙에 맞게 `pass_hash`→`password_hash`·`pw_reset_at`→`password_reset_at`, 공통 열 예외 표(§1.3), DB 에 두지 않는 것(§3.1), 1단계 유일 인덱스 없음 ⚠️, 코드↔DB 대응표(§4.11), `jr_matches.end_reason`·기간 검사, 시즌 하나만 진행 검사, 순위·잔액 검사, 원장 `migration` 이유, `ix_jr_accounts__last_login_at`, 마이그레이션 동시 실행 잠금·되돌리기 브랜치, 확인 쿼리(§8) |

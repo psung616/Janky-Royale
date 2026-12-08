@@ -42,8 +42,7 @@
   - 기획 결정 모음(항상 지킴): 병맛은 무기 이름·성능으로만, 그래픽·캐릭터는 진지하게(D-005 기본 도형, 비율 사실적). 9~13단계(지형·부위 판정·접두사 무기·신발·인벤토리)는 서버 수정 → 바꿀 서버 파일을 계획에 쓰고 승인
   - GLB 캐릭터 안(D-015 초안·glb_skin_plan)은 이 계획의 'D-005 유지'에 따라 폐기(커밋 안 하고 지움)
 - ✅ 회원 DB 켜기(P6-13d): Render 에 `DATABASE_URL` 넣음(2026-12-08), 운영 DB 에 마이그레이션 001·002 적용 확인
-- 👤 **메일 켜기**(P6-13b): 코드 완료(RC-046). Brevo 가입 → 보내는 주소 인증 → API 키 → Render 에 `MAIL_PROVIDER=brevo`·`MAIL_API_KEY`·`MAIL_FROM` — `docs/process/DEPLOY.md` '메일 발송 켜기'
-- 📝 `docs/design/database.md` §4.2·§5 상태 표시를 RC-045(0~1단계 적용)에 맞게 고치기
+- ✅ 메일 켜기(P6-13b): Render 에 Brevo 환경변수 3개 연결(2026-12-09, 로그 `[mail] brevo 로 메일 발송` 확인). 👤 실제 가입 메일 수신 확인 남음 (Render 는 환경 그룹을 서비스에 Link 해야 값이 들어감)
 0. 👤 **어드민 켜기**(P6-16b): Render → Environment 에 ADMIN_ID·ADMIN_PASSWORD(10자+)·GITHUB_TOKEN(이 저장소 Contents + Actions 쓰기) — 절차 `docs/process/DEPLOY.md`. 안 넣으면 배포 어드민은 꺼져 있음. 그 뒤 어드민 → 봇 유형·학습 → 첫 학습(P6-17b)
 0. ✅ 배포 완료(RC-033, 2026-12-08): **https://janky-royale.onrender.com** — Render 무료, `main` push 마다 자동 재배포. 계정 파일은 재배포·잠들기 때 사라짐(DB 전까지), 가입 인증번호는 Render Logs 에만 찍힘
 1. P6-07b 휴대폰 플레이테스트 (같은 와이파이: `npm start` 후 `http://<PC IP>:8787`) — 터치 감도 `touch.ts` LOOK_SENS, 버튼 위치 `style.css` `.tbtn.t-*`
