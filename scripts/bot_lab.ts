@@ -1,12 +1,14 @@
 // 봇 두뇌 학습·비교에 쓰는 공용 함수 (Node 전용 스크립트 — 게임 코드에는 들어가지 않는다)
-import { BRAIN_ACTIONS, forwardAll, type BrainNet } from '../src/core/bot_brain.ts';
+import { BRAIN_ACTIONS, forwardAll, type BrainNet, type TrainGoal } from '../src/core/bot_brain.ts';
 import { setBotNet } from '../src/core/bots.ts';
 import { botName, DATA, type GameData } from '../src/core/data.ts';
 import { createMatch, drainEvents, stepMatch } from '../src/core/match.ts';
 import { createRng, type Rng } from '../src/core/rng.ts';
 
-/** 학습 중엔 data/bot_brain.json 과 상관없이 스크립트가 두뇌를 직접 정한다 */
-export const LAB_DATA: GameData = { ...DATA, brain: null };
+/** 기본 두뇌 학습(유형 없이)은 data/bot_brain.json 과 상관없이 스크립트가 두뇌를 직접 정한다 */
+export const LAB_DATA: GameData = { ...DATA, brain: null, typeBrains: {}, bots: { ...DATA.bots, types: [] } };
+/** 유형별 학습은 지금 게임 그대로(기본 두뇌·유형 두뇌·유형 비율)를 상대로 한다 */
+export const GAME_DATA: GameData = DATA;
 
 export interface BotResult {
   placement: number;
@@ -14,23 +16,32 @@ export interface BotResult {
   damage: number;
   aggression: number;
   caution: number;
+  /** 자기장에 죽었나 */
+  zoneDeath: boolean;
+  /** 이 판에서 맡은 유형 */
+  typeId: string | null;
 }
 
+/** 봇 자리 하나: 두뇌를 직접 정하거나('net'), 게임이 정한 그대로 둔다('game') */
+export type Slot = { net: BrainNet | null; typeId?: string | null } | 'game';
+
 /**
- * 봇만으로 한 판. nets[i] = i번 봇(0부터)의 두뇌, null = 규칙 봇.
+ * 봇만으로 한 판. slots[i] = i번 봇(0부터). {net: null} = 규칙 봇, 'game' = 지금 게임 설정이 정한 두뇌·유형.
  * trace 를 주면 생각할 때마다 (봇 번호, 상황, 행동)을 넘긴다.
  */
-export function runMatch(seed: number, nets: (BrainNet | null)[], trace?: (i: number, obs: number[], act: number) => void): BotResult[] {
-  const roster = nets.map((_, i) => ({ name: botName(LAB_DATA, i + 1), bot: true }));
-  const m = createMatch(seed, roster, LAB_DATA);
+export function runMatch(seed: number, slots: Slot[], data: GameData = LAB_DATA, trace?: (i: number, obs: number[], act: number) => void): BotResult[] {
+  const roster = slots.map((_, i) => ({ name: botName(data, i + 1), bot: true }));
+  const m = createMatch(seed, roster, data);
   m.players.forEach((p, i) => {
-    setBotNet(m, p, nets[i] ?? null);
+    const s = slots[i]!;
+    if (s !== 'game') setBotNet(m, p, s.net, s.typeId ?? null);
     if (trace && p.brain) p.brain.trace = (obs, act) => trace(i, obs, act);
   });
-  const dt = 1 / LAB_DATA.match.tickRate;
+  const zoneDead = new Set<number>();
+  const dt = 1 / data.match.tickRate;
   while (m.phase !== 'ended' && m.time < 900) {
     stepMatch(m, dt);
-    drainEvents(m);
+    for (const e of drainEvents(m)) if (e.e === 'kill' && e.killer === null) zoneDead.add(e.victim);
   }
   return m.players.map((p) => ({
     placement: p.placement || 1,
@@ -38,18 +49,22 @@ export function runMatch(seed: number, nets: (BrainNet | null)[], trace?: (i: nu
     damage: p.damageDealt,
     aggression: p.brain!.persona.aggression,
     caution: p.brain!.persona.caution,
+    zoneDeath: zoneDead.has(p.id),
+    typeId: p.brain!.typeId,
   }));
 }
 
+/** 유형 없는 기본 학습의 목표 (RC-036 2차 학습과 같은 무게) */
+export const DEFAULT_GOAL: TrainGoal = { placement: 0.4, kills: 0.4, damage: 0.004, zoneDeath: 0, minEngage: 0.25 };
+
 /**
- * 봇 한 명의 점수. 순위(최후의 1인 = 1) + 처치 + 딜.
- * 성격에 따라 무게가 다르다: 신중한 봇은 오래 사는 것, 공격적인 봇은 처치가 더 중요.
- * 그래서 같은 두뇌가 성격 입력에 따라 다른 스타일을 배운다.
- * 순위만 크게 치면 '보이면 도망'만 배운다(1차 학습에서 겪음) → 처치·딜을 순위만큼 친다.
+ * 봇 한 명의 점수 = 순위·처치·딜·자기장 사망을 목표(goal) 무게로.
+ * 성격에 따라 무게가 다르다: 신중한 봇은 오래 사는 것, 공격적인 봇은 처치가 더 중요 → 같은 두뇌가 성격별로 다른 스타일을 배운다.
+ * 순위만 크게 치면 '보이면 도망'만 배운다(RC-036 1차 학습) → 처치·딜도 같이 친다.
  */
-export function botScore(r: BotResult, n: number): number {
+export function botScore(r: BotResult, n: number, goal: TrainGoal = DEFAULT_GOAL): number {
   const place = (n - r.placement) / Math.max(1, n - 1);
-  return place * (0.3 + 0.5 * r.caution) + r.kills * 0.4 * (0.5 + r.aggression) + r.damage / 250;
+  return place * goal.placement * (0.5 + r.caution) + r.kills * goal.kills * (0.5 + r.aggression) + r.damage * goal.damage - (r.zoneDeath ? goal.zoneDeath : 0);
 }
 
 export function gaussian(rng: Rng): number {

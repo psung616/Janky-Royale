@@ -101,3 +101,10 @@
 - PRINCIPLES 7(외부 통신 최소)과의 관계: 게임 화면은 여전히 자체 서버하고만 통신한다. 서버 → GitHub API 는 관리자가 저장할 때와 서버 시작 때만(텔레메트리 아님). 새 의존성 없음(Node 내장 fetch).
 - 보안: 토큰은 메모리·헤더로만(쿠키 없음), 로그인 잠금, 배포에서 환경변수 없으면 꺼짐. GitHub 토큰은 이 저장소 Contents 쓰기만.
 - 대안: DB 저장(DB 결정 후 `SettingsStore` 보관부만 바꾸면 됨), 회원 계정에 관리자 권한
+
+## D-018 봇 학습 = GitHub Actions (공개 저장소 무료 러너)
+- 상태: **확정** (2026-12-08, RC-039, 사용자 요청: "깃허브 액션으로 무료로")
+- 결정: 학습은 게임 서버(Render 무료 — 약해서 학습하면 게임이 끊김)가 아니라 GitHub Actions 에서 한다. 어드민이 workflow_dispatch 로 실행 → 유형마다 작업 하나(matrix) → 결과는 `training-results` 브랜치에 → 사람이 어드민에서 비교 후 적용(유형 두뇌 = `data/bot_type_brains.json`, [skip render] 커밋).
+- 근거: 이 저장소는 공개라 기본 러너가 무료·무제한(2026-12 GitHub 문서). 새 의존성 없음(같은 Node 학습 스크립트). main 을 건드리지 않아 재배포가 없고, 적용 전에 사람이 확인한다.
+- 대가: 저장소가 비공개가 되면 무료 시간(월 한도)을 쓴다. 작업 하나 최대 6시간(워크플로 timeout 300분). 학습은 저장된 설정(main)으로 돈다 — 저장 안 한 값은 반영 안 됨.
+- 대안: 개발 PC 에서 `npm run train:bots -- --type id`, Python PPO(같은 워크플로에서 setup-python 으로 가능 — 결과 JSON 형식만 맞추면 됨)

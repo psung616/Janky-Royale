@@ -126,8 +126,26 @@ class FakeGitHub {
     this.commits.push({ files, message });
     return { sha: `sha${this.commits.length}`.padEnd(40, '0'), message, date: '', url: '' };
   }
-  async readFile(): Promise<string | null> {
-    return null;
+  remote: Record<string, string> = {};
+  dispatched: { file: string; inputs: Record<string, string> }[] = [];
+  async readFile(path: string, ref = 'main'): Promise<string | null> {
+    return this.remote[`${ref}:${path}`] ?? null;
+  }
+  async listDir(path: string, ref: string): Promise<string[]> {
+    const pre = `${ref}:${path}/`;
+    return Object.keys(this.remote).filter((k) => k.startsWith(pre)).map((k) => k.slice(pre.length));
+  }
+  async dispatchWorkflow(file: string, inputs: Record<string, string>) {
+    this.dispatched.push({ file, inputs });
+  }
+  async workflowRuns() {
+    return [{ id: 7, display_title: '봇 두뇌 학습 20261208-1800', status: 'in_progress', conclusion: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), html_url: 'https://x' }];
+  }
+  async runJobs() {
+    return [
+      { name: 'plan', status: 'completed', conclusion: 'success', started_at: null, completed_at: null, html_url: '' },
+      { name: 'train (aggressive)', status: 'in_progress', conclusion: null, started_at: null, completed_at: null, html_url: '', steps: [{ name: '학습 (aggressive)', status: 'in_progress', conclusion: null }] },
+    ];
   }
 }
 
@@ -227,5 +245,51 @@ describe('GitHub 커밋', () => {
     expect(githubConfigFromEnv({})).toBeNull();
     expect(githubConfigFromEnv({ GITHUB_TOKEN: 't', GITHUB_REPO: 'not a repo' })).toBeNull();
     expect(githubConfigFromEnv({ GITHUB_TOKEN: 't', GITHUB_REPO: 'me/game' })).toEqual({ token: 't', repo: 'me/game', branch: 'main' });
+  });
+});
+
+describe('GitHub Actions 학습 (RC-039)', () => {
+  it('학습 시작: 저장된 유형만 골라 워크플로를 실행', async () => {
+    const gh = new FakeGitHub();
+    const { admin } = setup(gh);
+    const out = await admin.startTraining(['aggressive', 'ghost', 'survivor'], { gens: 5000, pop: 8 });
+    expect(out.ok).toBe(true);
+    expect(gh.dispatched).toHaveLength(1);
+    expect(gh.dispatched[0]!.file).toBe('train_bots.yml');
+    expect(gh.dispatched[0]!.inputs).toMatchObject({ types: 'aggressive,survivor', gens: '2000', pop: '8', matches: '' });
+    expect(gh.dispatched[0]!.inputs.request_id).toMatch(/^\d{8}-\d{6}$/);
+    expect((await admin.startTraining(['ghost'], {})).ok).toBe(false);
+  });
+
+  it('진행 상황: 실행·유형별 작업 상태', async () => {
+    const { admin } = setup(new FakeGitHub());
+    const st = await admin.trainingStatus();
+    expect(st.available).toBe(true);
+    const run = st.runs[0] as { requestId: string; jobs: { type: string; step: string | null }[] };
+    expect(run.requestId).toBe('20261208-1800');
+    expect(run.jobs).toEqual([expect.objectContaining({ type: 'aggressive', step: '학습 (aggressive)' })]);
+  });
+
+  it('결과 적용: 유형 두뇌로 저장([skip render] 커밋), 되돌리기', async () => {
+    const gh = new FakeGitHub();
+    const { admin, settings } = setup(gh);
+    const net = files().brain;
+    gh.remote['training-results:runs/r1/aggressive.json'] = JSON.stringify({ kind: 'type', typeId: 'aggressive', typeName: '공격형', improved: true, net });
+    const res = await admin.trainingResults('r1');
+    expect(res.ok && res.reports.length).toBe(1);
+    const out = await admin.applyTraining('r1', 'aggressive');
+    expect(out.ok).toBe(true);
+    expect(Object.keys(settings.current().typeBrains)).toEqual(['aggressive']);
+    expect(gh.commits.at(-1)!.message).toContain('[skip render]');
+    expect(gh.commits.at(-1)!.files.map((f) => f.path)).toEqual(['data/bot_type_brains.json']);
+    expect((await admin.resetTypeBrain('aggressive')).ok).toBe(true);
+    expect(settings.current().typeBrains).toEqual({});
+  });
+
+  it('GitHub 이 없으면 학습을 막고 이유를 알려 준다', async () => {
+    const { admin } = setup(null, false);
+    const st = await admin.trainingStatus();
+    expect(st.available).toBe(false);
+    expect((await admin.startTraining(['aggressive'], {})).ok).toBe(false);
   });
 });

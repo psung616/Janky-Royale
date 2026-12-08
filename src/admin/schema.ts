@@ -106,6 +106,8 @@ const M: Record<string, FieldMeta> = {
   'bots.brainShare': { label: '두뇌 봇 비율', hidden: true },
   'bots.skillAimSpread': { label: '실력 폭', hidden: true },
   'bots.brainTuning': { label: '두뇌 손잡이', hidden: true },
+  'bots.types': { label: '봇 유형', hidden: true },
+  'bots.training': { label: '학습 설정', hidden: true },
 
   // ---------- 경제 ----------
   'economy.currency': { label: '화폐', collapsed: true },
@@ -193,3 +195,12 @@ export const INPUT_LABELS: Record<string, string> = {
   caution: '성격: 신중함',
   skill: '성격: 실력',
 };
+
+/** 학습 목표 설명 (봇 유형·학습 탭) */
+export const GOAL_FIELDS: { key: 'placement' | 'kills' | 'damage' | 'zoneDeath' | 'minEngage'; label: string; help: string; max: number; step: number; fmt: (v: number) => string }[] = [
+  { key: 'placement', label: '오래 살아남기', help: '순위가 높을수록 점수', max: 2, step: 0.05, fmt: (v) => v.toFixed(2) },
+  { key: 'kills', label: '처치', help: '처치 1번당 점수', max: 2, step: 0.05, fmt: (v) => v.toFixed(2) },
+  { key: 'damage', label: '딜', help: '피해 100 당 점수 = 값 × 100', max: 0.02, step: 0.001, fmt: (v) => `${(v * 100).toFixed(1)} / 100딜` },
+  { key: 'zoneDeath', label: '자기장 사망 벌점', help: '자기장에 죽으면 빼는 점수', max: 2, step: 0.05, fmt: (v) => `−${v.toFixed(2)}` },
+  { key: 'minEngage', label: '최소 교전 비율', help: '적이 보일 때 이보다 덜 싸우는 두뇌는 고르지 않음', max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` },
+];

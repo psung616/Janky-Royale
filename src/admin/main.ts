@@ -9,6 +9,7 @@ import { renderBrainTab } from './brain_tab.ts';
 import { api, confirmDialog, fmt, h, session, setUnauthorizedHandler, toast } from './dom.ts';
 import { renderEditor } from './editor.ts';
 import { renderOverview } from './overview_tab.ts';
+import { renderTrainingTab } from './training_tab.ts';
 import { changedFiles, draftChanges, load, onDraftChange, revertAll } from './state.ts';
 
 const app = document.getElementById('app')!;
@@ -26,6 +27,7 @@ const TABS: Tab[] = [
   fileTab('items', '무기·아이템', '피해·연사·사거리·나오는 비율', 'items'),
   fileTab('bots', '봇', '시야·반응·조준·회복', 'bots'),
   { id: 'brain', label: '봇 두뇌', hint: 'MLP 성향·성격·가중치', render: renderBrainTab },
+  { id: 'training', label: '봇 유형·학습', hint: '유형별 성향·학습 목표, GitHub 무료 학습', render: renderTrainingTab },
   fileTab('economy', '경제·스킨', '보상·가입 코인·스킨', 'economy'),
 ];
 

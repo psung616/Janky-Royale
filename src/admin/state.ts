@@ -1,7 +1,8 @@
 // 어드민 편집 상태: 서버 저장값(saved) · 배포된 값(deployed) · 화면에서 고치는 중인 값(draft)
 import { diffJson, FILE_KEYS, type Change, type Json, type SettingFile, type SettingsFiles } from '../core/settings_scope.ts';
 
-export const EDIT_FILES = FILE_KEYS.filter((f) => f !== 'brain');
+/** 화면에서 칸으로 고치는 파일 (두뇌 가중치는 따로 올리기·학습 결과 적용) */
+export const EDIT_FILES = FILE_KEYS.filter((f) => f !== 'brain' && f !== 'typeBrains');
 
 export const st = {
   saved: null as SettingsFiles | null,

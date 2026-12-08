@@ -7,13 +7,44 @@
  */
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { BRAIN_ACTIONS, BRAIN_INPUTS, loadNet, paramCount, PERSONA_EFFECTS, validateNet } from '../../src/core/bot_brain.ts';
+import { BRAIN_ACTIONS, BRAIN_INPUTS, loadNet, paramCount, PERSONA_EFFECTS, validateNet, type BotType, type BrainNet } from '../../src/core/bot_brain.ts';
 import { FILE_KEYS, serialize, SETTING_FILES, type Change, type Json, type SettingFile, type SettingsFiles } from '../../src/core/settings_scope.ts';
 import type { RoomStats } from '../room.ts';
-import type { CommitInfo, GitHubClient } from './github.ts';
+import type { CommitInfo, GitHubClient, WorkflowRun } from './github.ts';
 import type { SettingsStore } from './settings.ts';
 
 export type SaveMode = 'github' | 'local' | 'memory';
+
+/** GitHub Actions 학습 (RC-039) */
+export const TRAIN_WORKFLOW = 'train_bots.yml';
+export const RESULTS_BRANCH = 'training-results';
+
+export interface TrainReport {
+  version: number;
+  kind: 'type' | 'default';
+  typeId: string | null;
+  typeName: string;
+  goal: BotType['goal'];
+  settings: { gens: number; pop: number; matches: number; seed: number };
+  startedAt: string;
+  finishedAt: string;
+  durationSec: number;
+  before: TrainStats;
+  after: TrainStats;
+  improved: boolean;
+  note: string;
+  net: BrainNet;
+}
+export interface TrainStats {
+  score: number;
+  place: number;
+  kills: number;
+  damage: number;
+  wins: number;
+  zoneDeaths: number;
+  engage: number;
+  bots: number;
+}
 
 export interface AdminRoomView {
   readonly matchRunning: boolean;
@@ -104,7 +135,7 @@ export class AdminService {
   settingsView() {
     const saved = this.settings.savedFiles();
     const deployed = this.settings.deployedFiles();
-    const strip = (f: SettingsFiles) => ({ ...f, brain: null });
+    const strip = (f: SettingsFiles) => ({ ...f, brain: null, typeBrains: null });
     return { files: strip(saved), deployed: strip(deployed) };
   }
 
@@ -115,8 +146,10 @@ export class AdminService {
 
   /** 화면은 두뇌 가중치를 다루지 않는다(별도 업로드) — 실수로 null 이 오면 무시 */
   private withoutBrain(partial: Partial<Record<string, unknown>>): Partial<Record<string, unknown>> {
-    const { brain, ...rest } = partial;
-    return brain === null || brain === undefined ? rest : partial;
+    const out = { ...partial };
+    if (out.brain === null || out.brain === undefined) delete out.brain;
+    if (out.typeBrains === null || out.typeBrains === undefined) delete out.typeBrains;
+    return out;
   }
 
   async save(partial: Partial<Record<string, unknown>>, confirmDeploy: boolean, what = '설정 변경'): Promise<SaveResult> {
@@ -226,6 +259,119 @@ export class AdminService {
       net: data.brain,
       stats: this.room.stats(),
     };
+  }
+
+  // ---------------- 학습 (RC-039) ----------------
+  private runsCache: { at: number; runs: unknown[] } | null = null;
+
+  /** 학습을 쓸 수 있는가 (GitHub 연결 필요) */
+  private trainingBlocked(): string | null {
+    if (!this.github) return this.mode === 'local' ? '개발 서버라 GitHub 이 연결돼 있지 않습니다. 이 PC 에서 직접: npm run train:bots -- --type 유형id' : 'GitHub 이 연결되지 않았습니다 (서버 환경변수 GITHUB_TOKEN·GITHUB_REPO)';
+    return null;
+  }
+
+  /** 최근 학습 실행 목록 + 진행 중인 실행의 유형별 작업 상태 */
+  async trainingStatus() {
+    const blocked = this.trainingBlocked();
+    if (blocked) return { available: false, reason: blocked, runs: [] };
+    if (this.runsCache && Date.now() - this.runsCache.at < 5000) return { available: true, runs: this.runsCache.runs };
+    let runs: WorkflowRun[];
+    try {
+      runs = await this.github!.workflowRuns(TRAIN_WORKFLOW, 8);
+    } catch (e) {
+      const msg = String((e as Error).message);
+      return { available: false, reason: msg.includes('(404)') ? '저장소 main 에 학습 워크플로(.github/workflows/train_bots.yml)가 아직 없습니다 — 이 기능의 PR 을 합치면 생깁니다' : `GitHub Actions 를 읽지 못했습니다: ${msg}`, runs: [] };
+    }
+    const out = [];
+    for (const r of runs) {
+      const requestId = /([0-9A-Za-z_-]+)\s*$/.exec(r.display_title)?.[1] ?? String(r.id);
+      const jobs = r.status === 'completed' && Date.now() - new Date(r.updated_at).getTime() > 3600_000 ? [] : await this.github!.runJobs(r.id).catch(() => []);
+      out.push({
+        id: r.id,
+        requestId,
+        status: r.status,
+        conclusion: r.conclusion,
+        createdAt: r.created_at,
+        startedAt: r.run_started_at ?? r.created_at,
+        updatedAt: r.updated_at,
+        url: r.html_url,
+        jobs: jobs
+          .filter((j) => j.name.startsWith('train'))
+          .map((j) => ({ type: /\(([^)]+)\)/.exec(j.name)?.[1] ?? j.name, status: j.status, conclusion: j.conclusion, startedAt: j.started_at, completedAt: j.completed_at, step: j.steps?.find((st) => st.status === 'in_progress')?.name ?? null, url: j.html_url })),
+      });
+    }
+    this.runsCache = { at: Date.now(), runs: out };
+    return { available: true, runs: out };
+  }
+
+  /** 학습 시작: 저장된 설정(main)으로 GitHub Actions 실행 */
+  async startTraining(types: string[], opts: { gens?: number; pop?: number; matches?: number }): Promise<{ ok: true; requestId: string } | { ok: false; error: string }> {
+    const blocked = this.trainingBlocked();
+    if (blocked) return { ok: false, error: blocked };
+    const known = (this.settings.current().bots.types ?? []).map((t) => t.id);
+    const list = [...new Set(types)].filter((t) => known.includes(t));
+    if (list.length === 0) return { ok: false, error: '학습할 유형을 하나 이상 고르세요 (저장된 유형만)' };
+    if (this.pendingDeploy) return { ok: false, error: '재배포를 기다리는 설정이 있습니다. 커밋된 뒤에 학습하세요' };
+    const int = (v: number | undefined, lo: number, hi: number) => (v === undefined || !Number.isFinite(v) ? '' : String(Math.max(lo, Math.min(hi, Math.round(v)))));
+    const d = new Date(Date.now() + 9 * 3600_000); // 요청 번호는 한국 시각으로 읽기 쉽게
+    const requestId = d.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
+    try {
+      await this.github!.dispatchWorkflow(TRAIN_WORKFLOW, { request_id: requestId, types: list.join(','), gens: int(opts.gens, 1, 2000), pop: int(opts.pop, 4, 64), matches: int(opts.matches, 1, 20) });
+    } catch (e) {
+      const msg = String((e as Error).message);
+      return { ok: false, error: msg.includes('(403)') ? 'GitHub 토큰에 Actions 실행 권한이 없습니다 (토큰 설정 → Actions: Read and write)' : msg.includes('(404)') || msg.includes('(422)') ? '저장소 main 에 학습 워크플로가 없습니다 — 이 기능의 PR 을 먼저 합치세요' : msg };
+    }
+    this.runsCache = null;
+    this.history.push({ at: new Date().toISOString(), changes: [], result: `봇 학습 시작 ${requestId} (${list.join(', ')})` });
+    return { ok: true, requestId };
+  }
+
+  /** 끝난 학습의 유형별 결과 보고서 */
+  async trainingResults(requestId: string): Promise<{ ok: true; reports: TrainReport[] } | { ok: false; error: string }> {
+    const blocked = this.trainingBlocked();
+    if (blocked) return { ok: false, error: blocked };
+    if (!/^[0-9A-Za-z_-]{1,40}$/.test(requestId)) return { ok: false, error: '요청 번호가 이상합니다' };
+    const names = (await this.github!.listDir(`runs/${requestId}`, RESULTS_BRANCH)).filter((n) => n.endsWith('.json'));
+    const reports: TrainReport[] = [];
+    for (const n of names) {
+      const text = await this.github!.readFile(`runs/${requestId}/${n}`, RESULTS_BRANCH);
+      if (!text) continue;
+      try {
+        reports.push(JSON.parse(text) as TrainReport);
+      } catch {
+        /* 깨진 파일은 건너뜀 */
+      }
+    }
+    return { ok: true, reports };
+  }
+
+  /** 학습 결과를 그 유형의 두뇌로 (다음 경기부터) */
+  async applyTraining(requestId: string, typeId: string): Promise<SaveResult> {
+    const res = await this.trainingResults(requestId);
+    if (!res.ok) return res;
+    const rep = res.reports.find((r) => (r.typeId ?? 'default') === typeId);
+    if (!rep) return { ok: false, error: '그 유형의 결과가 없습니다' };
+    const net = loadNet(rep.net);
+    if (!net) return { ok: false, error: '결과에 두뇌가 없습니다' };
+    const errors = validateNet(net);
+    if (errors.length) return { ok: false, error: '결과 두뇌 검사 실패 (학습 뒤 입력·행동 목록이 바뀌었을 수 있음)', errors };
+    if (rep.kind === 'default') return this.save({ brain: rep.net }, false, `학습 결과 적용 ${requestId} 기본 두뇌`);
+    const all = { ...((this.settings.savedFiles().typeBrains ?? {}) as Record<string, Json>), [typeId]: rep.net as unknown as Json };
+    return this.save({ typeBrains: all }, false, `학습 결과 적용 ${requestId} ${rep.typeName}`);
+  }
+
+  /** 유형 두뇌를 지우고 기본 두뇌로 되돌리기 */
+  async resetTypeBrain(typeId: string): Promise<SaveResult> {
+    const all = { ...((this.settings.savedFiles().typeBrains ?? {}) as Record<string, Json>) };
+    if (!(typeId in all)) return { ok: false, error: '이미 기본 두뇌를 쓰고 있습니다' };
+    delete all[typeId];
+    return this.save({ typeBrains: all }, false, `${typeId} 유형 두뇌를 기본 두뇌로`);
+  }
+
+  /** 유형별 두뇌 요약 (화면용) */
+  typeBrainInfo() {
+    const saved = (this.settings.savedFiles().typeBrains ?? {}) as Record<string, unknown>;
+    return Object.fromEntries(Object.entries(saved).map(([k, v]) => [k, { note: loadNet(v)?.note ?? null, net: loadNet(v) }]));
   }
 
   brainSamples() {

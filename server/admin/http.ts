@@ -11,6 +11,8 @@
  *   GET  export                        저장값 전체 JSON (파일 경로 → 내용)
  *   GET  brain                         두뇌 정보·가중치·통계 / GET brain/samples 입력 표본
  *   POST brain {net}                   가중치 파일 교체
+ *   GET  training                      학습 실행 목록·진행 (RC-039) / GET training/results?id= 결과 보고서 / GET training/brains 유형 두뇌
+ *   POST training/start {types, gens, pop, matches} · training/apply {id, type} · training/reset {type}
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { clientIp } from '../auth/http.ts';
@@ -92,6 +94,17 @@ export async function handleAdminRequest(auth: AdminAuth, admin: AdminService, r
       case 'brain/samples':
         send(res, 200, { ok: true, ...admin.brainSamples() });
         return true;
+      case 'training':
+        send(res, 200, { ok: true, ...(await admin.trainingStatus()) });
+        return true;
+      case 'training/brains':
+        send(res, 200, { ok: true, brains: admin.typeBrainInfo() });
+        return true;
+      case 'training/results': {
+        const out = await admin.trainingResults(new URL(req.url ?? '/', 'http://x').searchParams.get('id') ?? '');
+        send(res, out.ok ? 200 : 400, out);
+        return true;
+      }
     }
     send(res, 404, { ok: false, error: '없는 주소입니다' });
     return true;
@@ -121,6 +134,23 @@ export async function handleAdminRequest(auth: AdminAuth, admin: AdminService, r
       }
       const out = await admin.save(b.files, b.confirmDeploy === true);
       if (out.ok) console.log(`[admin] 설정 저장: ${out.changes.length}개 — ${out.message}`);
+      send(res, out.ok ? 200 : 400, out);
+      return true;
+    }
+    case 'training/start': {
+      const num = (v: unknown) => (typeof v === 'number' ? v : undefined);
+      const out = await admin.startTraining(Array.isArray(b.types) ? b.types.filter((t): t is string => typeof t === 'string') : [], { gens: num(b.gens), pop: num(b.pop), matches: num(b.matches) });
+      if (out.ok) console.log(`[admin] 봇 학습 시작 ${out.requestId}`);
+      send(res, out.ok ? 200 : 400, out);
+      return true;
+    }
+    case 'training/apply': {
+      const out = await admin.applyTraining(String(b.id ?? ''), String(b.type ?? ''));
+      send(res, out.ok ? 200 : 400, out);
+      return true;
+    }
+    case 'training/reset': {
+      const out = await admin.resetTypeBrain(String(b.type ?? ''));
       send(res, out.ok ? 200 : 400, out);
       return true;
     }

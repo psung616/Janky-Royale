@@ -191,6 +191,57 @@ ul.plain li { padding: 2px 0; }
 .lg.pos::before { background: #8fd3ae; }
 .lg.neg::before { background: #f0b37e; }
 
+/* ---------- 봇 유형·학습 (RC-039) ---------- */
+.lead { color: var(--ink-2); margin: -8px 0 16px; max-width: 72ch; }
+.type-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; align-items: start; margin-bottom: 16px; }
+.tc-head { display: flex; align-items: center; gap: 10px; }
+.tc-head .link { margin-left: auto; font-size: 13px; }
+.type-name { font-weight: 800; font-size: 17px; max-width: 150px; padding: 4px 8px; }
+.tc-brain { margin: 8px 0 4px; }
+.type-card h3 { display: flex; gap: 8px; align-items: baseline; }
+.h3-note { font-weight: 400; font-size: 12px; color: var(--ink-3); }
+.mini-row { display: grid; grid-template-columns: 112px 1fr 80px; align-items: center; gap: 8px; padding: 3px 0; font-size: 13px; position: relative; }
+.mini-row label { color: var(--ink-2); }
+.mini-row .r-out { min-width: 0; font-size: 13px; }
+.mini-row.changed::before { content: ''; position: absolute; left: -12px; top: 5px; bottom: 5px; width: 3px; border-radius: 2px; background: var(--ink); }
+.tc-tuning { margin-top: 10px; border-top: 1px solid #e3e8df; padding-top: 6px; }
+.tc-tuning summary { cursor: pointer; font-weight: 700; font-size: 14px; padding: 4px 0; }
+.add-wrap { align-self: center; text-align: center; padding: 20px; }
+.train-box, .runs-box { margin-bottom: 14px; }
+.tb-types { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0 6px; }
+.chk-light { display: inline-flex; gap: 6px; align-items: center; font-weight: 600; cursor: pointer; }
+.chk-light input { accent-color: var(--ink); width: 16px; height: 16px; }
+.tb-nums { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 8px; }
+.tb-num { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.run-row { border-top: 1px solid #e3e8df; padding: 12px 0; }
+.run-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 14px; }
+.run-head time { color: var(--ink-3); font-size: 13px; }
+.state { font-size: 12px; font-weight: 700; padding: 2px 9px; border-radius: 999px; }
+.state.wait { background: #e6e9e3; color: var(--ink-2); }
+.state.run { background: var(--deploy-bg); color: var(--deploy); }
+.state.ok { background: var(--live-bg); color: var(--live); }
+.state.fail { background: #fbe3e1; color: var(--danger); }
+.run-jobs { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; }
+.dot-state { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: #b9c2b6; }
+.dot-state.is-run { background: var(--deploy); animation: jr-pulse 1.2s ease-in-out infinite; }
+.dot-state.is-ok { background: var(--live); }
+.dot-state.is-fail { background: var(--danger); }
+@keyframes jr-pulse { 50% { opacity: 0.3; } }
+.reports { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; margin-top: 10px; }
+.report { background: var(--paper); border-radius: var(--radius-m); padding: 14px 16px; }
+.report h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 16px; }
+.badge { font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; }
+.badge.up { background: var(--live-bg); color: var(--live); }
+.badge.same { background: #e6e9e3; color: var(--ink-2); }
+table.cmp { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+.cmp th, .cmp td { padding: 4px 6px; text-align: right; border-bottom: 1px solid #dde3d9; }
+.cmp th:first-child { text-align: left; font-weight: 400; color: var(--ink-2); }
+.cmp thead th { color: var(--ink-3); font-weight: 600; }
+.cmp td.up { color: var(--live); font-weight: 700; }
+.cmp td.down { color: var(--danger); font-weight: 700; }
+.dlg.wide { width: min(1240px, 96vw); background: var(--paper); }
+.dlg.wide .brain-graph { margin: 0; }
+
 @media (max-width: 960px) {
   .console { grid-template-columns: 1fr; }
   .rail { position: static; height: auto; flex-direction: row; flex-wrap: wrap; grid-row: auto; padding: 10px; }
@@ -207,4 +258,5 @@ ul.plain li { padding: 2px 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .b-track i, .toast { transition: none; }
+  .dot-state.is-run { animation: none; }
 }

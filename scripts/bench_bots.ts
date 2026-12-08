@@ -29,7 +29,8 @@ for (let k = 0; k < games; k++) {
   const isBrain = (i: number) => (i + k) % 2 === 0;
   const res = runMatch(
     700001 + k,
-    Array.from({ length: N }, (_, i) => (isBrain(i) ? net : null)),
+    Array.from({ length: N }, (_, i) => ({ net: isBrain(i) ? net : null, typeId: null })),
+    LAB_DATA,
     (i, obs, act) => {
       if (!isBrain(i)) return;
       acts[act]!++;

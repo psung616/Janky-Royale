@@ -40,16 +40,21 @@ Vercel·Netlify 는 요청이 올 때만 잠깐 실행되는 서버리스 방식
 |---|---|---|
 | `ADMIN_ID` | 관리자 아이디 (예: `boss`) | 어드민 로그인 불가 |
 | `ADMIN_PASSWORD` | 10자 이상 비밀번호 | 어드민 로그인 불가 |
-| `GITHUB_TOKEN` | GitHub 토큰 (아래) | 설정이 서버 메모리에만 — 재시작하면 사라짐, 재배포 값은 저장 불가 |
+| `GITHUB_TOKEN` | GitHub 토큰 (아래) | 설정이 서버 메모리에만 — 재시작하면 사라짐, 재배포 값은 저장 불가, 봇 학습 불가 |
 | `GITHUB_REPO` | `psung616/Janky-Royale` | 위와 같음 |
 | `GITHUB_BRANCH` | (선택) 기본 `main` | |
 
-GitHub 토큰 만들기: GitHub → Settings → Developer settings → **Fine-grained tokens** → Generate new token → Repository access: *Only select repositories* → `Janky-Royale` → Permissions: **Contents: Read and write** (나머지는 없음) → 만료일 지정 → 만든 토큰을 `GITHUB_TOKEN` 에 붙여 넣기. 만료되면 어드민 현황에 '저장소 보관 실패'가 뜬다 → 새 토큰으로 바꾼다.
+GitHub 토큰 만들기: GitHub → Settings → Developer settings → **Fine-grained tokens** → Generate new token → Repository access: *Only select repositories* → `Janky-Royale` → Permissions: **Contents: Read and write** + **Actions: Read and write**(봇 학습 실행, RC-039) — 나머지는 없음 → 만료일 지정 → 만든 토큰을 `GITHUB_TOKEN` 에 붙여 넣기. 만료되면 어드민 현황에 '저장소 보관 실패'가 뜬다 → 새 토큰으로 바꾼다.
 
 저장하면 어떻게 되나:
 - **다음 경기** 표시 값(봇·두뇌·무기 피해·자기장 단계·보상 등 서버만 쓰는 값): 다음 경기부터 바로. 커밋 메시지에 `[skip render]` 를 붙여 재배포하지 않는다. 서버가 다시 켜질 때(잠들기·재배포) 저장소 최신 파일을 가져와 이어 쓴다
 - **재배포** 표시 값(이동·지도·이름·색·장전 시간·스킨 등 게임 화면에도 들어 있는 값): 진행 중인 경기가 끝난 뒤 커밋 → Render 재배포(서버 1~2분 재시작, 접속자는 다시 들어와야 함)
 - 커밋 작성자는 'Janky Royale 어드민', 메시지는 `RC-037 어드민: …`. 되돌리려면 GitHub 에서 그 커밋을 revert
+
+### 봇 학습 (GitHub Actions, RC-039)
+- 어드민 → 봇 유형·학습 → 학습 시작 → GitHub Actions 의 `봇 두뇌 학습` 워크플로가 유형마다 돈다. 공개 저장소라 무료. 결과는 `training-results` 브랜치에 쌓이고 main 은 그대로(재배포 없음) → 어드민에서 비교 후 적용
+- 워크플로 파일이 **main 에 있어야** 실행된다(PR 을 합친 뒤부터). 토큰에 Actions 권한이 없으면 '실행 권한이 없습니다'가 뜬다
+- 손으로 돌리기: GitHub → Actions → 봇 두뇌 학습 → Run workflow (요청 번호는 아무 영문·숫자)
 
 ## 다른 무료 선택지
 | 서비스 | 특징 |

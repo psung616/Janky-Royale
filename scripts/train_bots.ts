@@ -1,36 +1,58 @@
-// 봇 MLP 두뇌 학습: node scripts/train_bots.ts [--gens 150] [--pop 16] [--matches 6] [--brain 0.8] [--engage 0.25] [--seed 1] [--hidden 32,32] [--out data/bot_brain.json]
-// 1단계 따라 하기: 규칙 봇의 판단을 흉내 내는 두뇌를 만든다 (출발점)
-// 2단계 진화: 두뇌 여러 개를 규칙 봇과 섞어 싸우게 하고, 점수가 좋은 두뇌를 조금씩 바꿔 다음 세대로
-// 3단계 확인: 처음 보는 시드에서 규칙 봇과 반반 싸워 가장 나은 두뇌를 저장한다
-//   단, 적이 보일 때 교전(fight·charge) 비율이 --engage 이상인 두뇌만 (도망만 다니는 봇은 재미없다)
-import { writeFileSync } from 'node:fs';
+// 봇 MLP 두뇌 학습 (RC-036, 유형별 RC-039)
+//
+//   node scripts/train_bots.ts                      기본 두뇌: 규칙 봇 따라 하기 → 진화 → data/bot_brain.json
+//   node scripts/train_bots.ts --type aggressive    유형 두뇌: 그 유형의 지금 두뇌에서 출발 → 지금 게임 구성 상대로 진화
+//                                                   → 그 유형 목표(bots.json types[].goal)로 점수 → data/bot_type_brains.json
+//   공통: [--gens 150] [--pop 16] [--matches 6] [--seed 1] [--report 결과.json] [--no-save]
+//   기본값(세대·개체·판)은 data/bots.json 의 training. GitHub Actions(.github/workflows/train_bots.yml)는
+//   --type X --report ... --no-save 로 돌려 결과를 training-results 브랜치에 올리고, 어드민에서 비교 후 적용한다.
+//
+// 진화: 두뇌 여러 개를 섞어 싸우게 하고 점수가 좋은 두뇌를 조금씩 바꿔 다음 세대로.
+// 확인: 처음 보는 시드에서 같은 자리를 후보 두뇌 / 지금 두뇌로 각각 맡겨 비교한다(짝 비교 — 착지 운이 같다).
+//   적이 보일 때 교전 비율이 목표 minEngage 보다 낮은 두뇌는 고르지 않는다 (도망만 다니는 봇 방지).
+import { readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { Worker } from 'node:worker_threads';
-import { BRAIN_ACTIONS, createNet, flatten, paramCount, unflatten, type BrainNet } from '../src/core/bot_brain.ts';
+import { BRAIN_ACTIONS, createNet, flatten, paramCount, unflatten, type BrainNet, type TrainGoal } from '../src/core/bot_brain.ts';
+import { DATA } from '../src/core/data.ts';
 import { createRng } from '../src/core/rng.ts';
-import { accuracy, botScore, gaussian, imitate, LAB_DATA, runMatch, toJson } from './bot_lab.ts';
-import type { Job, JobResult } from './bot_worker.ts';
+import { accuracy, botScore, DEFAULT_GOAL, gaussian, imitate, LAB_DATA, runMatch, toJson, type BotResult } from './bot_lab.ts';
+import { GAME, RULE, type Job, type JobResult } from './bot_worker.ts';
 
 const arg = (name: string, def: string): string => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1]! : def;
 };
-const GENS = Number(arg('gens', '150'));
-const POP = Number(arg('pop', '16'));
-const MATCHES = Number(arg('matches', '6'));
-const BRAIN_SHARE = Number(arg('brain', '0.8'));
-const MIN_ENGAGE = Number(arg('engage', '0.25'));
+const flag = (name: string) => process.argv.includes(`--${name}`);
+const tr = DATA.bots.training ?? { gens: 150, pop: 16, matches: 6 };
+const GENS = Number(arg('gens', String(tr.gens)));
+const POP = Number(arg('pop', String(tr.pop)));
+const MATCHES = Number(arg('matches', String(tr.matches)));
 const SEED = Number(arg('seed', '1'));
 const HIDDEN = arg('hidden', '32,32').split(',').map(Number);
-const OUT = arg('out', 'data/bot_brain.json');
-const N = LAB_DATA.match.maxPlayers;
-const PER_GENOME = Math.max(1, Math.floor((N * BRAIN_SHARE) / POP)); // 한 판에 두뇌 하나가 맡는 봇 수 (나머지는 규칙 봇)
-const ELITE = Math.max(2, Math.round(POP / 4));
+const TYPE_ID = arg('type', '');
+const REPORT = arg('report', '');
+const SAVE = !flag('no-save');
 const SIGMA = Number(arg('sigma', '0.03'));
+const N = DATA.match.maxPlayers;
 const HOLDOUT_SEEDS = Array.from({ length: 12 }, (_, i) => 900001 + i);
+
+const type = TYPE_ID ? DATA.bots.types?.find((t) => t.id === TYPE_ID) : undefined;
+if (TYPE_ID && !type) {
+  console.error(`유형 ${TYPE_ID} 가 data/bots.json types 에 없습니다 (있는 것: ${(DATA.bots.types ?? []).map((t) => t.id).join(', ') || '없음'})`);
+  process.exit(1);
+}
+const goal: TrainGoal = type?.goal ?? { ...DEFAULT_GOAL, minEngage: Number(arg('engage', String(DEFAULT_GOAL.minEngage))) };
+const MODE: 'lab' | 'game' = type ? 'game' : 'lab';
+/** 한 판에서 후보 두뇌들이 맡는 자리 비율 (기본 학습은 나머지가 규칙 봇, 유형 학습은 나머지가 지금 게임 그대로) */
+const SHARE = Number(arg('brain', type ? '0.4' : '0.8'));
+const PER_GENOME = Math.max(1, Math.floor((N * SHARE) / POP));
+const ELITE = Math.max(2, Math.round(POP / 4));
+const OTHER = type ? GAME : RULE;
 
 const rng = createRng(SEED);
 const t0 = performance.now();
+const startedAt = new Date().toISOString();
 const log = (s: string) => console.log(`[${((performance.now() - t0) / 1000).toFixed(0).padStart(4)}s] ${s}`);
 
 // ---------- 작업자 ----------
@@ -68,52 +90,89 @@ function shuffled(n: number): number[] {
   return a;
 }
 
-/** 처음 보는 시드에서 두뇌 vs 규칙 봇 반반. 시드마다 홀짝을 바꿔 자리 운을 지운다 */
-async function benchmark(shape: BrainNet, genome: number[], seeds: number[]) {
-  const jobs: Job[] = seeds.map((seed, k) => ({ id: k, seed, shape, genomes: [genome], countSeen: true, slots: Array.from({ length: N }, (_, i) => ((i + k) % 2 === 0 ? 0 : -1)) }));
+interface Stats {
+  score: number;
+  place: number;
+  kills: number;
+  damage: number;
+  wins: number;
+  zoneDeaths: number;
+  engage: number;
+  bots: number;
+}
+
+function stats(rows: BotResult[], seen: number[]): Stats {
+  const n = Math.max(1, rows.length);
+  const seenTotal = seen.reduce((a, b) => a + b, 0) || 1;
+  return {
+    score: rows.reduce((s, r) => s + botScore(r, N, goal), 0) / n,
+    place: rows.reduce((s, r) => s + r.placement, 0) / n,
+    kills: rows.reduce((s, r) => s + r.kills, 0) / n,
+    damage: rows.reduce((s, r) => s + r.damage, 0) / n,
+    wins: rows.filter((r) => r.placement === 1).length,
+    zoneDeaths: rows.filter((r) => r.zoneDeath).length / n,
+    engage: (seen[BRAIN_ACTIONS.indexOf('fight')]! + seen[BRAIN_ACTIONS.indexOf('charge')]!) / seenTotal,
+    bots: rows.length,
+  };
+}
+
+/**
+ * 처음 보는 시드에서 두뇌 하나를 시험한다.
+ * 기본 학습: 후보 vs 규칙 봇 반반(시드마다 홀짝 바꿈). 유형 학습: 정해진 자리(3번째마다)를 후보가 맡고 나머지는 지금 게임 그대로.
+ */
+async function benchmark(shape: BrainNet, genome: number[]): Promise<{ mine: Stats; others: Stats }> {
+  const jobs: Job[] = HOLDOUT_SEEDS.map((seed, k) => ({
+    id: k,
+    seed,
+    shape,
+    genomes: [genome],
+    mode: MODE,
+    typeId: type?.id ?? null,
+    countSeen: true,
+    slots: Array.from({ length: N }, (_, i) => (type ? (i % 3 === 0 ? 0 : GAME) : (i + k) % 2 === 0 ? 0 : RULE)),
+  }));
   const res = await runJobs(jobs);
   const seen = new Array<number>(BRAIN_ACTIONS.length).fill(0);
   for (const r of res) r.seen?.forEach((c, a) => (seen[a]! += c));
-  const seenTotal = seen.reduce((a, b) => a + b, 0) || 1;
-  const engage = (seen[BRAIN_ACTIONS.indexOf('fight')]! + seen[BRAIN_ACTIONS.indexOf('charge')]!) / seenTotal;
-  const g = { brain: { score: 0, place: 0, kills: 0, wins: 0, n: 0 }, rule: { score: 0, place: 0, kills: 0, wins: 0, n: 0 } };
-  for (const r of res)
-    r.results.forEach((b, i) => {
-      const s = r.slots[i]! >= 0 ? g.brain : g.rule;
-      s.score += botScore(b, N);
-      s.place += b.placement;
-      s.kills += b.kills;
-      s.wins += b.placement === 1 ? 1 : 0;
-      s.n++;
+  const mine = res.flatMap((r) => r.results.filter((_, i) => r.slots[i]! >= 0));
+  const others = res.flatMap((r) => r.results.filter((_, i) => r.slots[i]! < 0));
+  return { mine: stats(mine, seen), others: stats(others, new Array(BRAIN_ACTIONS.length).fill(0)) };
+}
+
+const fmt = (s: Stats) => `점수 ${s.score.toFixed(3)} · 순위 ${s.place.toFixed(1)} · 처치 ${s.kills.toFixed(2)} · 딜 ${s.damage.toFixed(0)} · 우승 ${s.wins} · 자기장 사망 ${(s.zoneDeaths * 100).toFixed(0)}% · 교전 ${(s.engage * 100).toFixed(0)}%`;
+
+// ---------- 출발점 ----------
+log(
+  `${type ? `유형 '${type.name}'(${type.id})` : '기본 두뇌'} 학습 · 개체 ${POP}, 세대 ${GENS}, 세대당 ${MATCHES}판, 두뇌당 봇 ${PER_GENOME}명/판, 작업자 ${workers.length} · 목표 순위 ${goal.placement} 처치 ${goal.kills} 딜 ${goal.damage} 자기장 −${goal.zoneDeath} 최소 교전 ${goal.minEngage * 100}%`,
+);
+let base: BrainNet;
+if (type) {
+  const start = DATA.typeBrains[type.id] ?? DATA.brain;
+  if (!start) {
+    console.error('출발점 두뇌가 없습니다 — 기본 두뇌(data/bot_brain.json)를 먼저 학습하세요: node scripts/train_bots.ts');
+    process.exit(1);
+  }
+  base = structuredClone(start);
+  log(`출발점: ${DATA.typeBrains[type.id] ? '이 유형의 지금 두뇌' : '기본 두뇌'} (가중치 ${paramCount(base)}개)`);
+} else {
+  const xs: number[][] = [];
+  const ys: number[] = [];
+  for (let k = 0; k < 6; k++) {
+    runMatch(1000 + k, new Array(N).fill({ net: null, typeId: null }), LAB_DATA, (_i, obs, act) => {
+      if (rng.next() < 0.1) {
+        xs.push(obs);
+        ys.push(act);
+      }
     });
-  const f = (s: typeof g.brain) => ({ score: s.score / s.n, place: s.place / s.n, kills: s.kills / s.n, wins: s.wins });
-  return { brain: f(g.brain), rule: f(g.rule), engage };
+  }
+  log(`규칙 봇 판단 ${xs.length}개 수집`);
+  const split = Math.floor(xs.length * 0.9);
+  base = createNet(HIDDEN, () => rng.next());
+  imitate(base, xs.slice(0, split), ys.slice(0, split), { epochs: 6, lr: 0.003, batch: 256, seed: SEED, log });
+  log(`따라 하기 정확도(처음 보는 데이터) ${(accuracy(base, xs.slice(split), ys.slice(split)) * 100).toFixed(1)}%`);
 }
 
-// ---------- 1단계: 따라 하기 ----------
-log(`설정: 은닉층 ${HIDDEN.join('×')}, 개체 ${POP}, 세대 ${GENS}, 세대당 ${MATCHES}판, 두뇌당 봇 ${PER_GENOME}명/판(두뇌 ${POP * PER_GENOME}·규칙 ${N - POP * PER_GENOME}), 최소 교전 ${MIN_ENGAGE * 100}%, 작업자 ${workers.length}`);
-const xs: number[][] = [];
-const ys: number[] = [];
-for (let k = 0; k < 6; k++) {
-  runMatch(1000 + k, new Array(N).fill(null), (_i, obs, act) => {
-    if (rng.next() < 0.1) {
-      xs.push(obs);
-      ys.push(act);
-    }
-  });
-}
-const hist = new Array<number>(8).fill(0);
-for (const y of ys) hist[y]!++;
-log(`규칙 봇 판단 ${xs.length}개 수집 · 행동 분포 ${hist.map((h) => ((h / ys.length) * 100).toFixed(1) + '%').join(' ')}`);
-const split = Math.floor(xs.length * 0.9);
-const base = createNet(HIDDEN, () => rng.next());
-log(`두뇌 가중치 ${paramCount(base)}개`);
-imitate(base, xs.slice(0, split), ys.slice(0, split), { epochs: 6, lr: 0.003, batch: 256, seed: SEED, log });
-log(`따라 하기 정확도(처음 보는 데이터) ${(accuracy(base, xs.slice(split), ys.slice(split)) * 100).toFixed(1)}%`);
-const imitationBench = await benchmark(base, flatten(base), HOLDOUT_SEEDS.slice(0, 4));
-log(`따라 하기 두뇌 vs 규칙: 점수 ${imitationBench.brain.score.toFixed(3)} vs ${imitationBench.rule.score.toFixed(3)} · 평균 순위 ${imitationBench.brain.place.toFixed(1)} vs ${imitationBench.rule.place.toFixed(1)}`);
-
-// ---------- 2단계: 진화 ----------
+// ---------- 진화 ----------
 interface Genome {
   w: number[];
   sum: number;
@@ -121,47 +180,42 @@ interface Genome {
   born: number;
 }
 const baseFlat = flatten(base);
-let pop: Genome[] = Array.from({ length: POP }, (_, i) => ({
-  w: i === 0 ? [...baseFlat] : baseFlat.map((v) => v + SIGMA * gaussian(rng)),
-  sum: 0,
-  n: 0,
-  born: 0,
-}));
+let pop: Genome[] = Array.from({ length: POP }, (_, i) => ({ w: i === 0 ? [...baseFlat] : baseFlat.map((v) => v + SIGMA * gaussian(rng)), sum: 0, n: 0, born: 0 }));
 const mean = (g: Genome) => (g.n > 0 ? g.sum / g.n : -Infinity);
 
 for (let gen = 1; gen <= GENS; gen++) {
   const jobs: Job[] = [];
   for (let k = 0; k < MATCHES; k++) {
     const order = shuffled(N);
-    const slots = new Array<number>(N).fill(-1);
+    const slots = new Array<number>(N).fill(OTHER);
     let c = 0;
     for (let g = 0; g < POP; g++) for (let r = 0; r < PER_GENOME; r++) slots[order[c++]!] = g;
-    jobs.push({ id: k, seed: rng.int(1, 2 ** 31), shape: base, genomes: pop.map((g) => g.w), slots });
+    jobs.push({ id: k, seed: rng.int(1, 2 ** 31), shape: base, genomes: pop.map((g) => g.w), slots, mode: MODE, typeId: type?.id ?? null });
   }
-  let ruleSum = 0;
-  let ruleN = 0;
+  let refSum = 0;
+  let refN = 0;
   let genSum = 0;
   let genN = 0;
   for (const r of await runJobs(jobs)) {
     r.results.forEach((b, i) => {
-      const s = botScore(b, N);
+      const s = botScore(b, N, goal);
       const gi = r.slots[i]!;
       if (gi >= 0) {
         pop[gi]!.sum += s;
         pop[gi]!.n++;
         genSum += s;
         genN++;
-      } else {
-        ruleSum += s;
-        ruleN++;
+      } else if (!type || b.typeId === type.id) {
+        // 비교 대상: 기본 학습은 규칙 봇, 유형 학습은 같은 유형의 지금 두뇌 봇
+        refSum += s;
+        refN++;
       }
     });
   }
   pop.sort((a, b) => mean(b) - mean(a));
   const best = pop[0]!;
-  log(`세대 ${String(gen).padStart(3)} · 두뇌 평균 ${(genSum / genN).toFixed(3)} vs 규칙 ${(ruleSum / ruleN).toFixed(3)} · 최고 ${mean(best).toFixed(3)} (${best.n}표본, ${best.born}세대생)`);
+  log(`세대 ${String(gen).padStart(3)} · 후보 평균 ${(genSum / genN).toFixed(3)} vs ${type ? '지금 두뇌' : '규칙'} ${(refSum / Math.max(1, refN)).toFixed(3)} · 최고 ${mean(best).toFixed(3)} (${best.n}표본)`);
   if (gen === GENS) break;
-  // 다음 세대: 상위 ELITE 개는 그대로(점수 누적), 나머지는 상위 절반에서 부모를 골라 섞고 흔든다
   const parents = pop.slice(0, Math.max(ELITE, Math.floor(POP / 2)));
   const pick = () => {
     let p = parents[rng.int(0, parents.length)]!;
@@ -175,33 +229,68 @@ for (let gen = 1; gen <= GENS; gen++) {
   while (children.length < POP - ELITE) {
     const a = pick();
     const b = rng.next() < 0.3 ? pick() : null;
-    const w = a.w.map((v, i) => (b && rng.next() < 0.5 ? b.w[i]! : v) + SIGMA * gaussian(rng));
-    children.push({ w, sum: 0, n: 0, born: gen });
+    children.push({ w: a.w.map((v, i) => (b && rng.next() < 0.5 ? b.w[i]! : v) + SIGMA * gaussian(rng)), sum: 0, n: 0, born: gen });
   }
   pop = [...pop.slice(0, ELITE), ...children];
 }
 
-// ---------- 3단계: 확인·저장 ----------
-const candidates = pop.filter((g) => g.n >= PER_GENOME * MATCHES * 3).slice(0, 8);
+// ---------- 확인·저장 ----------
+const minSamples = Math.min(PER_GENOME * MATCHES * 3, PER_GENOME * MATCHES * GENS);
+const candidates = pop.filter((g) => g.n >= minSamples).slice(0, 6);
 if (candidates.length === 0) candidates.push(pop[0]!);
-log(`후보 ${candidates.length}개를 처음 보는 시드 ${HOLDOUT_SEEDS.length}판에서 규칙 봇과 비교`);
-type Pick = { w: number[]; edge: number; res: Awaited<ReturnType<typeof benchmark>> };
-let chosen: Pick | null = null;
-let fallback: Pick | null = null;
-for (const [i, c] of [...candidates.map((g) => g.w), baseFlat].entries()) {
-  const res = await benchmark(base, c, HOLDOUT_SEEDS);
-  const edge = res.brain.score - res.rule.score;
-  log(`  ${i < candidates.length ? `후보 ${i + 1}` : '따라 하기'}: 점수 ${res.brain.score.toFixed(3)} vs ${res.rule.score.toFixed(3)} · 순위 ${res.brain.place.toFixed(1)} vs ${res.rule.place.toFixed(1)} · 처치 ${res.brain.kills.toFixed(2)} vs ${res.rule.kills.toFixed(2)} · 우승 ${res.brain.wins} vs ${res.rule.wins} · 적이 보일 때 교전 ${(res.engage * 100).toFixed(0)}%`);
-  if (!fallback || edge > fallback.edge) fallback = { w: c, edge, res };
-  if (res.engage >= MIN_ENGAGE && (!chosen || edge > chosen.edge)) chosen = { w: c, edge, res };
+log(`후보 ${candidates.length}개 + 출발점을 처음 보는 시드 ${HOLDOUT_SEEDS.length}판에서 시험`);
+const baseRes = await benchmark(base, baseFlat);
+log(`  출발점: ${fmt(baseRes.mine)}`);
+let chosen: { w: number[]; res: Awaited<ReturnType<typeof benchmark>> } | null = null;
+// 교전 기준: 목표 minEngage. 출발점이 이미 그보다 낮으면 '출발점보다 덜 싸우지만 않으면' 통과 (조금씩 목표로)
+const engageFloor = Math.min(goal.minEngage, baseRes.mine.engage - 0.02);
+for (const [i, c] of candidates.entries()) {
+  const res = await benchmark(base, c.w);
+  const ok = res.mine.engage >= engageFloor;
+  log(`  후보 ${i + 1}: ${fmt(res.mine)}${ok ? '' : ' — 교전 부족, 제외'}`);
+  if (ok && (!chosen || res.mine.score > chosen.res.mine.score)) chosen = { w: c.w, res };
 }
-if (!chosen) {
-  log(`경고: 교전 ${MIN_ENGAGE * 100}% 이상인 후보가 없어 점수 1등을 저장한다`);
-  chosen = fallback;
+// 유형 학습은 출발점보다 나아야 '개선'. 기본 학습은 규칙 봇보다 나아야 한다
+const reference = type ? baseRes.mine : baseRes.others;
+const improved = chosen !== null && chosen.res.mine.score > reference.score;
+const finalW = chosen?.w ?? baseFlat;
+const final = chosen?.res ?? baseRes;
+const net = unflatten(base, finalW);
+const durationSec = Math.round((performance.now() - t0) / 1000);
+const note = `RC-039 ${type ? `유형 '${type.name}'` : '기본'} 학습 ${startedAt.slice(0, 10)} · 진화 ${GENS}세대(개체 ${POP}, 세대당 ${MATCHES}판) · 처음 보는 ${HOLDOUT_SEEDS.length}판: 점수 ${final.mine.score.toFixed(3)} vs ${type ? '이전 두뇌' : '규칙'} ${reference.score.toFixed(3)}, 순위 ${final.mine.place.toFixed(1)} vs ${reference.place.toFixed(1)}, 교전 ${(final.mine.engage * 100).toFixed(0)}%`;
+log(improved ? `개선됨 → ${note}` : '출발점보다 나은 후보가 없습니다 (그대로 두는 것을 권장)');
+
+if (REPORT) {
+  const report = {
+    version: 1,
+    kind: type ? 'type' : 'default',
+    typeId: type?.id ?? null,
+    typeName: type?.name ?? '기본 두뇌',
+    goal,
+    settings: { gens: GENS, pop: POP, matches: MATCHES, seed: SEED },
+    startedAt,
+    finishedAt: new Date().toISOString(),
+    durationSec,
+    before: reference,
+    after: final.mine,
+    improved,
+    note,
+    net: JSON.parse(toJson(net, note)) as BrainNet,
+  };
+  writeFileSync(REPORT, JSON.stringify(report) + '\n');
+  log(`결과 보고서: ${REPORT}`);
 }
-const net = unflatten(base, chosen!.w);
-const r = chosen!.res;
-const note = `RC-036 학습 ${new Date().toISOString().slice(0, 10)} · 따라 하기 + 진화 ${GENS}세대(개체 ${POP}) · 처음 보는 ${HOLDOUT_SEEDS.length}판 반반 대결: 점수 ${r.brain.score.toFixed(3)} vs 규칙 ${r.rule.score.toFixed(3)}, 평균 순위 ${r.brain.place.toFixed(1)} vs ${r.rule.place.toFixed(1)}, 처치 ${r.brain.kills.toFixed(2)} vs ${r.rule.kills.toFixed(2)}, 우승 ${r.brain.wins} vs ${r.rule.wins}, 적이 보일 때 교전 ${(r.engage * 100).toFixed(0)}%`;
-writeFileSync(OUT, toJson(net, note));
-log(`저장: ${OUT} — ${note}`);
+if (SAVE && improved) {
+  if (type) {
+    const file = 'data/bot_type_brains.json';
+    const all = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>;
+    all[type.id] = JSON.parse(toJson(net, note));
+    const entries = Object.entries(all);
+    writeFileSync(file, `{\n${entries.map(([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)}`).join(',\n')}\n}\n`);
+    log(`저장: ${file} (${type.id})`);
+  } else {
+    writeFileSync(arg('out', 'data/bot_brain.json'), toJson(net, note));
+    log(`저장: ${arg('out', 'data/bot_brain.json')}`);
+  }
+}
 for (const w of workers) await w.terminate();

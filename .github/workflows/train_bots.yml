@@ -1,0 +1,102 @@
+# 봇 두뇌 학습 (RC-039). 어드민 화면의 '학습 시작'이 GitHub API 로 실행한다 (손으로: Actions 탭 → Run workflow).
+# 공개 저장소의 기본 러너라 무료. 유형마다 작업 하나씩 동시에 돌고, 결과는 training-results 브랜치 runs/<요청 번호>/ 에 올린다.
+# main 은 건드리지 않는다 → Render 재배포 없음. 적용은 어드민에서 결과를 비교한 뒤 사람이 누른다.
+name: 봇 두뇌 학습
+run-name: 봇 두뇌 학습 ${{ inputs.request_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: 요청 번호 (어드민이 정함, 예 20261208-1730)
+        required: true
+        type: string
+      types:
+        description: 학습할 유형 id (쉼표로, 예 aggressive,survivor)
+        required: true
+        type: string
+      gens:
+        description: 세대 수 (비우면 data/bots.json training)
+        required: false
+        type: string
+        default: ''
+      pop:
+        description: 개체 수 (비우면 설정값)
+        required: false
+        type: string
+        default: ''
+      matches:
+        description: 세대당 판 수 (비우면 설정값)
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bot-training
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      types: ${{ steps.types.outputs.list }}
+    steps:
+      - id: types
+        env:
+          TYPES: ${{ inputs.types }}
+        # 입력은 셸에 그대로 넣지 않고 환경변수로만 받는다. id 모양이 아닌 것은 버린다
+        run: echo "list=$(jq -cn --arg t "$TYPES" '$t | split(",") | map(gsub("\\s"; "")) | map(select(test("^[a-z][a-z0-9_]{0,23}$")))')" >> "$GITHUB_OUTPUT"
+
+  train:
+    needs: plan
+    if: needs.plan.outputs.types != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        type: ${{ fromJSON(needs.plan.outputs.types) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci
+      - name: 학습 (${{ matrix.type }})
+        env:
+          TYPE: ${{ matrix.type }}
+          GENS: ${{ inputs.gens }}
+          POP: ${{ inputs.pop }}
+          MATCHES: ${{ inputs.matches }}
+        run: |
+          set -o pipefail
+          args=(--type "$TYPE" --report "out/$TYPE.json" --no-save --seed "$GITHUB_RUN_ID")
+          [[ "$GENS" =~ ^[0-9]+$ ]] && args+=(--gens "$GENS")
+          [[ "$POP" =~ ^[0-9]+$ ]] && args+=(--pop "$POP")
+          [[ "$MATCHES" =~ ^[0-9]+$ ]] && args+=(--matches "$MATCHES")
+          mkdir -p out
+          node scripts/train_bots.ts "${args[@]}" 2>&1 | tee "out/$TYPE.log"
+      - name: 결과 올리기 (training-results 브랜치)
+        env:
+          TYPE: ${{ matrix.type }}
+          REQ: ${{ inputs.request_id }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          [[ "$REQ" =~ ^[0-9A-Za-z_-]{1,40}$ ]] || { echo "요청 번호 모양이 이상함"; exit 1; }
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          # 유형별 작업이 동시에 올리므로 겹치면 다시 받아서 다시 올린다
+          for attempt in 1 2 3 4 5 6; do
+            rm -rf res && mkdir res && cd res
+            git init -q && git remote add origin "$remote"
+            if git fetch -q --depth 1 origin training-results; then git checkout -q -b training-results FETCH_HEAD; else git checkout -q --orphan training-results; fi
+            mkdir -p "runs/$REQ" && cp "../out/$TYPE.json" "../out/$TYPE.log" "runs/$REQ/"
+            git add -A
+            git -c user.name="Janky Royale 학습" -c user.email="actions@users.noreply.github.com" commit -qm "봇 학습 결과 $REQ $TYPE"
+            if git push -q origin training-results; then echo "올림: runs/$REQ/$TYPE.json"; exit 0; fi
+            cd .. && sleep $((RANDOM % 10 + 3))
+          done
+          echo "결과를 올리지 못함"; exit 1

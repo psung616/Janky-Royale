@@ -5,7 +5,7 @@
  * 새 설정 값을 화면에서도 읽게 되면 scopeOf 에 deploy 로 넣을 것.
  */
 import { loadNet, type BrainNet } from './bot_brain.ts';
-import type { GameData } from './data.ts';
+import { loadTypeBrains, type GameData } from './data.ts';
 
 export const SETTING_FILES = {
   match: 'data/match.json',
@@ -13,6 +13,7 @@ export const SETTING_FILES = {
   bots: 'data/bots.json',
   economy: 'data/economy.json',
   brain: 'data/bot_brain.json',
+  typeBrains: 'data/bot_type_brains.json',
 } as const;
 export type SettingFile = keyof typeof SETTING_FILES;
 export const FILE_KEYS = Object.keys(SETTING_FILES) as SettingFile[];
@@ -29,6 +30,7 @@ export function scopeOf(file: SettingFile, path: readonly string[]): Scope {
   switch (file) {
     case 'bots':
     case 'brain':
+    case 'typeBrains':
       return 'live';
     case 'match':
       // 대기실 시간·봇 채우기·인원(대기실 메시지로 보냄)·자기장 단계(스냅숏으로 보냄)는 서버만
@@ -59,6 +61,14 @@ const isObj = (v: unknown): v is Record<string, Json> => typeof v === 'object' &
 
 /** 두 JSON 의 바뀐 잎(leaf) 목록. 배열은 원소별, 두뇌 가중치는 한 덩어리로 */
 export function diffJson(file: SettingFile, a: Json | undefined, b: Json | undefined, path: string[] = [], out: Change[] = []): Change[] {
+  if (file === 'typeBrains' && path.length === 0) {
+    const ao = isObj(a) ? a : {};
+    const bo = isObj(b) ? b : {};
+    for (const k of new Set([...Object.keys(ao), ...Object.keys(bo)])) {
+      if (JSON.stringify(ao[k]) !== JSON.stringify(bo[k])) out.push({ file, path: [k], from: ao[k] === undefined ? '(기본 두뇌)' : summarizeBrain(ao[k]), to: bo[k] === undefined ? '(기본 두뇌)' : summarizeBrain(bo[k]), scope: 'live' });
+    }
+    return out;
+  }
   if (file === 'brain' && path.length === 0) {
     if (JSON.stringify(a) !== JSON.stringify(b)) out.push({ file, path: ['(두뇌 가중치 파일)'], from: summarizeBrain(a), to: summarizeBrain(b), scope: 'live' });
     return out;
@@ -85,12 +95,19 @@ export function toGameData(files: SettingsFiles): GameData {
     bots: files.bots as unknown as GameData['bots'],
     economy: files.economy as unknown as GameData['economy'],
     brain: loadNet(files.brain) as BrainNet | null,
+    typeBrains: loadTypeBrains(files.typeBrains),
   };
+}
+
+/** 유형별 두뇌: 유형마다 한 줄 (없으면 {}) */
+function typeBrainsText(v: Json): string {
+  const entries = Object.entries((v ?? {}) as Record<string, Json>);
+  return entries.length === 0 ? '{}' : `{\n${entries.map(([k, n]) => `  ${JSON.stringify(k)}: ${JSON.stringify(n)}`).join(',\n')}\n}`;
 }
 
 /** 저장 형식: 두뇌는 한 줄(숫자 2천여 개), 나머지는 2칸 들여쓰기 */
 export function serialize(file: SettingFile, v: Json): string {
-  return (file === 'brain' ? JSON.stringify(v) : JSON.stringify(v, null, 2)) + '\n';
+  return (file === 'brain' ? JSON.stringify(v) : file === 'typeBrains' ? typeBrainsText(v) : JSON.stringify(v, null, 2)) + '\n';
 }
 
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -100,7 +117,7 @@ const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
  * 쓰임: 서버가 실제로 쓰는 값 = 배포된 값(base) + 어드민·저장소의 live 값 (deploy 값은 재배포 전까지 화면과 맞춰 둔다)
  */
 export function overlayLive(file: SettingFile, base: Json, next: Json, path: string[] = []): Json {
-  if (file === 'brain' || file === 'bots') return clone(next);
+  if (file === 'brain' || file === 'bots' || file === 'typeBrains') return clone(next);
   if (isObj(base) && isObj(next)) {
     const out: Record<string, Json> = { ...base };
     for (const k of Object.keys(next)) {
