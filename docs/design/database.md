@@ -7,6 +7,7 @@
 - 연결: 서버는 `DATABASE_URL` 만 읽는다(`server/index.ts` → `server/auth/pg_store.ts`)
 - 상태 표시: ✅ 사용 중 · 📐 설계만(아직 코드 없음) · ⚠️ 규칙과 다른 점(이행 계획 있음)
 - 관련 결정: D-004(무엇을 저장하나) · D-013(회원) · D-014(코인·스킨) · D-019(Neon) · D-020(이 문서의 규칙)
+- 문서 이력: §9
 
 ---
 
@@ -17,8 +18,8 @@
 |---|---|---|
 | 소문자 영어 + `_` (snake_case)만. 따옴표가 필요한 이름 금지 | `match_results` ⭕ `MatchResults` ❌ `"매치"` ❌ | Postgres 는 따옴표 없는 이름을 소문자로 바꾼다 — 대소문자 섞으면 매번 따옴표 |
 | 숫자로 시작 금지, 이름 길이 40자 이내 | `top10_count` ⭕ `10_top` ❌ | Postgres 이름 한도 63바이트 — 제약 이름(접두사+표+열)까지 들어가야 함 |
-| 줄임말 금지. 아래 허용 목록만 | `account_id` ⭕ `acc_id` ❌ | 처음 보는 사람이 읽혀야 함 |
-| 단어는 코드(TypeScript)의 이름과 같은 뜻으로 | 코드 `loginId` ↔ DB `login_id` | 변환이 기계적(camelCase ↔ snake_case) |
+| 줄임말 금지. 아래 허용 목록만 | `account_id` ⭕ `acc_id` ❌ `pw_reset_at` ❌ | 처음 보는 사람이 읽혀야 함 |
+| 단어는 코드(TypeScript)의 이름과 같은 뜻으로 | 코드 `loginId` ↔ DB `login_id` | 변환이 기계적(camelCase ↔ snake_case). 기계적으로 안 되는 것은 §4.11 대응표에 적는다 |
 | SQL 예약어를 그대로 이름으로 쓰지 않는다 | `accounts` ⭕ `user` ❌ `order` ❌ `group` ❌ | 따옴표가 필요해진다 |
 
 허용 줄임말: `id`, `ip`, `url`, `json`(형식 이름일 때만), `sec`·`ms`(단위), `top10`.
@@ -47,18 +48,27 @@
 | 길이·시간 양 | **단위를 이름 끝에** | `survived_sec`, `play_sec`, `ttl_ms`, `distance_m` |
 | 개수 | 복수 명사. 명사로 어색하면 `_count` | `games`, `wins`, `kills`, `top10_count` |
 | 코인 등 재화 | `integer`, 이름에 재화 이름 | `coins`, `coins_earned`, `price_coins` |
-| 해시 | 무엇의 해시인지 + `_hash` | `pass_hash`, `token_hash`, `reset_token_hash` |
+| 해시 | 무엇의 해시인지 + `_hash` | `password_hash`, `token_hash`, `reset_token_hash` |
 | 고정 목록 값 | `status`·`kind`·`reason`·`source` 같은 명사 + `text` + CHECK | `reason in ('match_reward','skin_purchase', …)` |
-| 확장용 자유 칸 | **`meta jsonb not null default '{}'`** — 모든 표에 하나씩 | `jr_matches.meta` |
+| 확장용 자유 칸 | **`meta jsonb not null default '{}'`** — 모든 표에 하나씩 (예외는 아래) | `jr_matches.meta` |
 | 모든 바뀌는 표의 공통 열 | `created_at`, `updated_at` (기록 표는 `created_at` 만) | — |
 | 지운 표시(필요한 표만) | `deleted_at timestamptz null` | `jr_accounts.deleted_at` |
+
+공통 열 예외(일부러 뺀 것 — 체크리스트 §7 에서 걸리지 않게):
+| 표 | 빠진 열 | 이유 |
+|---|---|---|
+| `jr_schema_migrations` | `id`·`meta`·`created_at` | 도구용 표. PK = `version`, 시각 = `applied_at` |
+| `jr_seasons` | `created_at`·`updated_at` | 사람이 드물게 넣는 설정성 행. `starts_at`·`ends_at` 이 시각 정보 |
+| `jr_sessions` | `id`·`updated_at` | PK = `token_hash`. 만들고 지우기만 함(`last_seen_at` 만 갱신) |
+| `jr_admin_audit_logs` | `meta` | 쌓기만 하는 기록. 부가 정보는 `detail` jsonb |
+| 이어 주는 표·누계 표 | `id` | 복합 PK(`account_id` + …) |
 
 ### 1.4 자료형
 | 쓰는 것 | 쓰지 않는 것 | 이유 |
 |---|---|---|
 | 새 표의 `id`: `bigint generated always as identity` | `serial`, 앱에서 매긴 번호 | 번호 재사용·충돌 없음 |
 | `text` + 길이는 CHECK | `varchar(n)` | 길이를 바꿀 때 CHECK 만 교체 |
-| `timestamptz` | `timestamp`(시간대 없음), 숫자 ms | 앱의 ms 숫자는 DB 경계에서 바꾼다(`to_timestamp(ms / 1000.0)`) |
+| `timestamptz` | `timestamp`(시간대 없음), 숫자 ms | 앱의 ms 숫자는 DB 경계에서 바꾼다(`to_timestamp(ms / 1000.0)`). 앱의 `0` = "없음"은 DB 에서 `null` |
 | 고정 목록: `text` + CHECK | Postgres `enum` 형 | enum 은 값 빼기·이름 바꾸기가 어렵다. CHECK 는 마이그레이션에서 바꿔 끼우면 끝 |
 | 재화·점수: `integer` / 큰 누계 `bigint` | `real`, `double` | 소수 오차 없음 |
 | 반쯤 정해진 정보: `jsonb` | `json`, 쉼표로 이은 `text` | 인덱스·연산 가능 |
@@ -80,8 +90,9 @@
 ### 1.6 마이그레이션 (📐 — RC-041은 `create table if not exists` 로 시작함, §5에서 이 방식으로 옮긴다)
 - 파일: `server/db/migrations/NNN_<동사>_<대상>.sql` — 세 자리 번호, 영어 snake_case. 예: `001_create_accounts_sessions.sql`, `002_add_account_columns.sql`
 - 적용 기록: `jr_schema_migrations` 표(§4.1). 서버가 켜질 때 아직 안 한 것만 번호 순서대로, 각각 한 트랜잭션 안에서
+- 서버 두 대가 동시에 켜져도 한 번만 돌게 실행기는 `pg_advisory_xact_lock(<고정 번호>)` 을 잡고 시작한다
 - **이미 적용한 파일은 고치지 않는다.** 고칠 게 있으면 새 번호로
-- 시험은 Neon **브랜치**에서 먼저(`neon.ts`: 새 브랜치는 7일 뒤 자동 삭제) → 통과하면 `production`
+- 시험은 Neon **브랜치**에서 먼저(`neon.ts`: 새 브랜치는 7일 뒤 자동 삭제) → 통과하면 `production`. 자동 테스트는 PGlite(`tests/server/pg_store.test.ts`)로 같은 파일을 돌린다
 
 ---
 
@@ -115,7 +126,20 @@
 | `jr_coin_transactions` | 코인 원장(모든 증감) | 📐 | 보상·구매마다 1줄 |
 | `jr_admin_audit_logs` | 관리자 행동 기록 | 📐 | 관리자 작업마다 1줄 |
 
-게임 설정(`data/*.json`)은 DB 에 두지 않는다 — GitHub 커밋이 원본(D-017).
+같은 데이터베이스의 게임 밖 표: `neon_auth` 스키마(Neon Auth, RC-042) — 게임 코드는 읽지도 쓰지도 않는다.
+
+### 3.1 DB 에 두지 않는 것 (일부러)
+| 무엇 | 어디에 | 이유 |
+|---|---|---|
+| 게임 설정(`data/*.json`) | GitHub 커밋이 원본(D-017) | 변경 이력·되돌리기가 공짜, 어드민이 커밋 |
+| 봇 학습 결과 | `training-results` 브랜치(D-018) | 큰 JSON·보고서, 적용 전에 사람이 비교 |
+| 가입·찾기 인증번호(6자리, 해시) · 가입 진행표(ticket) | 서버 메모리 10분(`server/auth/service.ts`) | 짧게 살고 서버가 다시 켜지면 다시 받으면 됨 |
+| IP 횟수 제한 · 로그인 10번 실패 잠금 | 서버 메모리 | 서버가 다시 켜지면 풀려도 됨(남용 방지용) |
+| 관리자 로그인 토큰(8시간) | 서버 메모리(D-017) | 관리자는 환경변수 계정 하나 |
+| 게스트·봇의 경기 기록 | 저장 안 함(D-004) | 회원만 기록 |
+| 진행 중인 경기 상태 | 서버 메모리(`server/room.ts`) | 30Hz 로 바뀜 — 끝난 결과만 저장 |
+
+서버가 여러 대가 되면(원칙 10) 위의 메모리 항목 중 인증번호·잠금·관리자 토큰은 표(`jr_auth_codes` 등)로 옮겨야 한다 — 그때 이 목록과 §3·§4 를 먼저 고친다.
 
 ### 관계도
 ```mermaid
@@ -128,6 +152,7 @@ erDiagram
   jr_accounts ||--o{ jr_match_results : ""
   jr_accounts ||--o{ jr_account_skins : "보유 스킨"
   jr_accounts ||--o{ jr_coin_transactions : "코인 증감"
+  jr_accounts |o--o{ jr_matches : "1등(winner)"
 ```
 
 ---
@@ -145,7 +170,7 @@ erDiagram
 
 ### 4.2 `jr_accounts` — 회원 계정
 
-**지금(1단계, RC-041) ✅** — 계정 전체를 `data` jsonb 한 칸에 넣고, 콘솔에서 보기 쉽게 몇 칸만 따로 적는다. 서버가 시작할 때 전부 읽어 메모리에 두는 방식(D-019)에 맞춘 구조.
+**지금(1단계, RC-041) ✅** — 계정 전체를 `data` jsonb 한 칸에 넣고, 콘솔에서 보기 쉽게 몇 칸만 따로 적는다. 서버가 시작할 때 전부 읽어 메모리에 두는 방식(D-019)에 맞춘 구조. 정의 = `server/auth/pg_store.ts` `SCHEMA_SQL`.
 
 | 열 | 자료형 | null | 설명 |
 |---|---|---|---|
@@ -156,18 +181,20 @@ erDiagram
 | `data` | `jsonb` | — | 계정 전체(`server/auth/store.ts` Account). ⚠️ 규칙상 자유 칸은 `meta` — 1단계 예외 |
 | `updated_at` | `timestamptz` | — | `now()` |
 
+⚠️ 1단계에는 유일 인덱스가 없다 — 이메일·아이디·닉네임 중복은 지금 앱(메모리)만 막는다. 2단계(`002`)에서 DB 유일 인덱스를 건다.
+
 **목표(2단계) 📐**
 | 열 | 자료형 | null | 기본값 | 설명 |
 |---|---|---|---|---|
 | `id` | `bigint` identity | — | | PK. 옮길 때 기존 번호 유지 후 시퀀스를 최대값 다음으로 |
 | `login_id` | `text` | — | | 영문 소문자 4~16자 `ck_jr_accounts__login_id_format` |
 | `email` | `text` | — | | 소문자로 저장. 탈퇴 시 `deleted+<id>@invalid` |
-| `nickname` | `text` | — | | 2~12자 |
-| `pass_hash` | `text` | — | `''` | `scrypt$솔트$해시`. `''` = 관리자가 초기화함 |
+| `nickname` | `text` | — | | 2~12자 `ck_jr_accounts__nickname_length` |
+| `password_hash` | `text` | — | `''` | `scrypt$솔트$해시`. `''` = 관리자가 초기화함 |
 | `coins` | `integer` | — | `0` | 잔액(원장의 캐시) `ck_jr_accounts__coins_nonnegative` |
 | `equipped_skin` | `text` | — | `''` | 장착 스킨 id(`data/economy.json`). `''` = 기본 |
 | `last_login_at` | `timestamptz` | ⭕ | | |
-| `pw_reset_at` | `timestamptz` | ⭕ | | 관리자 초기화 시각 |
+| `password_reset_at` | `timestamptz` | ⭕ | | 관리자 초기화 시각 |
 | `reset_token_hash` | `text` | ⭕ | | 재설정 링크 표의 sha256 |
 | `reset_expires_at` | `timestamptz` | ⭕ | | |
 | `created_at` | `timestamptz` | — | `now()` | |
@@ -175,7 +202,7 @@ erDiagram
 | `deleted_at` | `timestamptz` | ⭕ | | 탈퇴(행은 남기고 개인정보 지움) |
 | `meta` | `jsonb` | — | `'{}'` | 확장 칸 |
 
-인덱스: `uq_jr_accounts__login_id`, `uq_jr_accounts__email_lower`(`lower(email)`), `uq_jr_accounts__nickname_lower`(`lower(nickname)`), `uq_jr_accounts__reset_token_hash`(null 아닌 것만).
+인덱스: `uq_jr_accounts__login_id`, `uq_jr_accounts__email_lower`(`lower(email)`), `uq_jr_accounts__nickname_lower`(`lower(nickname)`), `uq_jr_accounts__reset_token_hash`(null 아닌 것만), `ix_jr_accounts__last_login_at`(어드민 '24시간 안 로그인'·정렬 — 메모리 적재를 그만두는 5단계부터 필요).
 확장 포인트: 휴대폰 인증·소셜 로그인이 생기면 `jr_account_identities(account_id, provider, subject)` 표를 더한다(계정 표는 그대로). 차단·정지는 `status text` + CHECK(`active`·`banned`) 열 추가.
 
 ### 4.3 `jr_sessions` — 로그인 상태
@@ -185,6 +212,8 @@ erDiagram
 | `hash` | `text` | — | PK. 로그인 토큰의 sha256 (토큰 자체는 저장 안 함). ⚠️ 규칙상 `token_hash` |
 | `account_id` | `integer` | — | ⚠️ 외래 키 없음 |
 | `expires` | `bigint` | — | 만료(ms). ⚠️ 규칙상 `expires_at timestamptz` |
+
+끝난 행은 서버가 시작할 때 지운다(`delete … where expires <= now`).
 
 **목표 📐**
 | 열 | 자료형 | null | 기본값 | 설명 |
@@ -208,19 +237,21 @@ erDiagram
 | `ends_at` | `timestamptz` | ⭕ | | 진행 중이면 null |
 | `meta` | `jsonb` | — | `'{}'` | 보상 규칙 등 |
 
+검사: `ck_jr_seasons__period`(`ends_at is null or starts_at < ends_at`). 진행 중 시즌은 하나만 — `uq_jr_seasons__open`(`ends_at is null and id > 0` 인 행에 대한 부분 유일 인덱스, 식 `((true))`).
+
 ### 4.5 `jr_account_stats` — 시즌별 누계 · 랭킹 📐
 코드 `AccountStats`(`src/core/account.ts`)와 같은 항목. 경기가 끝나면 `season_id = 0`(통산)과 진행 중 시즌 두 줄을 더한다.
 
 | 열 | 자료형 | null | 기본값 | 설명 |
 |---|---|---|---|---|
-| `account_id` | `bigint` | — | | PK①, FK → `jr_accounts` |
+| `account_id` | `bigint` | — | | PK①, FK → `jr_accounts` on delete cascade |
 | `season_id` | `integer` | — | `0` | PK②, FK → `jr_seasons` |
 | `games` | `integer` | — | `0` | 판수 |
 | `wins` | `integer` | — | `0` | 1등 |
 | `top10_count` | `integer` | — | `0` | 10위 안 |
 | `kills` | `integer` | — | `0` | |
 | `damage` | `bigint` | — | `0` | 딜 합 |
-| `best_placement` | `integer` | ⭕ | | 최고 순위(경기 전엔 null) |
+| `best_placement` | `integer` | ⭕ | | 최고 순위(경기 전엔 null — 코드의 `0`) |
 | `play_sec` | `integer` | — | `0` | 살아 있던 시간 합 |
 | `coins_earned` | `bigint` | — | `0` | 보상 코인 합 |
 | `last_played_at` | `timestamptz` | ⭕ | | |
@@ -228,7 +259,7 @@ erDiagram
 | `meta` | `jsonb` | — | `'{}'` | 새 지표를 먼저 여기에 |
 
 인덱스: `ix_jr_account_stats__season_id_wins_kills`(`season_id, wins desc, kills desc`) — 랭킹. 랭킹 화면이 무거워지면 `jr_season_rankings_mv` 구체화 뷰를 경기 끝날 때마다 새로 고친다.
-확장 포인트: 모드가 생기면(듀오 등) PK 에 `mode` 를 더하는 대신 `jr_matches.mode` 로 결과를 나누고, 누계 표는 `mode text not null default 'solo'` 열을 PK 에 추가하는 마이그레이션 1개.
+확장 포인트: 모드가 생기면(듀오 등) 결과는 `jr_matches.mode` 로 나누고, 누계 표는 `mode text not null default 'solo'` 열을 PK 에 추가하는 마이그레이션 1개.
 
 ### 4.6 `jr_matches` — 경기 한 판 📐
 회원이 한 명이라도 낀 판만 기록한다(게스트·봇만 있는 판은 기록 안 함 — D-004).
@@ -243,12 +274,14 @@ erDiagram
 | `ended_at` | `timestamptz` | — | | |
 | `human_count` | `integer` | — | | 사람 수(게스트 포함) |
 | `bot_count` | `integer` | — | | |
-| `winner_account_id` | `bigint` | ⭕ | | 1등이 회원이면. FK `on delete set null` |
+| `end_reason` | `text` | ⭕ | | 끝난 이유(코드 `EndReason`) `ck_jr_matches__end_reason` (`last` 최후의 1인 · `humans_out` 사람이 모두 나감) |
+| `winner_account_id` | `bigint` | ⭕ | | 1등이 회원이면. `fk_jr_matches__winner_account_id` `on delete set null` |
 | `server_version` | `text` | ⭕ | | 배포 커밋(재현용) |
 | `settings_rev` | `text` | ⭕ | | 경기에 쓴 설정 커밋(어드민 저장 이력과 연결) |
 | `meta` | `jsonb` | — | `'{}'` | 자기장 단계·봇 유형 비율 등 |
 
-인덱스: `ix_jr_matches__ended_at`.
+검사: `ck_jr_matches__period`(`started_at <= ended_at`). 인덱스: `ix_jr_matches__ended_at`.
+참가 인원(코드 `MatchRecord.players`) = `human_count + bot_count` — 결과 표에 따로 두지 않는다.
 
 ### 4.7 `jr_match_results` — 판별 회원 결과 📐
 코드 `MatchRecord` 와 같은 항목. 최근 경기 목록은 이 표에서 `account_id` 로 최신 20개를 읽는다.
@@ -257,7 +290,7 @@ erDiagram
 |---|---|---|---|---|
 | `match_id` | `bigint` | — | | PK①, FK → `jr_matches` on delete cascade |
 | `account_id` | `bigint` | — | | PK②, FK → `jr_accounts` |
-| `placement` | `integer` | — | | 순위 |
+| `placement` | `integer` | — | | 순위 `ck_jr_match_results__placement_positive` |
 | `kills` | `integer` | — | `0` | |
 | `damage` | `integer` | — | `0` | |
 | `survived_sec` | `integer` | — | `0` | |
@@ -286,14 +319,15 @@ erDiagram
 | `id` | `bigint` identity | — | | PK |
 | `account_id` | `bigint` | — | | FK → `jr_accounts` |
 | `delta` | `integer` | — | | 증감(0 아님 `ck_jr_coin_transactions__delta_nonzero`) |
-| `balance_after` | `integer` | — | | 이 거래 뒤 잔액(≥ 0) |
-| `reason` | `text` | — | | `ck_jr_coin_transactions__reason` (`match_reward`·`skin_purchase`·`signup_bonus`·`admin_adjust`) |
+| `balance_after` | `integer` | — | | 이 거래 뒤 잔액 `ck_jr_coin_transactions__balance_nonnegative` |
+| `reason` | `text` | — | | `ck_jr_coin_transactions__reason` (`match_reward`·`skin_purchase`·`signup_bonus`·`admin_adjust`·`migration`) |
 | `ref_type` | `text` | ⭕ | | 무엇 때문인지: `match`·`skin` |
 | `ref_id` | `text` | ⭕ | | 경기 번호·스킨 id |
 | `created_at` | `timestamptz` | — | `now()` | |
 | `meta` | `jsonb` | — | `'{}'` | 보상 내역(참가·처치·순위) 등 |
 
 인덱스: `ix_jr_coin_transactions__account_id_created_at`. 규칙: UPDATE·DELETE 하지 않는다. `jr_accounts.coins` 와 같은 트랜잭션에서 쓴다.
+옮길 때(§5 3단계) 지금 잔액은 `reason = 'migration'` 한 줄로 넣는다(관리자가 바꾼 것과 구분).
 
 ### 4.10 `jr_admin_audit_logs` — 관리자 기록 📐 (쌓기만)
 | 열 | 자료형 | null | 기본값 | 설명 |
@@ -303,11 +337,32 @@ erDiagram
 | `action` | `text` | — | | `<대상>.<동사>`: `account.reset_password`·`settings.save`·`training.start`·`training.apply`·`brain.upload` |
 | `target_type` | `text` | ⭕ | | `account`·`settings`·`bot_type` |
 | `target_id` | `text` | ⭕ | | |
-| `detail` | `jsonb` | — | `'{}'` | 바뀐 값 요약(비밀번호·토큰은 절대 넣지 않음) |
+| `detail` | `jsonb` | — | `'{}'` | 바뀐 값 요약(비밀번호·토큰·재설정 링크는 절대 넣지 않음) |
 | `ip` | `inet` | ⭕ | | 1년 뒤 지움(개인정보) |
 | `created_at` | `timestamptz` | — | `now()` | |
 
 인덱스: `ix_jr_admin_audit_logs__created_at`, `ix_jr_admin_audit_logs__target_type_target_id`.
+
+### 4.11 코드 ↔ DB 이름 대응표
+camelCase ↔ snake_case 로 기계적으로 안 바뀌는 것만 적는다(나머지는 그대로 변환: `loginId` ↔ `login_id`). 시각은 코드가 ms 숫자, DB 가 `timestamptz` — `0` 은 `null`.
+
+| 코드(TypeScript) | DB 열(목표) | 왜 다른가 |
+|---|---|---|
+| `Account.passHash` | `jr_accounts.password_hash` | 줄임말 금지(`pass`) |
+| `Account.pwResetAt` | `jr_accounts.password_reset_at` | 줄임말 금지(`pw`) |
+| `Account.skin` | `jr_accounts.equipped_skin` | `skin` 하나로는 보유인지 장착인지 모호 |
+| `Account.skins` | `jr_account_skins` 행들 | 1:N 은 표로(원칙 3) |
+| `Account.resetHash` / `resetExpires` | `reset_token_hash` / `reset_expires_at` | 무엇의 해시인지 · 시각은 `_at` |
+| `Account.stats` | `jr_account_stats` (`season_id = 0`) | 1:1 부속 + 시즌 축 |
+| `Account.recent` | `jr_match_results` 최신 20개 | 1:N 은 표로 |
+| `AccountStats.top10` | `top10_count` | 개수 규칙 |
+| `MatchRecord.coins` | `jr_match_results.coins_earned` | 잔액과 구분 |
+| `MatchRecord.at` | `jr_matches.ended_at` | 경기 쪽 시각 |
+| `EndReason` `'humansOut'` | `jr_matches.end_reason = 'humans_out'` | 값도 snake_case |
+| `MatchRecord.players` | `jr_matches.human_count + bot_count` | 판 정보라 결과 표에 중복 저장 안 함 |
+| `Session.hash` / `expires` | `jr_sessions.token_hash` / `expires_at` | 지금 표는 ⚠️ `hash`·`expires`(bigint ms) |
+
+코드 이름을 DB 에 맞춰 바꾸는 건 하지 않는다(원칙 1 — 바꾸지 말고 더하기). 대응은 `pg_store.ts` 한 곳에서.
 
 ---
 
@@ -316,14 +371,15 @@ erDiagram
 | 단계 | 마이그레이션 | 코드 |
 |---|---|---|
 | 0 | `001_create_accounts_sessions.sql` = 지금 표 그대로 + `jr_schema_migrations` | `pg_store.ts` 의 `SCHEMA_SQL` 을 마이그레이션 실행기로 바꿈(이미 있는 DB 는 001 을 '적용됨'으로 기록) |
-| 1 | `002_add_account_columns.sql`: `jr_accounts` 에 목표 열 추가(null 허용·기본값) + `data` 에서 값 채우기 + 유일 인덱스 | 쓸 때 열과 `data` 둘 다 씀 |
+| 1 | `002_add_account_columns.sql`: `jr_accounts` 에 목표 열 추가(null 허용·기본값) + `data` 에서 값 채우기 + 유일 인덱스. 채우기 전에 중복(`lower(email)`·`lower(nickname)`)을 찾는 쿼리를 먼저 돌려 0건인지 확인 | 쓸 때 열과 `data` 둘 다 씀 |
 | 2 | `003_create_stats_matches.sql`: `jr_seasons`(0 행) · `jr_account_stats` · `jr_matches` · `jr_match_results` + `data.stats` 를 통산 행으로 옮김(`data.recent` 는 경기 번호가 없으니 옮기지 않고 그대로 둠) | 경기 끝날 때 새 표에 씀(한 트랜잭션) |
-| 3 | `004_create_skins_coins.sql`: `jr_account_skins` · `jr_coin_transactions`(옮길 때 현재 잔액을 `admin_adjust` 한 줄로) | 구매·보상이 원장을 거침 |
+| 3 | `004_create_skins_coins.sql`: `jr_account_skins` · `jr_coin_transactions`(옮길 때 현재 잔액을 `migration` 한 줄로) | 구매·보상이 원장을 거침 |
 | 4 | `005_fix_sessions.sql`: `token_hash`·`expires_at`·FK 로 바꾼 새 표 → 옮기기 → 옛 표 삭제 | |
 | 5 | `006_drop_account_data.sql`: 코드가 `data` 를 더 안 읽게 배포한 **다음** 삭제 | 메모리 전체 적재 대신 필요한 것만 읽기(서버 여러 대 가능) |
 | — | `007_create_admin_audit_logs.sql` — 순서 무관, 필요할 때 | 어드민 저장·초기화·학습에서 한 줄씩 |
 
 주의: 1단계부터는 한 번의 변경이 여러 표에 걸치므로 `pg_store.ts` 의 "문장 하나씩" 쓰기를 **트랜잭션**(pool 에서 클라이언트를 빌려 `begin … commit`)으로 바꿔야 한다.
+되돌리기: 마이그레이션은 앞으로만 간다. 단계마다 Neon 브랜치(또는 시점 복원)로 되돌릴 수 있게, `production` 에 적용하기 직전 브랜치를 하나 만들어 둔다(`neon checkout before-NNN --create`, 7일 TTL).
 
 ---
 
@@ -331,16 +387,38 @@ erDiagram
 
 - **용량**(무료 1GB): 계정 1줄 ≈ 1~2KB(1단계 jsonb), 경기 결과 1줄 ≈ 150B(인덱스 포함). 회원 1만 명 × 1,000판 = 결과 1천만 줄 ≈ 1.5GB 가 되면 오래된 `jr_match_results` 를 정리(통산 누계는 `jr_account_stats` 에 남음)하거나 요금제를 사람이 정한다.
 - **보존**: 로그인 30일 · 관리자 기록 IP 1년 · 경기 결과는 용량이 찰 때까지.
-- **개인정보**: 이메일은 `jr_accounts` 에만. 비밀번호·토큰은 해시만. 관리자 화면 API 는 `pass_hash`·`reset_token_hash` 를 보내지 않는다(테스트가 잡음). 연결 문자열은 Render Environment·`.env.local`(git 제외)에만.
+- **개인정보**: 이메일은 `jr_accounts` 에만. 비밀번호·토큰은 해시만. 관리자 화면 API 는 `password_hash`(지금 `passHash`)·`reset_token_hash`(지금 `resetHash`)를 보내지 않는다(테스트가 잡음). 연결 문자열은 Render Environment·`.env.local`(git 제외)에만.
 - **권한**: 앱은 `DATABASE_URL` 계정 하나. 표 만들기·바꾸기는 마이그레이션으로만(Neon 콘솔에서 손으로 바꾸지 않음 — 바꿨다면 같은 내용을 마이그레이션 파일로 남긴다).
-- **브랜치**: 위험한 마이그레이션은 Neon 브랜치(`neon checkout <이름>`, 7일 TTL)에서 실제 데이터 복사본으로 먼저.
+- **브랜치**: 위험한 마이그레이션은 Neon 브랜치(`neon checkout <이름> --create`, 7일 TTL)에서 실제 데이터 복사본으로 먼저.
+- **이 PC 에서 운영 DB 로 서버 띄우기**: `ACCOUNTS_FILE=없는경로 node --env-file=.env.local server/index.ts` — `ACCOUNTS_FILE` 을 꼭 바꾼다(DB 가 비어 있으면 이 PC 의 테스트 계정 파일이 옮겨진다, `docs/process/DEPLOY.md`).
 
 ## 7. 새 표·열 체크리스트
-1. 이 문서 §1 규칙에 맞는 이름인가 (`jr_` · 복수형 · 단위 · `_at` · 제약 이름)
-2. `id`·`created_at`·`meta` (바뀌는 표는 `updated_at`) 가 있는가
+1. 이 문서 §1 규칙에 맞는 이름인가 (`jr_` · 복수형 · 단위 · `_at` · 줄임말 · 제약 이름)
+2. `id`·`created_at`·`meta` (바뀌는 표는 `updated_at`) 가 있는가 — 없으면 §1.3 예외 표에 이유를 적었는가
 3. 1:N 을 jsonb 배열로 넣지 않았는가
 4. 개인정보가 `jr_accounts` 밖으로 나가지 않는가
-5. 이 문서 §3 목록·§4 정의를 먼저 고쳤는가
+5. 이 문서 §3 목록·§4 정의를 먼저 고쳤는가 (기계적으로 안 바뀌는 이름은 §4.11 에)
 6. 새 번호 마이그레이션 파일(옛 파일 수정 금지) + Neon 브랜치에서 시험
 7. 코드의 TS 이름 ↔ 열 이름이 camelCase ↔ snake_case 로 맞는가
 8. `npm run check`(PGlite 테스트) 통과
+
+## 8. 자주 쓰는 확인 쿼리
+```sql
+-- 게임 표와 행 수
+select relname as table, n_live_tup as rows from pg_stat_user_tables where relname like 'jr\_%' order by relname;
+-- 회원 수 · 최근 가입
+select count(*) from jr_accounts;
+select id, login_id, nickname, data->>'createdAt' as created_ms from jr_accounts order by id desc limit 10;
+-- 아직 살아 있는 로그인
+select count(*) from jr_sessions where expires > (extract(epoch from now()) * 1000)::bigint;
+-- 중복 검사(2단계 전 반드시 0건)
+select lower(email), count(*) from jr_accounts group by 1 having count(*) > 1;
+select lower(nickname), count(*) from jr_accounts group by 1 having count(*) > 1;
+```
+Neon 콘솔 → SQL Editor 에서 읽기 전용으로 돌린다. 이메일이 나오는 쿼리 결과는 채팅·이슈에 붙이지 않는다.
+
+## 9. 문서 이력
+| 날짜 | RC | 내용 |
+|---|---|---|
+| 2026-12-08 | RC-043 | 처음 작성(명명 규칙·확장성 원칙·표 10개·옮기기 계획·운영·체크리스트) |
+| 2026-12-08 | RC-044 | 검토 보완: 줄임말 규칙에 맞게 `pass_hash`→`password_hash`·`pw_reset_at`→`password_reset_at`, 공통 열 예외 표(§1.3), DB 에 두지 않는 것(§3.1), 1단계 유일 인덱스 없음 ⚠️, 코드↔DB 대응표(§4.11), `jr_matches.end_reason`·기간 검사, 시즌 하나만 진행 검사, 순위·잔액 검사, 원장 `migration` 이유, `ix_jr_accounts__last_login_at`, 마이그레이션 동시 실행 잠금·되돌리기 브랜치, 확인 쿼리(§8) |

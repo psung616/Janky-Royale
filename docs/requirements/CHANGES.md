@@ -561,3 +561,9 @@
 - 새 문서 `docs/design/database.md`: ① 명명 규칙(공통·스키마/표·열·자료형·제약/인덱스 이름·마이그레이션 파일) ② 확장 원칙 10개 ③ 표 목록 + 관계도(mermaid) ④ 표 10개 정의 — 사용 중 `jr_accounts`·`jr_sessions`(지금 구조와 목표 구조, 규칙과 다른 점 ⚠️), 설계 `jr_schema_migrations`·`jr_seasons`·`jr_account_stats`(시즌별 누계·랭킹)·`jr_matches`·`jr_match_results`·`jr_account_skins`·`jr_coin_transactions`(원장)·`jr_admin_audit_logs` ⑤ 지금 → 목표 이행 순서(마이그레이션 001~007, 코드 영향) ⑥ 운영(용량·보존·개인정보·권한·Neon 브랜치) ⑦ 새 표 체크리스트
 - 코드·DB 변경 없음(문서만). `pg_store.ts` 머리 주석·CLAUDE.md·docs/README.md·ARCHITECTURE·HANDOFF·TASKS(P6-13f 이행, P6-13g ✅)에 연결
 
+## RC-044 DB 표 정의서 검토 보완
+- 날짜: 2026-12-08
+- 상태: **반영** (사용자 요청: "DB 테이블 정의서 — 확인해 보고 추가가 필요한 건 추가해 줘")
+- 대상: `docs/design/database.md`(RC-043). 코드와 대조 — '지금' 구조는 `server/auth/pg_store.ts` SCHEMA_SQL 과 정확히 같음
+- 보완: ① 문서 자체 규칙(줄임말 금지)에 맞게 `pass_hash`→`password_hash`, `pw_reset_at`→`password_reset_at` ② 공통 열(id·created_at·meta) 예외 표 ③ DB 에 두지 않는 것 §3.1(설정·학습 결과·인증번호·잠금·관리자 토큰·게스트 기록·진행 중 경기) + neon_auth 스키마 ④ 1단계에는 DB 유일 인덱스가 없다는 ⚠️ ⑤ 코드↔DB 이름 대응표 §4.11(passHash·skin·top10·MatchRecord.players·EndReason 등) ⑥ `jr_matches.end_reason`·기간 검사·winner 외래 키 이름, 진행 중 시즌 하나만, 순위·잔액 검사, 원장 `migration` 이유, 통계 cascade, `ix_jr_accounts__last_login_at` ⑦ 마이그레이션 동시 실행 잠금(advisory lock)·PGlite 테스트·적용 전 되돌리기 브랜치·2단계 전 중복 검사 ⑧ 확인 쿼리 §8 ⑨ 문서 이력 §9
+- 코드·DB 변경 없음
