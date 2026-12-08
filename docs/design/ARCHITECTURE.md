@@ -1,7 +1,7 @@
 # 아키텍처
 
 ```
-data/            밸런스 JSON (match·items·bots)
+data/            밸런스 JSON (match·items·bots·economy) + bot_brain.json(봇 MLP 가중치, 학습 결과 — RC-036)
 src/branding.ts  게임 이름 (한 곳)
 src/core/        순수 게임 로직 — 서버·클라이언트 공유 (DOM·Node 금지, tsconfig.core.json 으로 강제)
   data.ts        JSON 로드 + 타입 + 검증, 봇 이름(botName)
@@ -13,7 +13,10 @@ src/core/        순수 게임 로직 — 서버·클라이언트 공유 (DOM·N
   movement.ts    stepBody — 걷기·달리기·점프·중력 낙하·계단·강하/착지. 서버와 클라 예측이 같이 쓴다
   zone.ts        자기장 단계·축소
   match.ts       매치 상태·1틱 진행(stepMatch)·3D 사격(헤드샷)·근접·피해·줍기(같은 층)·회복·사망·승패·나가기
-  bots.ts        봇 AI (매치 RNG 사용 → 결정론). 문 경유 경로, 3D 시야, 위아래 조준
+  bots.ts        봇 AI (매치 RNG 사용 → 결정론). 문 경유 경로, 3D 시야, 위아래 조준.
+                 생각마다 행동 8종(fight·charge·flee·loot·zone·heal·reload·roam) 중 하나를 고른다:
+                 두뇌 봇 = observe(상황 27개 숫자) → MLP, 규칙 봇 = ruleThink(if 문). 이동·조준·사격은 같은 코드 (RC-036)
+  bot_brain.ts   봇 두뇌 MLP 순수 계산(ReLU·argmax, 난수 없음): 입력·행동 목록, forward/decide, 성격(personaFor), 가중치 검사
   protocol.ts    메시지 타입(v7), 스냅숏 생성(첫 안전 구역 숨김), 클라이언트 메시지 검증
 server/          Node (ws)
   index.ts       HTTP(dist/ 정적 제공, /healthz) + WebSocket /ws (8KB 넘는 메시지만 압축)
@@ -57,8 +60,9 @@ src/client/      브라우저
   platform.ts    접속 환경 판별(웹/앱 = display-mode, PC/모바일 = pointer), 서비스 워커 등록, 모바일 전체 화면
 public/          그대로 dist/ 로 복사: manifest.webmanifest, sw.js(캐시 없음), icons/(scripts/make_icons.ts 로 생성), images/splash_battle.webp(첫 화면 그림, 사용자 제공)
   net.ts / sound.ts
-scripts/         dev.mjs(서버+Vite), sim.ts(봇 시뮬), smoke.ts(접속 → 착지 → 점프 테스트), make_icons.ts(앱 아이콘 PNG)
-tests/core/      Vitest (data-map.test.ts, match.test.ts)
+scripts/         dev.mjs(서버+Vite), sim.ts(봇 시뮬), smoke.ts(접속 → 착지 → 점프 테스트), make_icons.ts(앱 아이콘 PNG),
+                 train_bots.ts(봇 두뇌 학습: 따라 하기 → 진화, 작업자 스레드 bot_worker.ts), bench_bots.ts(두뇌 vs 규칙 반반 대결), bot_lab.ts(공용)
+tests/core/      Vitest (data-map.test.ts, match.test.ts, economy.test.ts, bot_brain.test.ts)
 tests/server/    Vitest (auth.test.ts — 서버 tsconfig 로 타입 검사)
 ```
 

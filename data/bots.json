@@ -10,5 +10,7 @@
     0.85
   ],
   "stuckSec": 1.2,
+  "brainShare": 1,
+  "skillAimSpread": 0.5,
   "namePrefix": "[BOT]"
 }

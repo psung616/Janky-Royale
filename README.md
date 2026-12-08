@@ -51,6 +51,8 @@ npm start         # http://localhost:8787 (서버가 dist/ 도 제공)
 | `npm run check` | 타입 검사 3종(클라·core·서버) + Vitest — **커밋 전 필수** |
 | `npm run build` / `npm start` | 배포 빌드 / 배포 서버 (8787) |
 | `npm run sim -- [시드] [인원]` | 봇만으로 한 판 시뮬레이션 (밸런스 측정, 예: `npm run sim -- 1 100`) |
+| `npm run train:bots -- [--gens 150 --pop 16 --matches 6]` | 봇 MLP 두뇌 학습 → `data/bot_brain.json` (따라 하기 → 진화 → 처음 보는 맵에서 확인, 약 20분) |
+| `npm run bench:bots -- [판 수]` | 두뇌 봇 vs 규칙 봇 반반 대결로 실력 비교 + 판단 1회 계산 시간 |
 | `node scripts/smoke.ts [포트]` | 실행 중인 서버에 접속 → 준비 → 강하 → 착지 → 점프까지 확인 |
 
 ## 조작

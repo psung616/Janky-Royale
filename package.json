@@ -12,7 +12,9 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.server.json",
     "test": "vitest run",
     "check": "npm run typecheck && npm test",
-    "sim": "node scripts/sim.ts"
+    "sim": "node scripts/sim.ts",
+    "train:bots": "node scripts/train_bots.ts",
+    "bench:bots": "node scripts/bench_bots.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

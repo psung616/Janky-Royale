@@ -6,6 +6,8 @@ import matchJson from '../../data/match.json' with { type: 'json' };
 import itemsJson from '../../data/items.json' with { type: 'json' };
 import botsJson from '../../data/bots.json' with { type: 'json' };
 import economyJson from '../../data/economy.json' with { type: 'json' };
+import brainJson from '../../data/bot_brain.json' with { type: 'json' };
+import { loadNet, validateNet, type BrainNet } from './bot_brain.ts';
 
 export type AmmoType = 'light' | 'heavy' | 'shell';
 
@@ -131,6 +133,10 @@ export interface BotsConfig {
   healBelowHp: number;
   jumpWindow: [number, number];
   stuckSec: number;
+  /** MLP 두뇌(data/bot_brain.json)를 쓰는 봇 비율 0~1. 나머지·두뇌 파일이 비면 규칙 AI */
+  brainShare: number;
+  /** 두뇌 봇 실력(성격 skill)에 따른 조준 오차·반응 시간 폭. 0.5 = ×0.5~×1.5 (평균 ×1 — 규칙 봇과 같은 평균 난이도) */
+  skillAimSpread: number;
   /** 봇 이름 = 접두어 + 번호 (예: [BOT]1 ~ [BOT]100) */
   namePrefix: string;
 }
@@ -206,6 +212,8 @@ export interface GameData {
   items: ItemsConfig;
   bots: BotsConfig;
   economy: EconomyConfig;
+  /** 봇 MLP 두뇌. null = 학습 전(모든 봇 규칙 AI) */
+  brain: BrainNet | null;
 }
 
 export const DATA: GameData = {
@@ -213,6 +221,7 @@ export const DATA: GameData = {
   items: itemsJson as ItemsConfig,
   bots: botsJson as BotsConfig,
   economy: economyJson as EconomyConfig,
+  brain: loadNet(brainJson),
 };
 
 /** 데이터 오류를 문자열 목록으로 돌려준다 (테스트에서 사용). */
@@ -237,6 +246,9 @@ export function validateData(d: GameData): string[] {
     r = p.radius;
   }
   if (!d.bots.namePrefix) errors.push('bots.namePrefix 가 비어 있음');
+  if (!(d.bots.brainShare >= 0 && d.bots.brainShare <= 1)) errors.push('bots.brainShare 는 0~1');
+  if (!(d.bots.skillAimSpread >= 0 && d.bots.skillAimSpread < 1)) errors.push('bots.skillAimSpread 는 0 이상 1 미만');
+  if (d.brain) errors.push(...validateNet(d.brain));
   const eco = d.economy;
   const def = eco.skins[eco.defaultSkin];
   if (!def) errors.push(`economy.defaultSkin ${eco.defaultSkin} 없음`);

@@ -42,6 +42,8 @@ npm run check      # 타입 검사(클라·core·서버) + 테스트 — 작업 
 npm run build      # 클라이언트 빌드 → dist/
 npm start          # 서버가 dist/ 까지 제공 → http://localhost:8787 (배포·LAN 접속용)
 npm run sim        # 봇만으로 한 판 시뮬레이션 (밸런스 측정): npm run sim -- [시드] [인원]
+npm run train:bots # 봇 MLP 두뇌 학습 → data/bot_brain.json (RC-036, D-016). 입력·행동 목록을 바꾸면 꼭 다시 학습
+npm run bench:bots # 두뇌 봇 vs 규칙 봇 반반 대결: npm run bench:bots -- [판 수]
 node scripts/smoke.ts [포트]   # 실행 중인 서버에 접속해 착지·점프까지 확인
 ```
 

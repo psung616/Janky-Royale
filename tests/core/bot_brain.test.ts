@@ -1,0 +1,169 @@
+import { describe, expect, it } from 'vitest';
+import {
+  BRAIN_ACTIONS,
+  BRAIN_INPUTS,
+  createNet,
+  decide,
+  flatten,
+  forward,
+  loadNet,
+  paramCount,
+  personaFor,
+  unflatten,
+  validateNet,
+  type BrainNet,
+} from '../../src/core/bot_brain.ts';
+import { observe, setBotNet, usesBrain } from '../../src/core/bots.ts';
+import { botName, DATA, type GameData } from '../../src/core/data.ts';
+import { createMatch, drainEvents, stepMatch, type Match } from '../../src/core/match.ts';
+import { createRng } from '../../src/core/rng.ts';
+
+const dt = 1 / DATA.match.tickRate;
+const bots = (n: number) => Array.from({ length: n }, (_, i) => ({ name: botName(DATA, i + 1), bot: true }));
+const seededNet = (seed: number): BrainNet => {
+  const r = createRng(seed);
+  return createNet([16, 16], () => r.next());
+};
+/** 항상 같은 행동만 고르는 두뇌 (출력층 치우침만 둔다) */
+function constantNet(action: (typeof BRAIN_ACTIONS)[number]): BrainNet {
+  const net = createNet([4], () => 0.5);
+  for (const L of net.layers) L.w.fill(0);
+  net.layers[1]!.b[BRAIN_ACTIONS.indexOf(action)] = 1;
+  return net;
+}
+function runToEnd(m: Match): void {
+  while (m.phase !== 'ended' && m.time < 900) {
+    stepMatch(m, dt);
+    drainEvents(m);
+  }
+}
+
+describe('봇 두뇌 MLP 계산', () => {
+  it('ReLU 은닉층 + 선형 출력, 가장 큰 출력의 행동을 고른다', () => {
+    const net: BrainNet = {
+      version: 1,
+      inputs: [...BRAIN_INPUTS],
+      actions: [...BRAIN_ACTIONS],
+      layers: [
+        // 은닉 2개: h0 = relu(x0 - x1), h1 = relu(x1 - x0)
+        { inSize: BRAIN_INPUTS.length, outSize: 2, w: Array.from({ length: BRAIN_INPUTS.length * 2 }, (_, k) => (k === 0 ? 1 : k === 1 ? -1 : k === BRAIN_INPUTS.length ? -1 : k === BRAIN_INPUTS.length + 1 ? 1 : 0)), b: [0, 0] },
+        // 출력: fight = h0, flee = h1, 나머지 0
+        { inSize: 2, outSize: BRAIN_ACTIONS.length, w: Array.from({ length: 2 * BRAIN_ACTIONS.length }, (_, k) => (k === 0 ? 1 : k === 2 * 2 + 1 ? 1 : 0)), b: new Array(BRAIN_ACTIONS.length).fill(0) },
+      ],
+    };
+    expect(validateNet(net)).toEqual([]);
+    const x = new Array(BRAIN_INPUTS.length).fill(0);
+    x[0] = 0.9;
+    x[1] = 0.2;
+    expect(forward(net, x)[0]).toBeCloseTo(0.7);
+    expect(BRAIN_ACTIONS[decide(net, x)]).toBe('fight');
+    x[0] = 0.1;
+    expect(BRAIN_ACTIONS[decide(net, x)]).toBe('flee');
+  });
+
+  it('가중치 한 줄 펴기·되돌리기가 같은 두뇌를 만든다', () => {
+    const net = seededNet(3);
+    const back = unflatten(net, flatten(net));
+    expect(flatten(back)).toEqual(flatten(net));
+    expect(paramCount(net)).toBe(flatten(net).length);
+  });
+
+  it('입력·행동 목록이 코드와 다른 가중치 파일은 거부한다', () => {
+    const net = seededNet(1);
+    expect(validateNet({ ...net, inputs: ['hp'] })).not.toEqual([]);
+    expect(validateNet({ ...net, actions: [...BRAIN_ACTIONS].reverse() })).not.toEqual([]);
+    expect(loadNet({ version: 1, inputs: [], actions: [], layers: [] })).toBeNull();
+  });
+
+  it('성격은 시드·번호로 정해지고 0~1, 봇마다 다르다', () => {
+    expect(personaFor(5, 3)).toEqual(personaFor(5, 3));
+    const ps = Array.from({ length: 50 }, (_, i) => personaFor(5, i + 1));
+    for (const p of ps) for (const v of Object.values(p)) expect(v >= 0 && v < 1).toBe(true);
+    expect(new Set(ps.map((p) => p.aggression.toFixed(3))).size).toBeGreaterThan(40);
+  });
+});
+
+describe('두뇌 봇 경기', () => {
+  it('상황 입력은 개수가 맞고 -1~1 범위의 유한한 숫자다', () => {
+    const m = createMatch(4, bots(30), DATA);
+    let checked = 0;
+    while (m.time < 240 && m.phase !== 'ended') {
+      stepMatch(m, dt);
+      drainEvents(m);
+      if (Math.round(m.time / dt) % 90 !== 0) continue;
+      for (const p of m.players) {
+        if (p.life !== 'ground' || !p.brain) continue;
+        const obs = observe(m, p, p.brain, null);
+        expect(obs).toHaveLength(BRAIN_INPUTS.length);
+        for (const v of obs) expect(Number.isFinite(v) && v >= -1 && v <= 1).toBe(true);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(50);
+  });
+
+  it('두뇌 봇 100명도 끝까지 진행하고, 같은 시드면 같은 결과(결정론)', () => {
+    const net = seededNet(9);
+    const play = () => {
+      const m = createMatch(13, bots(DATA.match.maxPlayers), DATA);
+      for (const p of m.players) setBotNet(m, p, net);
+      runToEnd(m);
+      return m;
+    };
+    const a = play();
+    const b = play();
+    expect(a.phase).toBe('ended');
+    expect(a.players.filter((p) => p.life !== 'dead')).toHaveLength(1);
+    expect(a.time).toBe(b.time);
+    expect(a.players.map((p) => p.kills)).toEqual(b.players.map((p) => p.kills));
+  }, 20_000);
+
+  it('회복을 고르면 회복을 시작하고 그동안 쏘지 않는다', () => {
+    const m = createMatch(21, bots(2), DATA);
+    m.players.forEach((p, i) => {
+      p.life = 'ground';
+      p.alt = 0;
+      p.x = i * 8;
+      p.z = 0;
+      p.weapons[0] = { id: 'rifle', mag: 30 };
+      p.slot = 0;
+    });
+    m.phase = 'playing';
+    const healer = m.players[0]!;
+    healer.hp = 30;
+    healer.heals.bandage = 2;
+    setBotNet(m, healer, constantNet('heal'));
+    setBotNet(m, m.players[1]!, constantNet('roam'));
+    let healing = false;
+    let fired = false;
+    for (let i = 0; i < 30; i++) {
+      stepMatch(m, dt);
+      for (const e of drainEvents(m)) if (e.e === 'shot' && e.id === healer.id) fired = true;
+      if (healer.healLeft > 0) healing = true;
+    }
+    expect(healing).toBe(true);
+    expect(fired).toBe(false);
+  });
+
+  it('brainShare 0 이거나 가중치가 없으면 모두 규칙 봇', () => {
+    const net = seededNet(2);
+    const none: GameData = { ...DATA, brain: net, bots: { ...DATA.bots, brainShare: 0 } };
+    const m0 = createMatch(1, bots(20), none);
+    expect(m0.players.every((p) => !usesBrain(m0, p) && p.brain!.net === null)).toBe(true);
+    const all: GameData = { ...DATA, brain: net, bots: { ...DATA.bots, brainShare: 1 } };
+    const m1 = createMatch(1, bots(20), all);
+    expect(m1.players.every((p) => p.brain!.net === net)).toBe(true);
+    const empty: GameData = { ...DATA, brain: null };
+    const m2 = createMatch(1, bots(20), empty);
+    expect(m2.players.every((p) => p.brain!.net === null)).toBe(true);
+  });
+
+  it('두뇌 봇 실력 배율은 평균 1 근처(규칙 봇과 같은 평균 난이도)', () => {
+    const all: GameData = { ...DATA, brain: seededNet(2), bots: { ...DATA.bots, brainShare: 1 } };
+    const m = createMatch(8, bots(100), all);
+    const avg = m.players.reduce((s, p) => s + p.brain!.aimScale, 0) / m.players.length;
+    expect(avg).toBeGreaterThan(0.9);
+    expect(avg).toBeLessThan(1.1);
+    for (const p of m.players) expect(p.brain!.aimScale).toBeGreaterThanOrEqual(1 - DATA.bots.skillAimSpread - 1e-9);
+  });
+});
