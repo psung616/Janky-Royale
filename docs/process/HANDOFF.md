@@ -10,7 +10,7 @@
 - 이전 PC 의 Claude 메모리는 따라오지 않는다 — 필요한 규칙은 모두 `CLAUDE.md` 에 옮겨 두었다
 - 이전 게임 백업 `../claude_game_bungbung/` 은 원래 PC 에만 있다 (저장소에 없음, 이 게임과 무관)
 
-## 현재 상태 (2026-12-08, v0.5, 마지막 변경 RC-041)
+## 현재 상태 (2026-12-08, v0.5, 마지막 변경 RC-043)
 | 영역 | 상태 |
 |---|---|
 | 첫 화면 | 로딩 화면(index.html 인라인 CSS) → 전장 인트로(사용자가 준 실사풍 그림 `public/images/splash_battle.webp` + 천천히 줌·섬광·먼지, 약 3초·누르면 넘어감) → 이름 입력. 타이틀·대기실은 전장 위 반투명 패널 |
@@ -71,6 +71,7 @@
 - 사람이 모두 나가면 진행 중인 매치는 즉시 끝나고 대기실로 돌아간다
 
 - 회원: 계정 저장을 DB 로 바꿀 땐 `server/auth/store.ts` 의 `AccountStore` 를 구현해 `server/index.ts` 에서 바꿔 끼운다. 메일은 `Mailer` 구현(`real = true`)을 끼우면 화면의 테스트 모드 상자가 사라진다. 배포(`NODE_ENV=production`)에서 메일 없이는 가입이 안 된다(일부러)
+- **DB 표·열은 `docs/design/database.md` 규칙대로**(D-020): `jr_` + 복수형 표, `_id`·`_at`(timestamptz)·단위 접미사, 모든 표에 `meta jsonb`, 제약 `uq_/ix_/fk_/ck_<표>__<열>`, 바꾸지 말고 더하기(expand→contract). 지금 `jr_accounts.data`·`jr_sessions.hash/expires` 는 1단계 예외(§5 에서 옮김). `neon_auth` 스키마는 Neon Auth 것 — 건드리지 말 것
 - 회원 DB(RC-041): 서비스는 동기식 AccountStore 만 본다 — 새 변경 메서드를 만들면 MemoryAccountStore 에서 꼭 `accountChanged`/`sessionsChanged` 를 불러야 DB 에 쓰인다(안 부르면 재시작 때 사라짐). 서버가 두 대가 되면 이 방식(메모리 + 뒤에서 쓰기)은 못 쓴다. 테스트는 PGlite, 손 E2E 는 `@electric-sql/pglite-socket` 으로 Postgres 프로토콜 서버를 띄워 `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:포트/postgres?sslmode=disable`
 - 회원 기록은 `room.giveRewards` 에서 `auth.recordMatch`(회원만). 계정 필드를 더하면 `store.ts` 로드 기본값도. 관리자 화면용 `listUsers`/`userDetail` 에 passHash·resetHash 를 절대 넣지 말 것(테스트가 잡음). 재설정 링크 주소가 틀리면 `PUBLIC_URL` 환경변수
 - 스킨 추가는 `data/economy.json` 만 고치면 된다(카드 그림은 자동으로 찍힘). 옷·모자 종류를 늘리면 `src/core/data.ts` 의 *_KINDS + `outfit.ts` 의 build* 함수. 캐릭터 모양은 관절별로 합쳐지니 조각은 그 관절 좌표로 놓을 것. 도형끼리 표면이 거의 겹치면 얼룩지니(z-fighting) 확실히 안쪽이나 바깥에. 계정 필드를 더하면 `store.ts` 로드 때 기본값도 넣을 것(옛 파일 호환)

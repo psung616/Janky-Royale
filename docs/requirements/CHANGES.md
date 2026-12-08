@@ -554,3 +554,10 @@
 - Neon Auth: 요청대로 켰지만 게임 회원은 자체 `/api/auth` 그대로(바꾸지 않음)
 - 에이전트 도구: Neon 스킬 7개(사용자 전역, 최신) · Claude Code 용 Neon 플러그인(MCP `https://mcp.neon.tech/mcp`) 설치됨 — MCP 는 아직 인증 전(CLI 가 이미 로그인되어 있어 작업엔 CLI 사용)
 - 👤 남은 일: `.env.local` 의 `DATABASE_URL` → Render Environment
+
+## RC-043 DB 명명 규칙·전체 표 설계 문서
+- 날짜: 2026-12-08
+- 상태: **반영** (사용자 요청: "db 테이블 구조에 대한 명명 규칙을 확실하게 만들어 주고 모든 테이블은 확장성을 고려해서 md 파일로") — D-020
+- 새 문서 `docs/design/database.md`: ① 명명 규칙(공통·스키마/표·열·자료형·제약/인덱스 이름·마이그레이션 파일) ② 확장 원칙 10개 ③ 표 목록 + 관계도(mermaid) ④ 표 10개 정의 — 사용 중 `jr_accounts`·`jr_sessions`(지금 구조와 목표 구조, 규칙과 다른 점 ⚠️), 설계 `jr_schema_migrations`·`jr_seasons`·`jr_account_stats`(시즌별 누계·랭킹)·`jr_matches`·`jr_match_results`·`jr_account_skins`·`jr_coin_transactions`(원장)·`jr_admin_audit_logs` ⑤ 지금 → 목표 이행 순서(마이그레이션 001~007, 코드 영향) ⑥ 운영(용량·보존·개인정보·권한·Neon 브랜치) ⑦ 새 표 체크리스트
+- 코드·DB 변경 없음(문서만). `pg_store.ts` 머리 주석·CLAUDE.md·docs/README.md·ARCHITECTURE·HANDOFF·TASKS(P6-13f 이행, P6-13g ✅)에 연결
+

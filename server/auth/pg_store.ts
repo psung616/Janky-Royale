@@ -9,6 +9,7 @@
  * 계정은 통째로 jsonb 한 칸(data)에 넣는다 → 필드가 늘어도 표를 바꿀 필요가 없다(읽을 때 normalizeData 가 기본값을 채움).
  * login_id·email·nickname 은 Neon 콘솔에서 보기 쉽게 따로 적어 둘 뿐이다(중복 검사는 서비스가 한다).
  * pg.Pool 과 PGlite(테스트) 둘 다 SqlClient 모양이라 그대로 넣을 수 있다.
+ * 표·열 이름 규칙과 목표 구조(2단계)는 docs/design/database.md — 표를 바꾸기 전에 그 문서부터 (D-020).
  */
 import { MemoryAccountStore, normalizeData, type Account, type Session, type StoreData, type StoreInfo } from './store.ts';
 

@@ -16,6 +16,7 @@ three.js 로우폴리 3D, 1·3인칭 시점, 서버 권위형 온라인 멀티�
 
 - `README.md` — 새 PC 설치·실행 방법 (사람용)
 - `docs/game/GDD.md` — 기획·콘텐츠 · `docs/design/ARCHITECTURE.md` — 코드·네트워크 구조 · `docs/design/BALANCE.md` — 수치·튜닝 기록
+- `docs/design/database.md` — **DB 명명 규칙·모든 표 구조** (표·열을 만들거나 바꾸기 전에 먼저 이 문서를 고친다, D-020)
 - `docs/design/quality_plan.md` — **사용자 개선 계획(1~13단계, 진행 중)** — 한 단계씩 계획·승인 후 진행
 - `docs/requirements/TASKS.md` — 작업 목록 · `docs/requirements/CHANGES.md` — 변경 이력
 

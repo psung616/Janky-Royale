@@ -6,7 +6,7 @@
 |---|---|---|
 | `governance/` | 바뀌지 않는 원칙과 확정된 결정 | `PRINCIPLES.md`, `DECISIONS.md` |
 | `game/` | 무엇을 만드는가 (기획·콘텐츠) | `GDD.md` |
-| `design/` | 어떻게 만드는가 (코드·네트워크·수치) + 사용자 개선 계획 | `ARCHITECTURE.md`, `BALANCE.md`, `quality_plan.md`(1~13단계 진행 중) |
+| `design/` | 어떻게 만드는가 (코드·네트워크·수치) + 사용자 개선 계획 | `ARCHITECTURE.md`, `BALANCE.md`, `database.md`(DB 명명 규칙·표 구조), `quality_plan.md`(1~13단계 진행 중) |
 | `requirements/` | 작업과 변경 관리 | `TASKS.md`, `CHANGES.md` |
 | `process/` | 세션 운영·배포 | `HANDOFF.md`, `DEPLOY.md` |
 | `qa/` | 품질 | `QA_PLAN.md` |
