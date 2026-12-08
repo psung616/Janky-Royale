@@ -36,6 +36,14 @@ describe('숄더뷰 카메라', () => {
     expect(c.y).toBeGreaterThanOrEqual(0.2 - 1e-9);
   });
 
+  it('세로 화면(RC-047): 가로 하한까지 세로 fov 를 넓히되 상한 90°, 가로 화면은 그대로', () => {
+    expect(clampVerticalFov(55, 16 / 9, 100, 60, 90)).toBe(55);
+    const v = clampVerticalFov(55, 0.75, 100, 60, 90); // 3:4 — 가로 60° 가 되는 세로 fov
+    expect(v).toBeGreaterThan(55);
+    expect(2 * Math.atan(Math.tan((v * Math.PI) / 360) * 0.75) * (180 / Math.PI)).toBeCloseTo(60, 3);
+    expect(clampVerticalFov(55, 0.46, 100, 60, 90)).toBe(90); // 아주 긴 세로 화면
+  });
+
   it('가로 시야각 상한: 16:9 에서 세로 55° 는 그대로, 아주 긴 화면에선 줄어든다', () => {
     expect(clampVerticalFov(55, 16 / 9, 100)).toBe(55);
     const v = clampVerticalFov(55, 3, 100);

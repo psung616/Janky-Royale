@@ -624,7 +624,7 @@ export class World {
   }
 
   private setFov(target: number, dt: number): void {
-    target = clampVerticalFov(target, this.camera.aspect, CAMERA.maxHorizontalFov);
+    target = clampVerticalFov(target, this.camera.aspect, CAMERA.maxHorizontalFov, CAMERA.minHorizontalFov, CAMERA.maxVerticalFov);
     this.fov += (target - this.fov) * blend(CAMERA.blendRate, dt);
     if (Math.abs(this.camera.fov - this.fov) > 0.01) {
       this.camera.fov = this.fov;

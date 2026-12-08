@@ -91,11 +91,12 @@ export function cameraPosition(pivot: Vec3, yaw: number, pitch: number, side: nu
 /** 프레임 수와 상관없이 같은 속도로 목표에 다가가는 보간 계수 */
 export const blend = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 
-/** 가로 시야각 상한을 지키는 세로 fov (도) */
-export function clampVerticalFov(vfov: number, aspect: number, maxHorizontal: number): number {
+/** 가로 시야각 범위를 지키는 세로 fov (도). 세로 화면(RC-047)은 가로 하한까지 세로 fov 를 넓히되 maxVertical 을 넘지 않는다 */
+export function clampVerticalFov(vfov: number, aspect: number, maxHorizontal: number, minHorizontal = 0, maxVertical = 180): number {
   const rad = Math.PI / 180;
-  const vmax = (2 * Math.atan(Math.tan((maxHorizontal * rad) / 2) / Math.max(aspect, 0.01))) / rad;
-  return Math.min(vfov, vmax);
+  const toV = (h: number) => (2 * Math.atan(Math.tan((h * rad) / 2) / Math.max(aspect, 0.01))) / rad;
+  const widened = minHorizontal > 0 ? Math.max(vfov, Math.min(toV(minHorizontal), maxVertical)) : vfov;
+  return Math.min(widened, toV(maxHorizontal));
 }
 
 /** 눈 위치에서 목표 지점을 향하는 yaw·pitch (서버는 눈 위치에서 이 각으로 광선을 쏜다) */

@@ -154,10 +154,6 @@ body:not(.touch) #minimap { position: fixed; right: calc(var(--hud-edge) + var(-
 /* ---- 모바일 터치 (body.touch: platform.isTouch) ---- */
 body.touch { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; overscroll-behavior: none; }
 #rotate-hint { display: none; }
-@media (orientation: portrait) {
-  body.touch.in-game #rotate-hint { display: grid; place-items: center; position: fixed; inset: 0; z-index: 20;
-    background: rgba(10,16,22,.92); font-size: 20px; font-weight: 800; text-align: center; padding: 24px; }
-}
 #touch { position: fixed; inset: 0; z-index: 4; touch-action: none; }
 #touch .stick-base { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%;
   border: 2px solid rgba(255,255,255,.45); background: rgba(0,0,0,.18); pointer-events: none; }
@@ -506,3 +502,39 @@ body.touch #drop-gauge { top: 34%; left: calc(14px + var(--safe-l)); }
 body.touch #drop-gauge .track { height: 120px; }
 body.touch #drop-gauge .alt { font-size: 16px; }
 body.touch #board-info { top: calc(46px + var(--safe-t) + 30px); font-size: var(--hud-fs-sm); }
+
+/* ---- 휴대폰 세로 화면 (RC-047): 가로로 돌리지 않아도 플레이 ---- */
+@media (orientation: portrait) {
+  body.touch { --mini: 100px; }
+  /* 위 알약 버튼: 생존자 표시와 겹치지 않게 나가기 버튼 아래 줄에서, 미니맵 왼쪽까지만, 넘치면 두 줄 */
+  body.touch #touch .tbtns-top { top: calc(46px + var(--safe-t)); left: calc(var(--hud-edge) + var(--safe-l)); right: calc(var(--mini) + 18px + var(--safe-r)); flex-wrap: wrap; }
+  /* 오른쪽 아래 버튼 묶음은 조금 작게 (엄지 범위는 그대로 오른쪽 아래) */
+  body.touch #touch .tbtns { transform: scale(.86); transform-origin: bottom right; }
+  /* 무기·체력 막대는 버튼 묶음 위로 */
+  body.touch #bottom { transform: translateX(-50%) scale(.78); bottom: calc(232px + var(--safe-b)); }
+  body.touch #notice { bottom: calc(330px + var(--safe-b)); }
+  body.touch #alive { font-size: 11px; }
+  body.touch #board-info { top: calc(var(--mini) + 104px + var(--safe-t)); white-space: nowrap; }
+  body.touch #feed { top: calc(var(--mini) + 52px + var(--safe-t)); max-width: 62vw; }
+  body.touch #zone-info { top: calc(var(--mini) + 52px + var(--safe-t)); left: auto; right: calc(var(--hud-edge) + var(--safe-r, 0px)); transform: none; max-width: 40vw; text-align: right; }
+}
+
+/* 메인 화면 세로 (RC-047): 사이드바 → 아래 탭 막대 (GAME START · 상점 · 설정 · 내 계정) */
+@media (orientation: portrait) and (max-width: 760px) {
+  .screen.home { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto; }
+  .screen.home > .home-top { grid-column: 1; grid-row: 1; }
+  .screen.home > .home-pane { grid-column: 1; grid-row: 2; }
+  .screen.home > .sidebar { grid-column: 1; grid-row: 3; flex-direction: row; align-items: stretch; gap: 6px; overflow: visible;
+    padding: 8px max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    border-right: 0; border-top: 1px solid rgba(255,209,102,.22); box-shadow: 0 -6px 20px rgba(0,0,0,.35); }
+  .screen.home .game-start { flex: 1.5; padding: 10px 4px; justify-content: center; }
+  .screen.home .gs-text { font-size: 17px; letter-spacing: 0; white-space: normal; text-align: center; line-height: 1.05; }
+  .screen.home .side-error { display: none; }
+  .screen.home .side-mid, .screen.home .side-bottom { flex: 2; flex-direction: row; gap: 6px; border-top: 0; padding-top: 0; justify-content: stretch; }
+  .screen.home .side-mid { flex: 1; }
+  .screen.home .side-tab, .screen.home .side-mid .side-tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    padding: 6px 2px; font-size: 13px; text-align: center; }
+  .screen.home .side-tab i { font-size: 20px; }
+  .screen.home .side-tab small { display: none; }
+  .screen.home .side-tab.on::before { display: none; }
+}

@@ -10,6 +10,10 @@ export const CAMERA = {
   sprintFovAdd: 5,
   /** 가로 시야각 상한 — 화면이 가로로 아주 길면(휴대폰) 세로 fov 를 줄여 원근 과장을 막는다 */
   maxHorizontalFov: 100,
+  /** 가로 시야각 하한 — 세로 화면(휴대폰 세로, RC-047)에서 옆이 너무 좁아지지 않게 세로 fov 를 넓힌다 */
+  minHorizontalFov: 60,
+  /** 그때 세로 fov 상한 (너무 넓으면 위아래가 휘어 보임) */
+  maxVerticalFov: 90,
   /** 캐릭터 뒤 거리 */
   distance: 2.6,
   /** 회전 중심 높이(발 기준) — 어깨~머리 */
