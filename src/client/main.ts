@@ -185,7 +185,7 @@ async function boot(): Promise<void> {
   showIntro();
 }
 
-/** 전장 그림을 전체 화면으로 보여 주는 인트로. 약 3초 뒤 또는 누르면 이름 입력으로 */
+/** 전장 그림을 전체 화면으로 보여 주는 인트로. 안내 문구 없이 약 3초 뒤 저절로, 또는 클릭·키를 누르면 바로 다음으로 (RC-048) */
 function showIntro(): void {
   screen = 'title';
   hud.show(false);
@@ -194,7 +194,6 @@ function showIntro(): void {
     <div class="intro">
       <h1 class="intro-logo">${escapeHtml(GAME_TITLE)}</h1>
       <p class="intro-sub">${escapeHtml(GAME_SUBTITLE)}</p>
-      <p class="intro-hint">${isTouch ? '화면을 터치하세요' : '클릭하거나 아무 키나 누르세요'}</p>
     </div>`;
   let done = false;
   const next = () => {
@@ -273,13 +272,9 @@ function showTitle(error = ''): void {
       <div class="auth-entry"><button type="button" class="ghost" data-auth="login">로그인</button><button type="button" class="ghost" data-auth="signup">회원가입</button></div>
       <p class="sub small-note">로그인하면 경기마다 ${escapeHtml(DATA.economy.currency.name)}을 모아 상점에서 스킨을 살 수 있어요</p>
       ${error ? `<p class="error">${escapeHtml(error)}</p>` : ''}
-      ${isTouch ? TOUCH_HELP : pcHelp()}
-      ${sensControlsHtml(isTouch ? 'touch' : 'mouse')}
-      ${gfxControlsHtml()}
     </div>`;
+  // 조작법·감도·그래픽은 첫 화면에 띄우지 않는다 (RC-048): 회원은 메인 화면 설정 탭, 경기 중엔 Esc 메뉴에서 바꾼다
   const nameEl = $('name') as HTMLInputElement;
-  bindSensControls(overlay);
-  bindGfxControls(overlay);
   if (!isTouch) nameEl.focus(); // 모바일은 화면 키보드가 바로 뜨지 않게
   for (const b of overlay.querySelectorAll<HTMLButtonElement>('[data-auth]')) {
     b.onclick = () => {
