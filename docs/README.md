@@ -8,7 +8,8 @@
 | `game/` | 무엇을 만드는가 (기획·콘텐츠) | `GDD.md` |
 | `design/` | 어떻게 만드는가 (코드·네트워크·수치) + 사용자 개선 계획 | `ARCHITECTURE.md`, `BALANCE.md`, `database.md`(DB 명명 규칙·표 구조), `title_screen_plan.md`(첫 화면 완성도 작업 요청, RC-051), `quality_plan.md`(1~13단계 진행 중) |
 | `requirements/` | 작업과 변경 관리 | `TASKS.md`, `CHANGES.md` |
-| `process/` | 세션 운영·배포 | `HANDOFF.md`, `DEPLOY.md` |
+| `process/` | 세션 운영·배포·작업 절차 | `HANDOFF.md`, `DEPLOY.md`, `orchestration.md`(브리핑·독립 검증 절차, RC-052) |
+| `areas/` | 영역별 지식(이력·성능 기록·현재 상태·알려진 이슈·검증 방법) — 작업 전 필독 | `bots.md`(봇 두뇌·학습), `admin.md`(어드민) |
 | `qa/` | 품질 | `QA_PLAN.md` |
 | `/data` (루트) | 밸런스·콘텐츠 수치 JSON | `data/README.md` |
 

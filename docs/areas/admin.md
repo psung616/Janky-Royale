@@ -1,0 +1,75 @@
+# 영역 지식: 어드민 (/admin · 설정 저장 · 학습 · 회원 관리)
+
+> 이 영역을 건드리는 작업은 시작 전에 이 문서를 끝까지 읽고, 작업 브리핑(`docs/process/orchestration.md` §2)에 "알려진 이슈" 중 해당하는 것을 적는다.
+> 작업이 끝나면 새로 알게 된 문제·상태를 §5 에 **덧붙인다**(지우지 말고 날짜와 함께).
+> 마지막 갱신: 2026-12-09 (RC-052)
+
+## 1. 한 줄 요약
+`/admin` 은 게임과 분리된 관리자 페이지다. 환경변수 관리자 계정 하나로 로그인하고, `data/*.json` 설정을 화면에서 고쳐 **다음 경기부터** 적용하며, 바꾼 설정은 **GitHub main 에 커밋**해 보관한다(D-017). 봇 두뇌 들여다보기·조정, GitHub Actions 무료 학습(D-018), 회원 목록·비밀번호 초기화(RC-040)도 여기서 한다.
+
+## 2. 파일 지도
+| 무엇 | 어디 |
+|---|---|
+| 페이지·탭 | `admin.html` + `src/admin/main.ts` (탭: 현황 · 경기 · 무기·아이템 · 봇 · 봇 두뇌 · 봇 유형·학습 · 경제·스킨 · 회원) |
+| 설정 편집기 | `src/admin/editor.ts`(JSON 을 훑어 입력칸 생성) · `schema.ts`(이름·도움말·범위·숨김) · `state.ts` |
+| 봇 두뇌 | `brain_tab.ts`(비율·손잡이·예상 행동·가중치 교체) · `brain_graph.ts`(노드 그래프) |
+| 봇 유형·학습 | `training_tab.ts` |
+| 회원 | `users_tab.ts` |
+| 공용 | `dom.ts`(api·session·toast·confirm) · `admin.css` |
+| 적용 범위(다음 경기/재배포) | `src/core/settings_scope.ts` scopeOf — **서버·화면 공용** |
+| 서버 | `server/admin/auth.ts`(로그인·잠금) · `settings.ts`(SettingsStore 세 벌) · `service.ts`(저장·학습·두뇌) · `github.ts`(커밋·워크플로·결과 읽기) · `http.ts`(`/api/admin/*`) |
+| 회원 데이터 | `server/auth/service.ts` listUsers·userDetail·adminResetPassword → 저장은 `docs/design/database.md` |
+| 학습 워크플로 | `.github/workflows/train_bots.yml` |
+| 테스트 | `tests/server/admin.test.ts`(로그인·적용 범위·저장소·저장 흐름·GitHub 커밋·Actions 학습 — 가짜 GitHub `FakeGitHub`) · `tests/server/auth.test.ts`(회원 관리) |
+
+## 3. 동작 모델 (헷갈리기 쉬운 곳)
+- **설정 세 벌**: 배포된 값(dist 와 같이 나간 파일) · 저장값(어드민이 저장한 것) · 실제 쓰는 값 = 배포된 값 + 저장값 중 '다음 경기' 범위. 서버 방(`room.ts`)은 **경기 시작 때** `settings.current()` 를 읽는다 → 진행 중 경기는 그대로
+- **적용 범위**(`scopeOf`): 화면 코드(src/client)도 읽는 값 = '재배포', 서버만 읽는 값 = '다음 경기'
+  - 다음 경기만 바뀜 → `[skip render]` 커밋(재배포 없음). 서버는 켜질 때 저장소 최신 파일을 가져온다(`loadRemote`)
+  - 재배포 값 포함 → 진행 중 경기가 끝난 뒤 일반 커밋 → Render 재배포
+- **GitHub 없는 경우**: 개발 = 이 PC 의 `data/*.json` 을 직접 고침(커밋은 사람이) · 배포 = 메모리만(재시작하면 사라짐, 재배포 값은 저장 불가 → 내려받기 안내)
+- **로그인**: `ADMIN_ID`·`ADMIN_PASSWORD`(10자 이상). 배포에서 없으면 어드민 꺼짐. 개발 기본 `admin / admin1234`. IP 당 10분 5번 틀리면 15분 잠금. 토큰 8시간, 서버 메모리 + 브라우저 sessionStorage(쿠키 없음) → **서버 재시작 = 다시 로그인**
+- **학습**: 어드민 → `workflow_dispatch`(유형마다 작업 하나) → 결과는 `training-results` 브랜치 `runs/<요청 번호>/` → 어드민이 비교표·그래프 → 사람이 **적용**해야 `data/bot_type_brains.json` 에 들어감(`[skip render]`). 학습은 **main 에 저장된 설정**으로 돈다
+- **회원 관리**: 목록·상세·최근 경기. 비밀번호(해시 포함)는 API 가 보내지 않는다. 초기화 = 로그인 막기 + 모든 기기 로그아웃 + 24시간 재설정 링크(메일이 있으면 메일, 없으면 관리자 화면에 한 번)
+- 환경변수: `ADMIN_ID` · `ADMIN_PASSWORD` · `GITHUB_TOKEN` · `GITHUB_REPO` · `GITHUB_BRANCH` · `GITHUB_API_URL`(테스트·Enterprise) · `PUBLIC_URL`(재설정 링크 주소) · `TRUST_PROXY`
+
+## 4. 현재 상태 (2026-12-09)
+| 항목 | 상태 |
+|---|---|
+| 코드 | main 에 합쳐짐(PR #1·#2, 2026-12-08). RC-050 에서 '최대 인원' → **'경기 인원 (사람 + 봇)'**(2~100, 다음 경기) |
+| 배포 어드민 | **꺼져 있음** — Render 에 `ADMIN_ID`·`ADMIN_PASSWORD`·`GITHUB_TOKEN` 아직 안 넣음 (P6-16b) |
+| GitHub Actions 학습 | **한 번도 안 돎** — `training-results` 브랜치 없음. 토큰에 Actions 읽기·쓰기 권한 필요 (P6-17b) |
+| 회원 탭 저장 위치 | 배포는 Neon(`DATABASE_URL` 연결됨, RC-045 마이그레이션 001·002) |
+| 메일 | Brevo 연결됨(RC-046) → 초기화 링크는 메일로 감(관리자 화면엔 안 보임) |
+
+## 5. 알려진 이슈 · 위험 (작업 브리핑에 해당하는 것을 반드시 적을 것)
+| # | 이슈 | 영향 | 상태 |
+|---|---|---|---|
+| A1 | 배포 어드민 꺼짐(환경변수 없음) | 배포 서버에서 어드민 기능을 사람이 아직 못 써 봄 → **배포 환경에서 검증된 적 없음** | 열림 (P6-16b, 사람) |
+| A2 | 실제 GitHub Actions 학습 0회. RC-039 검증은 로컬 bare 저장소 + 가짜 GitHub API 로만 | 실제 토큰 권한·러너 시간·결과 올리기는 미검증 | 열림 (P6-17b) |
+| A3 | **어드민 저장은 main 에 커밋한다** → 다른 세션이 로컬에서 `data/*.json` 을 고치기 전에 `git pull` 안 하면 충돌·덮어쓰기 | 설정 유실 | 규칙 — 작업 시작 때 `git pull` |
+| A4 | 화면 코드가 새로 어떤 설정 값을 읽게 되면 `scopeOf` 에서 그 경로를 'deploy' 로 바꿔야 한다. 안 하면 저장 후 서버만 새 값 → 예측·표시 어긋남 | 조용한 버그 | 규칙 — `src/client` 에서 `DATA.` 를 새로 읽는 변경은 반드시 확인 |
+| A5 | 50명 경기(RC-050)에서 학습 기본값(150세대·개체 16·6판)으로 유형 학습을 하면 두뇌당 봇 **1명**/판 → 학습 신호 약함(`docs/areas/bots.md` B2) | 어드민에서 학습해도 나아지지 않을 수 있음 | 열림 — 학습 시작 전에 판 수↑ 또는 개체↓ 권장 |
+| A6 | 처음 저장하면 `1.0` 같은 표기가 `1` 로 바뀐다(값은 같음) | 첫 커밋 diff 가 큼 | 성질 |
+| A7 | '예상 행동' 막대·노드 그래프의 실제 상황은 **그 서버에서 경기가 한 번 돈 뒤**에 생긴다(표본 1,500개, 메모리) | 서버 재시작 직후엔 비어 보임 | 성질 |
+| A8 | 학습은 main 에 저장된 설정으로 돈다 — 저장 안 한 편집은 반영 안 됨(화면이 먼저 저장하라고 함) | — | 성질 |
+| A9 | 관리자 화면용 API(`listUsers`·`userDetail`)에 `passHash`·`resetHash` 를 넣으면 안 된다(테스트가 잡음). 관리자 기록 `detail` 에도 비밀번호·토큰 금지 | 보안 | 불변식 |
+| A10 | 재설정 링크 주소는 `PUBLIC_URL` 또는 요청 주소(프록시 뒤 `X-Forwarded-Proto`). 틀리면 메일 링크가 엉뚱한 주소 | — | 성질 |
+| A11 | RC-039 때 쓴 '가짜 GitHub API 서버'는 **저장소에 없다**(그 세션 작업 폴더에만 있었음). 저장소에는 테스트용 `FakeGitHub`(admin.test.ts)만 | 화면 흐름을 손으로 다시 볼 때 직접 만들어야 함 | 열림 (필요하면 `scripts/` 로 추가) |
+| A12 | HANDOFF '현재 상태' 표의 어드민 탭 목록은 옛 목록(회원·봇 유형·학습 탭 빠짐) — 이 문서 §2 가 맞음 | 혼동 | RC-052 에서 HANDOFF 고침 |
+
+## 6. 검증 방법 (이 영역을 바꿨을 때)
+1. `npm run check` — 특히 `tests/server/admin.test.ts`·`auth.test.ts`
+2. `npm run build` → `npm start`(8787) → `http://localhost:8787/admin` 에 `admin / admin1234`
+3. 바꾼 탭을 헤드리스 Chrome 으로 캡처(1366×768 + 휴대폰 폭 390), 콘솔 오류 0 (HANDOFF '테스트·자동화'의 방법)
+4. 저장을 건드렸으면: '다음 경기' 값 하나 저장 → 진행 중 경기 그대로·다음 경기에 반영되는지(RC-037 방식: 두뇌 비율 1→0.5 저장 후 다음 경기 두뇌/규칙 봇 수 확인). 개발 서버는 `data/*.json` 이 직접 바뀌므로 **확인 후 되돌릴 것**
+5. 적용 범위를 건드렸으면: `settings_scope.ts` 테스트 + 화면 코드에서 그 값을 읽는지 `grep -rn "DATA\.<파일>" src/client`
+6. 학습 흐름을 건드렸으면: admin.test.ts 'GitHub Actions 학습' + 워크플로 문법(`.github/workflows/train_bots.yml`)
+7. 회원 탭을 건드렸으면: 목록 응답에 해시가 없는지(테스트) + 초기화 → 옛 비밀번호 로그인 거부 → 링크로 새 비밀번호
+8. 비밀(토큰·비밀번호·연결 문자열)을 로그·화면·커밋에 남기지 않았는지
+
+## 7. 다른 영역에 미치는 영향 (교차 영향)
+- `data/*.json` 구조(키 추가·이름 변경) → 편집기는 자동이지만 이름·범위는 `schema.ts`, 적용 범위는 `settings_scope.ts`
+- `src/core/bot_brain.ts` 입력·행동 이름 → `schema.ts` INPUT_LABELS·ACTION_LABELS, 노드 그래프 라벨
+- 회원 계정 필드 → `users_tab.ts`·`listUsers`(해시 제외) + DB(`docs/design/database.md`)
+- `room.ts` 경기 시작·종료 → 설정 적용 시점·경기 끝 커밋·두뇌 표본

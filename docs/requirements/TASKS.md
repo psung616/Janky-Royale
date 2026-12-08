@@ -66,6 +66,9 @@ RC-004 로 장르 전환. 코드·문서는 `../claude_game_bungbung/` 에 보�
 | P6-14b | 스킨 추가·1인칭 팔 소매에 스킨 색, 상점 밸런스(사람 플레이 후 가격 조정) | ☐ |
 | P6-15 | 봇 MLP 두뇌: 상황 입력·행동 8종·성격, 따라 하기 + 진화 학습·비교 스크립트 (RC-036, D-016) | ✅ |
 | P6-15b | 봇 두뇌 사람 플레이테스트(난이도·재미), 필요하면 brainShare·skillAimSpread 조정 또는 재학습 | ☐ |
+| P6-15d | 👤 50명 경기 기준 두뇌 재학습 여부 결정 + 학습 설정 조정(두뇌당 봇 2명 문제 — `docs/areas/bots.md` B1·B2) | ☐ |
+| P6-15e | `bench_bots.ts` 표시 정리(첫 줄 = 가중치 note 의 옛 100명 수치, '봇 99명' 고정 문구 — bots B3) | ☐ |
+| P6-19 | 작업 오케스트레이션: 영역 지식 문서(`docs/areas/bots.md`·`admin.md`)·절차(`docs/process/orchestration.md`)·에이전트(context-scout·task-verifier)·명령(/brief·/verify) (RC-052) | ✅ |
 | P6-15c | 봇 두뇌 고도화: PPO 강화학습·기억(GRU)·계단/실내 행동 추가 시 입력·행동 확장 후 재학습 | ☐ |
 | P6-16 | 어드민 화면(/admin): 관리자 로그인, 설정 전체 편집(다음 경기/재배포), 봇 두뇌 손잡이·예상 행동·가중치 교체, GitHub 커밋 저장 (RC-037, D-017) | ✅ |
 | P6-16b | Render 환경변수(ADMIN_ID·ADMIN_PASSWORD·GITHUB_TOKEN) 넣기 — 사람 | ☐ |

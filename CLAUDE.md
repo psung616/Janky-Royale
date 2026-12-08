@@ -19,6 +19,7 @@ three.js 로우폴리 3D, 1·3인칭 시점, 서버 권위형 온라인 멀티�
 - `docs/design/database.md` — **DB 명명 규칙·모든 표 구조** (표·열을 만들거나 바꾸기 전에 먼저 이 문서를 고친다, D-020)
 - `docs/design/quality_plan.md` — **사용자 개선 계획(1~13단계, 진행 중)** — 한 단계씩 계획·승인 후 진행
 - `docs/requirements/TASKS.md` — 작업 목록 · `docs/requirements/CHANGES.md` — 변경 이력
+- `docs/process/orchestration.md` — **작업 절차(브리핑 → 승인 → 구현 → 독립 검증 → 영역 문서 갱신)** · 영역 지식 `docs/areas/bots.md`(봇 두뇌·학습 성능 기록·알려진 이슈) · `docs/areas/admin.md`(어드민 동작·현재 상태·알려진 이슈)
 
 ## 사용자 작업 규칙 (사용자가 직접 지시한 것 — 다른 PC 에서도 지킨다)
 1. **이 프로젝트(janky_royale)만 작업한다** (2026-12-06 지시). 같은 상위 폴더의 다른 프로젝트(이전 게임 백업 `claude_game_bungbung` 등)는 건드리지 않는다
@@ -27,6 +28,7 @@ three.js 로우폴리 3D, 1·3인칭 시점, 서버 권위형 온라인 멀티�
 4. 대화·문서·커밋 메시지는 한국어. 커밋 메시지 첫 줄에 `RC-NNN:` 을 붙인다
 5. 기능을 마치면 `npm run check` 통과 → 관련 문서(CHANGES·HANDOFF·GDD 등) 갱신 → 커밋·push (사용자가 매 단계 push 를 원해 왔다)
 6. 유료·계정 작업(Render 가입·배포 연결 등)은 사람이 한다. 절차만 안내한다
+7. **모든 작업은 `docs/process/orchestration.md` 절차로** (2026-12-09 지시): 계획 맨 앞에 '작업 브리핑'(닿는 영역의 `docs/areas/*.md` 를 끝까지 읽고 알려진 이슈·교차 영향·기준 수치 대조 — `context-scout` 에이전트 또는 `/brief`), 커밋 전에 `task-verifier` 에이전트(또는 `/verify`)로 독립 검증 → ❌ 없을 때만 커밋, 새로 안 수치·이슈는 영역 문서에 덧붙인다. 봇·어드민을 직접 안 건드려도 교차 영향표(§3)에 걸리면 그 영역 문서를 읽는다
 
 ## 절대 원칙 (요약 — 원문은 PRINCIPLES.md 가 우선)
 1. 게임 로직(`src/core`)은 DOM·Node 에 의존하지 않는다 — 서버와 브라우저가 같은 코드를 쓴다
