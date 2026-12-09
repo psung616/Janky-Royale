@@ -95,11 +95,11 @@ tests/server/    Vitest (auth.test.ts, admin.test.ts — 서버 tsconfig 로 타
 수송기 이동 → 봇 생각(입력 채움) → 플레이어별: 액션(줍기·장전·회복·교체·점프) → 이동(stepBody) → 타이머 → 사격·근접 → 자기장 진행·피해 → 종료 판정(생존자 1명 이하 또는 사람 전원 탈락).
 이벤트(`shot`·`melee`·`hit`·`kill`·`itemAdd/Del`·`zone`·`jump`·`land`…)는 `m.events` 에 쌓이고 서버가 스냅숏마다 꺼낸다.
 
-## 네트워크 (D-009, 프로토콜 v12)
+## 네트워크 (D-009, 프로토콜 v13)
 - C→S: `hello{v,name,client{kind:web|app,device:pc|mobile}}`, `ready{ready}`, `spectate`, `leave`, `input{seq,mx,mz,yaw,pitch,fire,sprint,act?,pose?}` (30Hz, pose = 원하는 자세 1 앉기·2 엎드리기 — 서버가 `resolvePose` 로 정함, RC-054). `act` 의 `jump` 는 수송기 강하이자 땅 점프, `attack` 은 클릭 한 번(RC-055 — 근접·주먹은 클릭마다 한 번 휘두름, 30Hz 사이의 짧은 클릭도 놓치지 않게 행동으로 보냄. 서버는 `tapInterval` 안의 클릭을 1방까지 저장)
 - S→C: `welcome{v,id}`, `lobby{players[{id,name,state,client?}],countdown,matchRunning,maxPlayers,match}`, `start{seed,roster[{id,name,color,bot,client?}],items,you,plane}`, `snap{time,phase,alive,plane,zone,p[],ev[],me?}` (RC-056: `ev` 의 shot 에 `part` = 맞은 부위 0 머리·1 몸통·2 팔·3 다리·−1 빗나감, kill 에 `head`), `end{winner,reason,results}`
 - `snap.p` 는 사람마다 11칸: id, x, z, alt, yaw, hp, life, weapon, armor, pitch(조준 상하 각 — 머리·총 방향 표시), pose(0 서기·1 앉기·2 엎드리기)
-- `snap.me`(나에게만): ack·소지품·장전/회복 진행·처치·`vy`(점프 중 보정용)·`pose`(자세 보정용)
+- `snap.me`(나에게만): ack·소지품·장전/회복 진행·처치·`vy`(점프 중 보정용)·`pose`(자세 보정용)·`pick`(줍는 중 남은 초, RC-058)
 - 지도는 보내지 않는다: 양쪽이 `generateMap(seed)` 로 같은 섬을 만든다 (테스트로 보장).
 - 아이템은 `start` 에 전체(좌표 cm 반올림, 약 190KB → 압축), 이후 `itemAdd/itemDel` 이벤트로 변경분.
 - 첫 안전 구역: 시작 후 `zone.firstRevealSec` 동안 `snap.zone` 의 목표를 현재 원으로 보낸다(클라가 미리 알 수 없음).

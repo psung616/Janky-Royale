@@ -99,6 +99,7 @@ describe('경기 안 자세', () => {
     m.map.obstacles.length = 0;
     for (const c of m.map.cells) c.length = 0;
     me.weapons[0] = { id: 'sniper', mag: 5 };
+    me.drawnId = 'sniper'; // 꺼내는 시간 없이 바로 (RC-058)
     return m;
   }
   const inp = (o: Partial<Match['players'][0]['input']> = {}) => ({ seq: 1, mx: 0, mz: 0, yaw: 0, pitch: 0, fire: false, sprint: false, ...o });

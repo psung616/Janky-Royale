@@ -22,6 +22,8 @@ export interface WeaponDef {
   headDamage: number;
   /** 머리에 맞으면 헬멧이 없을 때 한 방에 처치 (저격, §2.6 Q2) */
   headshotKill?: boolean;
+  /** 꺼내는 시간(초): 줍거나 바꿔 든 뒤 이만큼 지나야 쏠 수 있다 (RC-058) */
+  drawSec?: number;
   pellets: number;
   interval: number;
   mag: number;
@@ -99,6 +101,13 @@ export interface MatchConfig {
     walkSpeed: number;
     sprintSpeed: number;
     healingSpeed: number;
+    /** 줍는 데 걸리는 시간(초)과 그동안 이동 속도 배율 (RC-058) */
+    pickupSec?: number;
+    pickupMoveMul?: number;
+    /** 바라보는 방향과 다르게 움직일 때 속도 배율: 옆 · 뒤 (RC-058). 달리기는 앞쪽 sprintAngleDeg 안에서만 */
+    strafeSpeedMul?: number;
+    backSpeedMul?: number;
+    sprintAngleDeg?: number;
     freeFallSpeed: number;
     parachuteSpeed: number;
     parachuteAltitude: number;
@@ -144,6 +153,9 @@ export interface BotsConfig {
   viewRange: number;
   reactionSec: number;
   aimErrorRad: number;
+  /** 총을 새로 들거나 새 적을 볼 때 조준이 자리 잡는 시간(초)과 처음 조준 오차 배율 (RC-058) */
+  settleSec?: number;
+  settleAimMul?: number;
   lootSearchRange: number;
   healBelowHp: number;
   jumpWindow: [number, number];

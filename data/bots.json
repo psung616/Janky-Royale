@@ -3,6 +3,8 @@
   "viewRange": 55,
   "reactionSec": 0.45,
   "aimErrorRad": 0.11,
+  "settleSec": 0.8,
+  "settleAimMul": 3,
   "lootSearchRange": 45,
   "healBelowHp": 55,
   "jumpWindow": [

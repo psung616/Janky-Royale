@@ -22,6 +22,10 @@ export interface BotBrain {
   tz: number;
   enemy: number | null;
   seenFor: number;
+  /** 조준이 자리 잡은 시간(초): 총을 새로 들거나 새 적을 보면 0 부터 (RC-058) */
+  settleT: number;
+  /** 마지막으로 든 총 id (바뀌면 settleT = 0) */
+  settleGun: string | null;
   aimErr: number;
   strafe: number;
   lastX: number;
@@ -118,6 +122,8 @@ export function createBrain(m: Match, p: Player): BotBrain {
     tz: land.z,
     enemy: null,
     seenFor: 0,
+    settleT: 0,
+    settleGun: null,
     aimErr: 0,
     strafe: 1,
     lastX: 0,
@@ -427,7 +433,10 @@ function think(m: Match, p: Player, b: BotBrain): void {
 
   const enemy = findEnemy(m, p, cfg.viewRange);
   if (enemy) {
-    if (b.enemy !== enemy.id) b.seenFor = 0;
+    if (b.enemy !== enemy.id) {
+      b.seenFor = 0;
+      b.settleT = 0;
+    }
     b.enemy = enemy.id;
   } else {
     b.enemy = null;
@@ -519,12 +528,21 @@ export function thinkBot(m: Match, p: Player, dt: number): void {
     }
   } else if (enemy && enemy.life === 'ground' && w) {
     b.seenFor += dt;
+    // 조준 자리 잡기 (RC-058): 총을 새로 들었거나 새 적이면 오차가 settleAimMul 배에서 시작해 settleSec 동안 줄어든다 (난수는 그대로)
+    if (b.settleGun !== w.id) {
+      b.settleGun = w.id;
+      b.settleT = 0;
+    }
+    b.settleT += dt;
+    const bc = m.data.bots;
+    const settle = 1 + ((bc.settleAimMul ?? 1) - 1) * Math.max(0, 1 - b.settleT / (bc.settleSec ?? 1));
+    const err = b.aimErr * settle;
     const ex = enemy.x - p.x;
     const ez = enemy.z - p.z;
-    inp.yaw = Math.atan2(ex, ez) + b.aimErr;
+    inp.yaw = Math.atan2(ex, ez) + err;
     // 위아래 조준: 상대 가슴 높이
     const pc = m.data.match.player;
-    inp.pitch = Math.atan2(enemy.alt + poseDims(pc, enemy.pose).eye * 0.8 - (p.alt + poseDims(pc, p.pose).eye), Math.hypot(ex, ez)) + b.aimErr * 0.5;
+    inp.pitch = Math.atan2(enemy.alt + poseDims(pc, enemy.pose).eye * 0.8 - (p.alt + poseDims(pc, p.pose).eye), Math.hypot(ex, ez)) + err * 0.5;
     const def = m.data.items.weapons[w.id]!;
     const inRange = Math.hypot(ex, ez) < def.range * 0.9;
     if (inRange && !b.holdFire && b.seenFor >= reaction) inp.fire = def.auto ? true : !p.prevFire;

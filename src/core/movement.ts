@@ -29,6 +29,26 @@ export interface MoveIntent {
   jump?: boolean;
   /** 자세 (RC-054): 0 서기 · 1 앉기 · 2 엎드리기 — 앉거나 엎드리면 느리고 달리기·점프 없음 */
   pose?: number;
+  /** 바라보는 방향 (RC-058): 있으면 옆·뒤로 움직일 때 느려지고, 달리기는 앞쪽으로만. 없으면 움직이는 방향을 본다고 침 */
+  yaw?: number;
+  /** 줍는 중 (RC-058) — 느려짐 */
+  picking?: boolean;
+}
+
+/**
+ * 움직이는 방향 배율 (RC-058): 앞(±45°) 1 → 옆(90°) strafeSpeedMul → 뒤(135° 넘음) backSpeedMul, 그 사이는 직선으로 이음.
+ * 달리기는 앞쪽 sprintAngleDeg 안에서만. 바라보는 방향(yaw)이 없거나 안 움직이면 배율 1
+ */
+export function moveDirMul(cfg: MatchConfig['player'], mx: number, mz: number, yaw: number | undefined): { mul: number; canSprint: boolean } {
+  const len = Math.hypot(mx, mz);
+  if (yaw === undefined || len < 1e-6) return { mul: 1, canSprint: true };
+  const cos = (mx * Math.sin(yaw) + mz * Math.cos(yaw)) / len;
+  const side = cfg.strafeSpeedMul ?? 1;
+  const back = cfg.backSpeedMul ?? 1;
+  const C45 = Math.SQRT1_2;
+  const mul = cos >= C45 ? 1 : cos >= 0 ? side + (1 - side) * (cos / C45) : cos >= -C45 ? back + (side - back) * ((cos + C45) / C45) : back;
+  const canSprint = cos >= Math.cos(((cfg.sprintAngleDeg ?? 180) * Math.PI) / 180) - 1e-9;
+  return { mul, canSprint };
 }
 
 export const bodyDims = (cfg: MatchConfig['player']): BodyDims => ({ r: cfg.radius, height: cfg.height, step: cfg.stepHeight });
@@ -59,8 +79,13 @@ export function stepBody(b: Body, intent: MoveIntent, map: MapData, cfg: MatchCo
     return true;
   }
   const pose = intent.pose ?? POSE_STAND;
+  // 바라보는 방향과 움직이는 방향 (RC-058): 달리기는 앞쪽 sprintAngleDeg 안에서만, 옆·뒤는 느리게
+  const dir = moveDirMul(cfg, mx, mz, intent.yaw);
+  const sprint = intent.sprint && dir.canSprint;
   // 충돌 높이는 자세와 상관없이 그대로 — 낮은 물체 밑으로 기어들어가지 않는다(일어설 때 끼는 문제가 없음)
-  const speed = pose !== POSE_STAND ? Math.min(poseDims(cfg, pose).speed, intent.healing ? cfg.healingSpeed : Infinity) : intent.healing ? cfg.healingSpeed : intent.sprint ? cfg.sprintSpeed : cfg.walkSpeed;
+  let speed = pose !== POSE_STAND ? Math.min(poseDims(cfg, pose).speed, intent.healing ? cfg.healingSpeed : Infinity) : intent.healing ? cfg.healingSpeed : sprint ? cfg.sprintSpeed : cfg.walkSpeed;
+  speed *= dir.mul;
+  if (intent.picking) speed *= cfg.pickupMoveMul ?? 1;
   const p = resolveCollision(map, b.x + mx * speed * dt, b.z + mz * speed * dt, b.alt, dims);
   b.x = p.x;
   b.z = p.z;

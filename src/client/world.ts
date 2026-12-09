@@ -51,6 +51,9 @@ export interface RenderPlayer {
 const ITEM_HEIGHT = 0.35;
 /** 엎드린 몸: 뒤로 미는 거리·땅에서 띄우는 높이 (몸 두께) */
 const PRONE_BACK = 0.85;
+/** 이 속도(m/s)를 넘으면 달리는 중으로 보고 몸을 움직이는 방향으로 돌린다 (걷기 4.5 · 달리기 8.5), 최대 각 */
+const SPRINT_TURN_SPEED = 6;
+const SPRINT_TURN_MAX = Math.PI / 4;
 const PRONE_LIFT = 0.13;
 const FILL_UP = new THREE.Vector3(0, 6, 0);
 const ITEM_DRAW_DIST2 = 120 * 120;
@@ -64,6 +67,11 @@ interface PlayerMesh {
   label: THREE.Sprite;
   lastX: number;
   lastZ: number;
+  /** 한 프레임 전 위치 (달리는 방향 계산, RC-058) */
+  prevX: number;
+  prevZ: number;
+  /** 달릴 때 몸을 움직이는 방향 쪽으로 더 돌리는 각(라디안, 부드럽게) */
+  sprintOff?: number;
   seen: boolean;
   /** 지난 프레임 상태(0 수송기 · 1 낙하 · 2 땅 · 3 쓰러짐) — 쓰러지는 순간을 알아챈다 */
   prevLife?: number;
@@ -348,7 +356,7 @@ export class World {
     group.add(human.root, chute, label);
     group.visible = false;
     this.root.add(group);
-    this.players.set(id, { group, human, chute, chuteT: -1, label, lastX: 0, lastZ: 0, seen: false });
+    this.players.set(id, { group, human, chute, chuteT: -1, label, lastX: 0, lastZ: 0, prevX: 0, prevZ: 0, seen: false });
   }
 
   addItem(it: Item): void {
@@ -433,6 +441,8 @@ export class World {
       if (life === 3) pm.human.deathT = pm.prevLife === 3 ? pm.human.deathT + dt : pm.prevLife === undefined ? 99 : 0;
       pm.prevLife = life;
       const moved = pm.seen ? Math.hypot(rp.x - pm.lastX, rp.z - pm.lastZ) : 0;
+      pm.prevX = pm.lastX;
+      pm.prevZ = pm.lastZ;
       pm.lastX = rp.x;
       pm.lastZ = rp.z;
       pm.seen = true;
@@ -446,7 +456,17 @@ export class World {
       else if (d2 < near2 * near2) near.push({ pm, d2 });
       else hu.setLod(1);
       g.position.set(rp.x, rp.alt, rp.z);
-      g.rotation.set(0, rp.yaw, 0);
+      // 달릴 때는 몸이 달리는 방향을 본다 (RC-058 — 조준 방향과 최대 45° 차이, 서버 판정은 그대로 조준 방향)
+      const v = dt > 0 ? moved / dt : 0;
+      // 조준 방향은 그대로 바로 따르고, 달릴 때 더하는 각도(움직이는 방향 − 조준 방향)만 부드럽게 — 몸이 판정 캡슐보다 늦게 돌지 않게
+      let wantOff = 0;
+      if (life === 2 && v > SPRINT_TURN_SPEED && rp.pose === 0) {
+        const mvYaw = Math.atan2(rp.x - pm.prevX, rp.z - pm.prevZ);
+        const diff = Math.atan2(Math.sin(mvYaw - rp.yaw), Math.cos(mvYaw - rp.yaw));
+        wantOff = Math.max(-SPRINT_TURN_MAX, Math.min(SPRINT_TURN_MAX, diff));
+      }
+      pm.sprintOff = (pm.sprintOff ?? 0) + (wantOff - (pm.sprintOff ?? 0)) * Math.min(1, dt * 10);
+      g.rotation.set(0, rp.yaw + pm.sprintOff, 0);
       const pose: Pose = life === 3 ? 'dead' : life === 1 ? (rp.alt < chuteAlt ? 'chute' : 'fall') : 'ground';
       pm.chute.visible = pose === 'chute';
       if (pose === 'chute') {

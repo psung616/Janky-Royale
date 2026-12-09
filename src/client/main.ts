@@ -69,6 +69,10 @@ interface Pending {
   healing: boolean;
   jump: boolean;
   pose: number;
+  /** 바라본 방향 — 옆·뒤로 움직이면 느림, 달리기는 앞쪽만 (RC-058, 서버와 같은 stepBody 규칙) */
+  yaw: number;
+  /** 줍는 중 (느림) */
+  picking: boolean;
 }
 
 interface GameState {
@@ -1040,7 +1044,7 @@ function sendInput(g: GameState): void {
   net.send({ t: 'input', seq, mx, mz, yaw: aim.yaw, pitch: aim.pitch, fire: input.fire, sprint: input.sprint, ...(act.length ? { act } : {}), ...(input.pose ? { pose: input.pose } : {}) });
   if (act.includes('attack')) predictSwing(g);
   if (b && (b.life === 'ground' || b.life === 'air')) {
-    const p: Pending = { seq, mx, mz, sprint: input.sprint, healing: (g.me?.heal ?? 0) > 0, jump, pose };
+    const p: Pending = { seq, mx, mz, sprint: input.sprint, healing: (g.me?.heal ?? 0) > 0, jump, pose, yaw: aim.yaw, picking: (g.me?.pick ?? 0) > 0 };
     g.prevPos = { x: b.x, z: b.z, alt: b.alt };
     stepBody(b, p, g.map, DATA.match.player, dt);
     g.pending.push(p);
@@ -1253,6 +1257,7 @@ function frame(now: number): void {
     const wpn = me.slot < 2 ? me.weapons[me.slot] : null;
     if (me.reload > 0 && wpn) progress = { label: '장전 중', k: 1 - me.reload / DATA.items.weapons[wpn.id]!.reload };
     if (me.heal > 0) progress = { label: '회복 중', k: 0.5 };
+    if ((me.pick ?? 0) > 0) progress = { label: '줍는 중', k: Math.max(0, 1 - me.pick / (DATA.match.player.pickupSec ?? 1)) };
   }
   const myHp = g.you !== null ? (lastInterp.get(g.you)?.hp ?? latest?.players.get(g.you)?.hp ?? 0) : 0;
   const outside = !!view && myLife !== 'dead' && myLife !== 'plane' && g.you !== null && (view.x - zone.x) ** 2 + (view.z - zone.z) ** 2 > zone.r * zone.r;

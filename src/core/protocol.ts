@@ -8,7 +8,7 @@ import type { LifeState } from './movement.ts';
 import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -73,6 +73,8 @@ export interface SelfState {
   armor: string | null;
   reload: number;
   heal: number;
+  /** 줍는 중 남은 시간(초, RC-058) — 예측 속도·줍기 막대 */
+  pick: number;
   kills: number;
   /** 세로 속도 (예측 보정용) */
   vy: number;
@@ -169,6 +171,7 @@ export function selfState(p: Player, ack: number): SelfState {
     armor: p.armor,
     reload: r2(Math.max(0, p.reloadLeft)),
     heal: r2(Math.max(0, p.healLeft)),
+    pick: r2(Math.max(0, p.pickLeft)),
     kills: p.kills,
     vy: r2(p.vy),
     pose: p.pose,

@@ -81,7 +81,7 @@ describe('사람 플레이어 행동', () => {
     const [me, foe] = m.players as [Match['players'][0], Match['players'][0]];
     m.items.push({ id: 999, kind: 'weapon', ref: 'rifle', amount: 30, x: 0.5, z: 0, y: 0 });
     me.actions.push('pickup');
-    stepMatch(m, dt);
+    for (let i = 0; i < 16; i++) stepMatch(m, dt); // 줍는 데 0.5초 (RC-058)
     expect(me.weapons[0]?.id).toBe('rifle');
     me.input = { seq: 1, mx: 0, mz: 0, yaw: 0, pitch: CHEST, fire: true, sprint: false };
     for (let i = 0; i < 30; i++) stepMatch(m, dt);
@@ -93,6 +93,7 @@ describe('사람 플레이어 행동', () => {
     const m = landedHuman();
     const [me, foe] = m.players as [Match['players'][0], Match['players'][0]];
     me.weapons[0] = { id: 'sniper', mag: 5 };
+    me.drawnId = 'sniper'; // 꺼내는 시간 없이 바로 (RC-058)
     foe.armor = 'vest2';
     me.input = { seq: 1, mx: 0, mz: 0, yaw: 0, pitch: CHEST, fire: true, sprint: false };
     stepMatch(m, dt);
@@ -105,7 +106,9 @@ describe('사람 플레이어 행동', () => {
     const m = landedHuman();
     const [me, foe] = m.players as [Match['players'][0], Match['players'][0]];
     me.weapons[0] = { id: 'sniper', mag: 5 };
+    me.drawnId = 'sniper'; // 꺼내는 시간 없이 바로 (RC-058)
     foe.weapons[0] = { id: 'smg', mag: 10 };
+    foe.drawnId = 'smg'; // 꺼내는 시간 없이 바로 (RC-058)
     foe.hp = 10;
     me.input = { seq: 1, mx: 0, mz: 0, yaw: 0, pitch: CHEST, fire: true, sprint: false };
     stepMatch(m, dt);
@@ -148,7 +151,7 @@ describe('사람 플레이어 행동', () => {
     const [me, foe] = m.players as [Match['players'][0], Match['players'][0]];
     m.items.push({ id: 998, kind: 'melee', ref: 'bat', amount: 1, x: 0.5, z: 0, y: 0 });
     me.actions.push('pickup');
-    stepMatch(m, dt);
+    for (let i = 0; i < 16; i++) stepMatch(m, dt); // 줍는 데 0.5초 (RC-058)
     expect(me.melee).toBe('bat');
     expect(me.slot).toBe(2);
     foe.z = 1.8;
@@ -305,6 +308,7 @@ describe('플레이어 탈락·나가기로 경기 종료', () => {
     const m = landed([{ name: '나', bot: false }, { name: '친구', bot: false }, ...bots(2)]);
     m.items = [];
     m.players[0]!.weapons[0] = { id: 'smg', mag: 10 };
+    m.players[0]!.drawnId = 'smg'; // 꺼내는 시간 없이 바로 (RC-058)
     forfeitPlayer(m, m.players[0]!);
     const kill = drainEvents(m).find((e) => e.e === 'kill');
     expect(kill).toMatchObject({ victim: 1, killer: null, weapon: LEAVE_WEAPON });
@@ -335,6 +339,7 @@ describe('3D 판정', () => {
     m.map.obstacles.length = 0;
     for (const c of m.map.cells) c.length = 0;
     me.weapons[0] = { id: 'sniper', mag: 5 };
+    me.drawnId = 'sniper'; // 꺼내는 시간 없이 바로 (RC-058)
     return m;
   }
   const fireAt = (m: Match, pitch: number) => {

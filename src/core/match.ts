@@ -83,6 +83,11 @@ export interface Player {
   tapReadyAt: number;
   reloadLeft: number;
   healLeft: number;
+  /** 줍는 중: 남은 시간(초)과 줍는 아이템 id (RC-058, 없으면 −1) */
+  pickLeft: number;
+  pickItem: number;
+  /** 마지막으로 꺼내 든 총 id — 바뀌면 그 총의 drawSec 동안 못 쏨 (RC-058) */
+  drawnId: string | null;
   healRef: string | null;
   prevFire: boolean;
   kills: number;
@@ -271,6 +276,9 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
       tapReadyAt: 0,
       reloadLeft: 0,
       healLeft: 0,
+      pickLeft: 0,
+      pickItem: -1,
+      drawnId: null,
       healRef: null,
       prevFire: false,
       kills: 0,
@@ -327,9 +335,46 @@ function dropNear(m: Match, p: Player, kind: ItemKind, ref: string, amount: numb
   }
 }
 
-function doPickup(m: Match, p: Player): void {
+/**
+ * 줍기 시작 (RC-058): 가장 가까운 아이템을 pickupSec 동안 줍는다(그동안 느림, 멀어지면 취소). 0 이면 바로.
+ * 못 쓰는 것(더 낮은 방어구)은 시작하지 않는다
+ */
+function startPickup(m: Match, p: Player): void {
+  if (p.pickLeft > 0) return;
   const it = nearestItem(m, p, m.data.match.player.pickupRange);
   if (!it) return;
+  if (it.kind === 'armor') {
+    const cur = p.armor ? m.data.items.armor[p.armor]!.level : 0;
+    if ((m.data.items.armor[it.ref]?.level ?? 0) <= cur) return;
+  }
+  const sec = m.data.match.player.pickupSec ?? 0;
+  if (sec <= 0) {
+    takeItem(m, p, it);
+    return;
+  }
+  p.pickLeft = sec;
+  p.pickItem = it.id;
+}
+
+/** 줍는 중: 아이템이 없어지거나 손이 닿지 않게 멀어지거나 회복을 시작하면 취소, 시간이 다 되면 줍는다 */
+function stepPickup(m: Match, p: Player, dt: number): void {
+  if (p.pickLeft <= 0) return;
+  const cfg = m.data.match.player;
+  const it = m.items.find((i) => i.id === p.pickItem);
+  const reach = cfg.pickupRange + 0.6; // 줍는 동안 조금 움직여도 되게 여유
+  if (!it || p.healLeft > 0 || (it.x - p.x) ** 2 + (it.z - p.z) ** 2 > reach * reach || Math.abs(it.y - p.alt) > cfg.pickupHeight) {
+    p.pickLeft = 0;
+    p.pickItem = -1;
+    return;
+  }
+  p.pickLeft -= dt;
+  if (p.pickLeft > 1e-9) return;
+  p.pickLeft = 0;
+  p.pickItem = -1;
+  takeItem(m, p, it);
+}
+
+function takeItem(m: Match, p: Player, it: Item): void {
   const items = m.data.items;
   switch (it.kind) {
     case 'weapon': {
@@ -415,6 +460,8 @@ function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: str
   victim.placement = aliveCount(m) + 1;
   victim.outAt = m.time;
   victim.healLeft = 0;
+  victim.pickLeft = 0;
+  victim.pickItem = -1;
   victim.reloadLeft = 0;
   if (killer && killer !== victim) killer.kills++;
   m.events.push({ e: 'kill', victim: victim.id, killer: killer?.id ?? null, weapon, ...(head ? { head: true } : {}) });
@@ -556,12 +603,12 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
     p.pose = pose;
   }
   const jump = jumpKey && pose === POSE_STAND && !wasDown;
-  const landed = stepBody(p, { mx: inp.mx, mz: inp.mz, sprint: inp.sprint, healing, jump, pose }, m.map, cfg, dt);
+  const landed = stepBody(p, { mx: inp.mx, mz: inp.mz, sprint: inp.sprint, healing, jump, pose, yaw: inp.yaw, picking: p.pickLeft > 0 }, m.map, cfg, dt);
   if (landed) m.events.push({ e: 'land', id: p.id });
   if (p.life !== 'ground') return;
 
   for (const a of actions) {
-    if (a === 'pickup') doPickup(m, p);
+    if (a === 'pickup') startPickup(m, p);
     else if (a === 'reload') startReload(m, p);
     else if (a === 'heal') startHeal(m, p);
     else if (a === 'slot1' || a === 'slot2' || a === 'slot3') {
@@ -574,6 +621,13 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
     }
   }
 
+  stepPickup(m, p, dt);
+  // 꺼내는 시간 (RC-058): 손에 든 총이 바뀌면(줍기·칸 바꾸기) 그 총의 drawSec 동안 못 쏜다
+  const gunNow = currentWeapon(p)?.id ?? null;
+  if (gunNow !== p.drawnId) {
+    p.drawnId = gunNow;
+    if (gunNow) p.cooldown = Math.max(p.cooldown, items.weapons[gunNow]!.drawSec ?? 0);
+  }
   p.cooldown = Math.max(0, p.cooldown - dt);
   p.holdWait = Math.max(0, p.holdWait - dt);
   if (p.healLeft > 0) {

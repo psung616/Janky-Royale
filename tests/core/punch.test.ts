@@ -117,6 +117,7 @@ describe('주먹 연타 (RC-055)', () => {
     const m = duel();
     const me = m.players[0]!;
     me.weapons[0] = { id: 'pistol', mag: 10 };
+    me.drawnId = 'pistol'; // 꺼내는 시간 없이 바로 (RC-058)
     me.slot = 0;
     expect(run(m, 10, () => true)).toBe(0);
   });

@@ -107,6 +107,7 @@ describe('경기 안 피해 (RC-056)', () => {
   const shoot = (m: Match, weapon: string, h: number) => {
     const me = m.players[0]!;
     me.weapons[0] = { id: weapon, mag: 30 };
+    me.drawnId = weapon; // 꺼내는 시간 없이 바로 (RC-058)
     me.slot = 0;
     me.cooldown = 0;
     me.prevFire = false;

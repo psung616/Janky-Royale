@@ -22,6 +22,9 @@ const ACTION_KEYS: Record<string, Action> = {
   KeyX: 'slot3',
 };
 
+/** 터치 달리기 직진 보정 각도 (라디안, 앞쪽 ±30°) */
+const SPRINT_SNAP_RAD = Math.PI / 6;
+
 export class Input {
   yaw = 0;
   /** 조준 상하 각(라디안, 위 +) */
@@ -164,6 +167,11 @@ export class Input {
     if (f === 0 && r === 0) {
       f = this.touchMove.f;
       r = this.touchMove.r;
+      // 조이스틱을 끝까지 밀어 달릴 때 앞쪽 ±30° 안이면 똑바로 앞으로 (RC-058 — 엄지가 조금 기울어도 대각선으로 안 뜀)
+      if (this.touchSprint && f > 0 && Math.abs(Math.atan2(r, f)) < SPRINT_SNAP_RAD) {
+        f = Math.hypot(f, r);
+        r = 0;
+      }
     }
     const fx = Math.sin(this.yaw);
     const fz = Math.cos(this.yaw);

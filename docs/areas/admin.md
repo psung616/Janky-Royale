@@ -2,7 +2,7 @@
 
 > 이 영역을 건드리는 작업은 시작 전에 이 문서를 끝까지 읽고, 작업 브리핑(`docs/process/orchestration.md` §2)에 "알려진 이슈" 중 해당하는 것을 적는다.
 > 작업이 끝나면 새로 알게 된 문제·상태를 §5 에 **덧붙인다**(지우지 말고 날짜와 함께).
-> 마지막 갱신: 2026-12-09 (RC-056 피격 부위 — A16)
+> 마지막 갱신: 2026-12-09 (RC-058 이동·줍기 보정 — A17)
 
 ## 1. 한 줄 요약
 `/admin` 은 게임과 분리된 관리자 페이지다. 환경변수 관리자 계정 하나로 로그인하고, `data/*.json` 설정을 화면에서 고쳐 **다음 경기부터** 적용하며, 바꾼 설정은 **GitHub main 에 커밋**해 보관한다(D-017). 봇 두뇌 들여다보기·조정, GitHub Actions 무료 학습(D-018), 회원 목록·비밀번호 초기화(RC-040)도 여기서 한다.
@@ -62,6 +62,7 @@
 | A14 | 자세 수치 `match.player.postures`·기능 스위치 `match.features`(RC-054)는 화면 예측·카메라도 읽으므로 **재배포 범위**(`scopeOf` match 기본값 deploy). 어드민에서 '앉기·엎드리기 켜기'를 끄면 서버는 다음 경기부터 서기만, 화면은 재배포 뒤부터 | 재배포 전엔 화면만 앉는 모양을 잠깐 보였다가 서버 보정으로 서게 됨 | 성질 |
 | A15 | 근접 `tapInterval`(RC-055, 클릭 연타 최소 간격)은 서버만 쓰므로 `scopeOf` items 규칙상 **다음 경기**(live). 화면은 클릭마다 동작만 하고 간격을 모름 — 화면이 이 값을 읽게 바꾸면 deploy 로(A4) | 조용한 버그 가능 | 규칙 |
 | A16 | 피격 부위(RC-056): 무기 `headDamage`·`headshotKill` 은 서버만(다음 경기), `match.player.hitbox`(반지름·부위 배율)는 화면 조준점·`?hitbox` 도 읽어 **재배포**. 무기 `damage` 키는 없어짐 — 옛 이름으로 저장하면 데이터 검사에서 막혀야 함(타입상 headDamage 필수) | 옛 설정을 붙여 넣으면 실패 | 성질 |
+| A17 | RC-058 새 값: `match.player.pickupSec·pickupMoveMul·strafeSpeedMul·backSpeedMul·sprintAngleDeg` 는 화면 예측·줍기 막대가 읽어 **재배포**(match 기본값 deploy), 무기 `drawSec`·`bots.settleSec·settleAimMul` 은 서버만(다음 경기) | 재배포 전엔 예측이 잠깐 어긋남 | 성질 |
 
 ## 6. 검증 방법 (이 영역을 바꿨을 때)
 1. `npm run check` — 특히 `tests/server/admin.test.ts`·`auth.test.ts`
