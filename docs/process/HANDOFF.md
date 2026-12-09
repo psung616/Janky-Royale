@@ -10,7 +10,7 @@
 - 이전 PC 의 Claude 메모리는 따라오지 않는다 — 필요한 규칙은 모두 `CLAUDE.md` 에 옮겨 두었다
 - 이전 게임 백업 `../claude_game_bungbung/` 은 원래 PC 에만 있다 (저장소에 없음, 이 게임과 무관)
 
-## 현재 상태 (2026-12-09, v0.5, 마지막 변경 RC-062 병맛 장비 공통 구조)
+## 현재 상태 (2026-12-09, v0.5, 마지막 변경 RC-063 DB 경기·코인 원장 표)
 | 영역 | 상태 |
 |---|---|
 | 첫 화면 | 로딩 화면(index.html 인라인 CSS) → 전장 인트로(사용자가 준 실사풍 그림 `public/images/splash_battle.webp` + 천천히 줌·섬광·먼지·비네팅·필름 그레인, 약 3초·누르면 넘어감, 로고가 패널 자리로 이동) → **2.5D 장면 배경**(RC-055: 하늘·먼 섬·가까운 소품 3겹이 마우스에 따라 시차 이동, 첫 화면·회원 메인·대기실 — `public/images/bg/`) → 게스트 첫 화면(RC-051: 왼쪽 정렬 패널·🎲 혈압마라톤식 랜덤 닉네임·글자 수·접속 중 스피너, 오른쪽 위 서버 상태·음소거, 오른쪽 아래 새 소식·버전·개인정보/약관/문의). **배경음악** 콘셉트 6곡 × 페이지 3곳(첫 화면·회원 메인·대기실), 어드민 '음악' 탭에서 선택(재배포 없이 `/api/status` 로 적용) |
@@ -26,10 +26,10 @@
 | 웹·앱 | 웹 브라우저 + 홈 화면 앱(PWA: manifest·sw.js·아이콘). 모바일은 터치 조작(조이스틱·시점 끌기·버튼), 세로·가로 모두 플레이(RC-047: 세로는 시야각 넓힘·HUD 재배치·메인 화면 아래 탭 막대. RC-057: 세로 경기 화면 = 아래 끝 한 줄에 체력·무기 3칸(누르면 바꿈)·소지품, 그 위 오른쪽 엄지 버튼, 카메라 조금 멀리 — `style.css` 맨 아래 블록·`camera_config.ts` portrait*). 첫 화면엔 조작법·감도 설정을 띄우지 않음(RC-048: 설정 탭·Esc 메뉴에서만). 서버 로그에 접속 환경 `(웹·PC)`/`(앱·모바일)`, 화면(대기실·처치 알림·결과)에 🖥️/📱 |
 | 조준·시점 | 마우스 = 화면 회전(FPS/TPS). 캐릭터 머리·상체·팔·총이 조준 상하 각을 따라감, 몸 방향 = 실제 총알 방향. 마우스 원본 입력(unadjustedMovement)·튀는 값 무시. 감도 슬라이더(마우스·터치, 타이틀·Esc 메뉴) |
 | 렌더링 | ACES 톤매핑·sRGB·하늘 돔+구름+지평선 먼 섬 띠(`sky.ts`, 안개 색 = 지평선 색, 띠 RC-055)·코드로 만든 하늘 환경맵·해(플레이어 주변 그림자, 1칸 맞춤)+반구광+옅은 보조광 (`lighting.ts`). 화질 낮음/중간/높음 + 개별 옵션(`gfx_presets.ts`), 높음은 주변광 차폐 후처리(`post.ts`). FPS 표시 `?fps`(`perf_overlay.ts`) |
-| 회원 | 이메일 인증번호 가입·로그인(아이디/이메일)·아이디 찾기·비밀번호 재설정 (`/api/auth/*`, D-013). 게스트도 가능. 회원 경기 기록(판수·1등·처치·최고 순위 + 최근 20판, RC-040) — 게임 '내 계정'·어드민 '회원' 탭(관리자 비밀번호 초기화 = 재설정 링크, 비밀번호는 안 보임). 저장: `DATABASE_URL` 이 있으면 Neon Postgres(RC-041, D-019), 없으면 `.data/accounts.json`. Render 에 `DATABASE_URL` 연결됨(2026-12-08, 마이그레이션 001·002 — RC-045). 메일: `MAIL_PROVIDER`(brevo|resend)·`MAIL_API_KEY`·`MAIL_FROM` 이 있으면 실제 발송(RC-046, D-021), 없으면 서버 콘솔(개발 중엔 화면에도 인증번호) |
+| 회원 | 이메일 인증번호 가입·로그인(아이디/이메일)·아이디 찾기·비밀번호 재설정 (`/api/auth/*`, D-013). 게스트도 가능. 회원 경기 기록(판수·1등·처치·최고 순위 + 최근 20판, RC-040) — 게임 '내 계정'·어드민 '회원' 탭(관리자 비밀번호 초기화 = 재설정 링크, 비밀번호는 안 보임). 저장: `DATABASE_URL` 이 있으면 Neon Postgres(RC-041, D-019), 없으면 `.data/accounts.json`. Render 에 `DATABASE_URL` 연결됨(2026-12-08, 마이그레이션 001·002 — RC-045, **003·004 — RC-063**: 경기·결과·통산 누계·코인 원장·보유 스킨 표에 쓰기 시작, 읽기는 아직 `data`). 메일: `MAIL_PROVIDER`(brevo|resend)·`MAIL_API_KEY`·`MAIL_FROM` 이 있으면 실제 발송(RC-046, D-021), 없으면 서버 콘솔(개발 중엔 화면에도 인증번호) |
 | 상점 | 로그인 → 메인 화면(home.ts, 사이드바 오른쪽 맨 위 가로 막대에 게임 이름, 위아래 끝까지 이어진 왼쪽 사이드바: 맨 위 GAME START · 가운데 🛒 상점 · 아래 ⚙️ 설정·👤 내 계정). 경기 보상 코인(참가·처치·순위, 90초 전 이탈 0, `data/economy.json`) → 스킨 11종(모두 기본 캐릭터로 시작, 체형·얼굴·머리·옷 종류·모자·하네스·탄입대·권총집 등 — `outfit.ts`) 구매·장착, 캐릭터 카드 + 3D 미리보기. 장착 스킨은 경기에서 다른 사람에게도 보인다 (D-014) |
 | 네트워크 | 프로토콜 v15 (RC-062: `gear{kind,ref,trait}` 주운 사람에게만·SelfState 장비 특성·roster.fist·죽어서 떨어진 장비만 item.trait / RC-059: 지연 보정 — input.vt·ping/pong, 서버가 0.5초 위치 기록에서 쏜 사람이 보던 시점으로 되돌려 판정, 상한 min(0.35초, 핑+0.18) / RC-058: SelfState.pick / RC-056: shot 사건 part·kill 사건 head / RC-055: 행동 attack = 클릭 한 번 / RC-054: input.pose·snap 사람마다 11칸(+pose)·SelfState.pose / v9 까지: roster.skin, reward 메시지, hello.token = 회원 토큰, snap 에 조준 상하 각, hello.client = 웹/앱·PC/모바일, lobby·roster 에 client, input.pitch, SelfState.vy). 30Hz 틱 / 15Hz 스냅숏, 예측·보정·보간. 큰 메시지만 압축 |
-| 검증 | `npm run check` 통과(테스트 244개, 2026-12-09), 봇 100명 시뮬 9~10분·틱당 0.05~0.1ms, 연기 테스트 점프 1.07m, 브라우저 rAF JS 약 9ms, LAN 접속 확인(`npm start` + 방화벽 Node 허용) |
+| 검증 | `npm run check` 통과(테스트 249개, 2026-12-09), 봇 100명 시뮬 9~10분·틱당 0.05~0.1ms, 연기 테스트 점프 1.07m, 브라우저 rAF JS 약 9ms, LAN 접속 확인(`npm start` + 방화벽 Node 허용) |
 
 ### 사람이 아직 확인 못 한 것
 - **RC-016 시점 체감** — 실제 마우스로 움직임이 자연스러운지, 기본 감도(1.00× = 0.0025 rad/px)가 적당한지, 옆에서 본 캐릭터 고개·총 각도. 3인칭 실내 카메라, 점프 체감 — **실제 플레이 필요**
@@ -46,6 +46,7 @@
 - ✅ 2.5D 배경(RC-055): 사용자가 준 그림 4장을 넣음(D-005 예외). 더 큰 그림을 받으면 `python3 scripts/make_bg_layers.py <원본 폴더>`(파일 이름은 `docs/design/bg_image_prompts.md`) → 장면 배치는 `splash.ts` SCENE_LAYERS
 - ◐ 주먹 연타(RC-055) 구현 — 👤 실제 PC·휴대폰 손맛 확인 대기
 - ◐ **A2b 이동·줍기·무기 보정(RC-058, 사용자 추가 단계)** — 👤 실제 PC·휴대폰 달리기 체감 확인 대기
+- ◐ **DB 2·3단계(RC-063)** — 배포되면 서버가 시작할 때 003·004 를 자동 적용. 👤 Neon 콘솔에서 `jr_matches`·`jr_coin_transactions` 에 회원 경기 뒤 줄이 생기는지 확인. 다음 DB 단계(005 세션 표 고치기·006 data 지우기)는 사람이 시작을 정함
 - ◐ **B 장비 공통(RC-062)** — `features.gear` 스위치로 **꺼 둔 채** main. 켜면 특성(정상·병맛·희귀·꽝, 효과는 C 단계부터)·자리마다 덤·총 옆 탄약 1~2·총 주우면 탄약 자동 줍기·주운 사람에게만 정체·죽어서 떨어진 장비 공개. 👤 확인 대기. 다음은 **DB 003·004**(database.md — 경기·코인 표) 또는 **C 무기 접두사 효과**
 - ◐ **조준점 고르기(RC-060)·전체 화면(RC-061)** — 👤 실제 화면에서 조준점이 잘 보이는지, 휴대폰에서 전체 화면이 켜지는지(아이폰은 '홈 화면에 추가' 안내) 확인 대기
 - ◐ **A3 지연 보정(RC-059)** — 👤 배포 주소에서 움직이는 적이 조준점대로 맞는지 확인 대기. 다음은 **B 장비 공통**(`gear_design.md` §1·§10 — data/gear.json·특성·주운 사람에게만 gear 메시지·바닥 생성)
@@ -95,7 +96,7 @@
 - 회원: 계정 저장을 DB 로 바꿀 땐 `server/auth/store.ts` 의 `AccountStore` 를 구현해 `server/index.ts` 에서 바꿔 끼운다. 메일은 `Mailer` 구현(`real = true`)을 끼우면 화면의 테스트 모드 상자가 사라진다. 배포(`NODE_ENV=production`)에서 메일 없이는 가입이 안 된다(일부러)
 - **DB 표·열은 `docs/design/database.md` 규칙대로**(D-020): `jr_` + 복수형 표, `_id`·`_at`(timestamptz)·단위 접미사, 모든 표에 `meta jsonb`, 제약 `uq_/ix_/fk_/ck_<표>__<열>`, 바꾸지 말고 더하기(expand→contract). 지금 `jr_accounts.data`·`jr_sessions.hash/expires` 는 1단계 예외(§5 에서 옮김). `neon_auth` 스키마는 Neon Auth 것 — 건드리지 말 것
 - 회원 DB(RC-041): 서비스는 동기식 AccountStore 만 본다 — 새 변경 메서드를 만들면 MemoryAccountStore 에서 꼭 `accountChanged`/`sessionsChanged` 를 불러야 DB 에 쓰인다(안 부르면 재시작 때 사라짐). 서버가 두 대가 되면 이 방식(메모리 + 뒤에서 쓰기)은 못 쓴다. 테스트는 PGlite, 손 E2E 는 `@electric-sql/pglite-socket` 으로 Postgres 프로토콜 서버를 띄워 `DATABASE_URL=postgres://postgres:postgres@127.0.0.1:포트/postgres?sslmode=disable`
-- 회원 기록은 `room.giveRewards` 에서 `auth.recordMatch`(회원만). 계정 필드를 더하면 `store.ts` 로드 기본값도. 관리자 화면용 `listUsers`/`userDetail` 에 passHash·resetHash 를 절대 넣지 말 것(테스트가 잡음). 재설정 링크 주소가 틀리면 `PUBLIC_URL` 환경변수
+- 회원 기록은 `room.giveRewards` → `auth.finishMatch`(회원만, RC-063 — 보상 지급·누계·경기 한 판 기록을 한 번에). 코인을 바꾸는 새 길을 만들면 `store.addCoins(id, delta, { reason })` 로 — 원장(`jr_coin_transactions`)이 같이 쌓인다. PgAccountStore 쓰기는 ① 계정·누계·로그인 ② 경기·원장 두 트랜잭션(②만 실패하면 ②만 다시, 6번이면 버리고 로그). 코드의 값 이름이 DB 와 다르면(`humansOut`) pg_store 에서 바꿔 넣을 것(END_REASON_DB). 계정 필드를 더하면 `store.ts` 로드 기본값도. 관리자 화면용 `listUsers`/`userDetail` 에 passHash·resetHash 를 절대 넣지 말 것(테스트가 잡음). 재설정 링크 주소가 틀리면 `PUBLIC_URL` 환경변수
 - 스킨 추가는 `data/economy.json` 만 고치면 된다(카드 그림은 자동으로 찍힘). 옷·모자 종류를 늘리면 `src/core/data.ts` 의 *_KINDS + `outfit.ts` 의 build* 함수. 캐릭터 모양은 관절별로 합쳐지니 조각은 그 관절 좌표로 놓을 것. 도형끼리 표면이 거의 겹치면 얼룩지니(z-fighting) 확실히 안쪽이나 바깥에. 계정 필드를 더하면 `store.ts` 로드 때 기본값도 넣을 것(옛 파일 호환)
 - 메인 화면 탭을 떠날 땐(탭 전환·GAME START·로그아웃) home.ts 의 clearPane 으로 상점 3D 미리보기(WebGL)를 해제한다 — 새 탭에 3D 를 넣으면 정리 함수를 돌려줄 것
 - 화질은 `settings.ts` gfxSettings/setGfx(저장 `janky_royale.gfx2`) + `gfx_presets.ts` qualityProfile(실제 값). 하늘 돔은 toneMapped:false 여야 안개와 지평선 색이 맞는다. 캔버스 MSAA 는 페이지를 열 때만 정해짐(canvasMsaa). 그림자 설정이 바뀌면 재질을 다시 컴파일해야 해서 refreshMaterials. 환경맵은 Standard 재질만 받는다(땅·건물은 Lambert → 반구광이 밝기)

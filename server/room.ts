@@ -85,6 +85,9 @@ export class Room {
   /** 이번 경기 참가자 번호(1부터) → 회원 계정 번호 · 장착 스킨. 게스트·봇은 null */
   private matchAccounts: (number | null)[] = [];
   private matchSkins: (string | null)[] = [];
+  /** 경기 시작 시각 (ms, jr_matches.started_at — RC-063) */
+  private matchStartedAt = 0;
+  private matchHumans = 0;
   private readonly dt = 1 / DATA.match.tickRate;
   private readonly snapEvery = Math.max(1, Math.round(DATA.match.tickRate / DATA.match.snapshotRate));
 
@@ -337,6 +340,8 @@ export class Room {
     const roster = humans.map((c) => ({ name: c.name!, bot: false }));
     for (let n = 1; data.match.fillWithBots && roster.length < data.match.maxPlayers; n++) roster.push({ name: botName(data, n), bot: true });
     this.match = createMatch(randomInt(1, 2 ** 31), roster, data);
+    this.matchStartedAt = Date.now();
+    this.matchHumans = humans.length;
     this.watchBrains(this.match);
     if (gearOn(this.match)) {
       // 바닥 생성 규칙 점검 (§1.4): 어기면 경고만 (경기는 그대로)
@@ -369,16 +374,42 @@ export class Room {
   /** 회원에게 경기 보상(코인) 지급. 중간에 나갔어도 최종 순위로 받는다 */
   private giveRewards(rows: ReturnType<typeof results>): void {
     if (!this.auth) return;
+    const m = this.match;
+    const now = Date.now();
+    const entries = [];
     for (const row of rows) {
       const accountId = this.matchAccounts[row.id - 1];
       if (accountId === null || accountId === undefined) continue;
-      const survived = this.match?.players[row.id - 1]?.outAt ?? 0;
-      const r = matchReward(this.match?.data.economy ?? this.data.economy, row.placement, row.kills, survived);
-      const total = r.total > 0 ? this.auth.grantCoins(accountId, r.total) : (this.auth.accountById(accountId)?.coins ?? 0);
-      // 경기 기록 (RC-040): 판수·순위·처치·딜·생존 시간 — 회원만
-      this.auth.recordMatch(accountId, { at: Date.now(), placement: row.placement, players: this.match?.players.length ?? 0, kills: row.kills, damage: Math.round(row.damage), survivedSec: Math.round(survived), coins: r.total });
-      console.log(`[room] 보상: ${row.name} #${row.placement} 처치 ${row.kills} ${Math.round(survived)}초 → +${r.total} (잔액 ${total})`);
-      for (const c of this.clients) if (c.accountId === accountId) this.send(c, { t: 'reward', coins: r.total, participation: r.participation, kills: r.kills, placement: r.placement, total });
+      const survived = m?.players[row.id - 1]?.outAt ?? 0;
+      const r = matchReward(m?.data.economy ?? this.data.economy, row.placement, row.kills, survived);
+      entries.push({
+        reward: r,
+        name: row.name,
+        // 경기 기록 (RC-040): 판수·순위·처치·딜·생존 시간 — 회원만. RC-063 부터 DB 면 jr_match_results·코인 원장에도
+        result: { accountId, placement: row.placement, kills: row.kills, damage: Math.round(row.damage), survivedSec: Math.round(survived), coins: r.total, skin: this.matchSkins[row.id - 1] ?? null },
+        record: { at: now, placement: row.placement, players: m?.players.length ?? 0, kills: row.kills, damage: Math.round(row.damage), survivedSec: Math.round(survived), coins: r.total },
+        rewardMeta: { participation: r.participation, kills: r.kills, placement: r.placement },
+      });
+    }
+    if (entries.length === 0) return;
+    const winner = m?.winner ? (this.matchAccounts[m.winner - 1] ?? null) : null;
+    const balances = this.auth.finishMatch(
+      {
+        seed: m?.seed ?? 0,
+        startedAt: this.matchStartedAt || now,
+        endedAt: now,
+        humanCount: this.matchHumans,
+        botCount: Math.max(0, (m?.players.length ?? 0) - this.matchHumans),
+        endReason: m?.endReason ?? null,
+        winnerAccountId: winner,
+      },
+      entries,
+    );
+    for (const e of entries) {
+      const id = e.result.accountId;
+      const total = balances.get(id) ?? 0;
+      console.log(`[room] 보상: ${e.name} #${e.result.placement} 처치 ${e.result.kills} ${e.result.survivedSec}초 → +${e.reward.total} (잔액 ${total})`);
+      for (const c of this.clients) if (c.accountId === id) this.send(c, { t: 'reward', coins: e.reward.total, participation: e.reward.participation, kills: e.reward.kills, placement: e.reward.placement, total });
     }
   }
 

@@ -23,7 +23,7 @@ import {
 } from '../../src/core/account.ts';
 import { DATA, type EconomyConfig } from '../../src/core/data.ts';
 import type { Mailer } from './mailer.ts';
-import type { Account, AccountStore, StoreInfo } from './store.ts';
+import type { Account, AccountStore, MatchInfo, MatchResultRow, StoreInfo } from './store.ts';
 
 const scryptAsync = promisify(scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 
@@ -339,6 +339,25 @@ export class AuthService {
   /** 경기 보상 지급 (게임 서버만 부른다). 새 잔액 */
   grantCoins(accountId: number, coins: number): number {
     return this.store.addCoins(accountId, coins);
+  }
+
+  /**
+   * 경기가 끝나면 게임 서버가 한 번 부른다 (RC-063): 회원마다 보상 지급 + 누계·최근 경기, 그리고 경기 한 판 기록(DB 면 jr_matches·결과·원장).
+   * 회원별 새 잔액을 돌려준다
+   */
+  finishMatch(info: MatchInfo, rows: { result: MatchResultRow; record: MatchRecord; rewardMeta?: Record<string, unknown> }[]): Map<number, number> {
+    // 없는 계정·같은 계정이 두 번(옛 연결이 아직 안 끊긴 채 경기 시작) 들어온 줄은 뺀다
+    const seen = new Set<number>();
+    const live = rows.filter((r) => this.store.byId(r.result.accountId) && !seen.has(r.result.accountId) && seen.add(r.result.accountId));
+    const key = this.store.recordMatchSet(info, live.map((r) => r.result));
+    const balances = new Map<number, number>();
+    for (const r of live) {
+      const id = r.result.accountId;
+      const total = r.result.coins > 0 ? this.store.addCoins(id, r.result.coins, { reason: 'match_reward', matchKey: key, ...(r.rewardMeta ? { meta: r.rewardMeta } : {}) }) : (this.store.byId(id)?.coins ?? 0);
+      this.store.recordMatch(id, r.record);
+      balances.set(id, total);
+    }
+    return balances;
   }
 
   accountById(id: number): Account | undefined {

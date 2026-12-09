@@ -118,12 +118,12 @@
 | `jr_schema_migrations` | 적용한 마이그레이션 기록 | ✅ (RC-045) | 마이그레이션마다 1줄 |
 | `jr_accounts` | 회원 계정 | ✅ (1단계 적용 — 목표 열·유일 인덱스 있음, `data` 는 아직 남음) | 가입마다 1줄 |
 | `jr_sessions` | 로그인 상태(토큰 해시) | ✅ (⚠️) | 로그인마다 1줄, 30일 뒤 지움 |
-| `jr_seasons` | 시즌(기간). 0 = 통산 | 📐 | 시즌마다 1줄 |
-| `jr_account_stats` | 계정의 시즌별 경기 누계 · 랭킹 | 📐 (지금은 `jr_accounts.data.stats`) | 계정 × 시즌 |
-| `jr_matches` | 경기 한 판 요약 | 📐 | 회원이 낀 판마다 1줄 |
-| `jr_match_results` | 경기 한 판의 회원별 결과 | 📐 (지금은 `jr_accounts.data.recent` 최근 20판) | 판 × 회원 |
-| `jr_account_skins` | 계정이 가진 스킨 | 📐 (지금은 `jr_accounts.data.skins`) | 구매마다 1줄 |
-| `jr_coin_transactions` | 코인 원장(모든 증감) | 📐 | 보상·구매마다 1줄 |
+| `jr_seasons` | 시즌(기간). 0 = 통산 | ✅ (RC-063, 0 행만) | 시즌마다 1줄 |
+| `jr_account_stats` | 계정의 시즌별 경기 누계 · 랭킹 | ✅ (RC-063 — 통산 행만, 계정을 쓸 때 메모리 누계로 같이 씀. 서버는 아직 `data.stats` 를 읽음) | 계정 × 시즌 |
+| `jr_matches` | 경기 한 판 요약 | ✅ (RC-063) | 회원이 낀 판마다 1줄 |
+| `jr_match_results` | 경기 한 판의 회원별 결과 | ✅ (RC-063 — 쓰기만. 화면의 최근 경기는 아직 `data.recent`) | 판 × 회원 |
+| `jr_account_skins` | 계정이 가진 스킨 | ✅ (RC-063 — 쓰기만, 서버는 아직 `data.skins` 를 읽음) | 구매마다 1줄 |
+| `jr_coin_transactions` | 코인 원장(모든 증감) | ✅ (RC-063) | 보상·구매마다 1줄 |
 | `jr_admin_audit_logs` | 관리자 행동 기록 | 📐 | 관리자 작업마다 1줄 |
 
 같은 데이터베이스의 게임 밖 표: `neon_auth` 스키마(Neon Auth, RC-042) — 게임 코드는 읽지도 쓰지도 않는다.
@@ -228,7 +228,7 @@ erDiagram
 
 인덱스: `ix_jr_sessions__account_id`, `ix_jr_sessions__expires_at`(정리용). 끝난 행은 서버가 시작할 때·하루 한 번 지운다.
 
-### 4.4 `jr_seasons` 📐
+### 4.4 `jr_seasons` ✅ (RC-063)
 | 열 | 자료형 | null | 기본값 | 설명 |
 |---|---|---|---|---|
 | `id` | `integer` | — | | PK. **0 = 통산**(처음부터 넣어 둠), 1부터 시즌 |
@@ -239,7 +239,7 @@ erDiagram
 
 검사: `ck_jr_seasons__period`(`ends_at is null or starts_at < ends_at`). 진행 중 시즌은 하나만 — `uq_jr_seasons__open`(`ends_at is null and id > 0` 인 행에 대한 부분 유일 인덱스, 식 `((true))`).
 
-### 4.5 `jr_account_stats` — 시즌별 누계 · 랭킹 📐
+### 4.5 `jr_account_stats` — 시즌별 누계 · 랭킹 ✅ (RC-063 — 통산 행만)
 코드 `AccountStats`(`src/core/account.ts`)와 같은 항목. 경기가 끝나면 `season_id = 0`(통산)과 진행 중 시즌 두 줄을 더한다.
 
 | 열 | 자료형 | null | 기본값 | 설명 |
@@ -261,7 +261,7 @@ erDiagram
 인덱스: `ix_jr_account_stats__season_id_wins_kills`(`season_id, wins desc, kills desc`) — 랭킹. 랭킹 화면이 무거워지면 `jr_season_rankings_mv` 구체화 뷰를 경기 끝날 때마다 새로 고친다.
 확장 포인트: 모드가 생기면(듀오 등) 결과는 `jr_matches.mode` 로 나누고, 누계 표는 `mode text not null default 'solo'` 열을 PK 에 추가하는 마이그레이션 1개.
 
-### 4.6 `jr_matches` — 경기 한 판 📐
+### 4.6 `jr_matches` — 경기 한 판 ✅ (RC-063 — `settings_rev`·`server_version` 은 아직 비움)
 회원이 한 명이라도 낀 판만 기록한다(게스트·봇만 있는 판은 기록 안 함 — D-004).
 
 | 열 | 자료형 | null | 기본값 | 설명 |
@@ -283,7 +283,7 @@ erDiagram
 검사: `ck_jr_matches__period`(`started_at <= ended_at`). 인덱스: `ix_jr_matches__ended_at`.
 참가 인원(코드 `MatchRecord.players`) = `human_count + bot_count` — 결과 표에 따로 두지 않는다.
 
-### 4.7 `jr_match_results` — 판별 회원 결과 📐
+### 4.7 `jr_match_results` — 판별 회원 결과 ✅ (RC-063)
 코드 `MatchRecord` 와 같은 항목. 최근 경기 목록은 이 표에서 `account_id` 로 최신 20개를 읽는다.
 
 | 열 | 자료형 | null | 기본값 | 설명 |
@@ -301,19 +301,19 @@ erDiagram
 인덱스: `ix_jr_match_results__account_id_match_id`(`account_id, match_id desc`) — 최근 경기.
 확장 포인트: 사람이 아닌 게스트·봇까지 남기고 싶어지면 `account_id` 를 null 허용으로 바꾸지 말고 `jr_match_participants` 를 따로 둔다(회원 표의 유일성 유지).
 
-### 4.8 `jr_account_skins` — 보유 스킨 📐
+### 4.8 `jr_account_skins` — 보유 스킨 ✅ (RC-063)
 | 열 | 자료형 | null | 기본값 | 설명 |
 |---|---|---|---|---|
 | `account_id` | `bigint` | — | | PK①, FK → `jr_accounts` on delete cascade |
 | `skin_id` | `text` | — | | PK②. `data/economy.json` 의 id — FK 없음(원칙 5) |
-| `source` | `text` | — | | `ck_jr_account_skins__source` (`purchase`·`default`·`admin`·`event`) |
+| `source` | `text` | — | | `ck_jr_account_skins__source` (`purchase`·`default`·`admin`·`event`·`migration` — 004 에서 옮긴 것, 값을 모름) |
 | `price_coins` | `integer` | ⭕ | | 산 값 |
 | `acquired_at` | `timestamptz` | — | `now()` | |
 | `meta` | `jsonb` | — | `'{}'` | |
 
 기본 캐릭터는 행을 만들지 않는다(코드가 항상 가진 것으로 침 — 지금과 같음).
 
-### 4.9 `jr_coin_transactions` — 코인 원장 📐 (쌓기만)
+### 4.9 `jr_coin_transactions` — 코인 원장 ✅ (RC-063, 쌓기만)
 | 열 | 자료형 | null | 기본값 | 설명 |
 |---|---|---|---|---|
 | `id` | `bigint` identity | — | | PK |
@@ -321,7 +321,7 @@ erDiagram
 | `delta` | `integer` | — | | 증감(0 아님 `ck_jr_coin_transactions__delta_nonzero`) |
 | `balance_after` | `integer` | — | | 이 거래 뒤 잔액 `ck_jr_coin_transactions__balance_nonnegative` |
 | `reason` | `text` | — | | `ck_jr_coin_transactions__reason` (`match_reward`·`skin_purchase`·`signup_bonus`·`admin_adjust`·`migration`) |
-| `ref_type` | `text` | ⭕ | | 무엇 때문인지: `match`·`skin` |
+| `ref_type` | `text` | ⭕ | | 무엇 때문인지: `match`·`skin` (`ck_jr_coin_transactions__ref_type`) |
 | `ref_id` | `text` | ⭕ | | 경기 번호·스킨 id |
 | `created_at` | `timestamptz` | — | `now()` | |
 | `meta` | `jsonb` | — | `'{}'` | 보상 내역(참가·처치·순위) 등 |
@@ -372,8 +372,8 @@ camelCase ↔ snake_case 로 기계적으로 안 바뀌는 것만 적는다(나�
 |---|---|---|
 | 0 ✅ RC-045 | `001_create_accounts_sessions.sql` = 지금 표 그대로 + `jr_schema_migrations` | `pg_store.ts` 의 `SCHEMA_SQL` 을 마이그레이션 실행기로 바꿈(이미 있는 DB 는 001 을 '적용됨'으로 기록) |
 | 1 ✅ RC-045 | `002_add_account_columns.sql`: `jr_accounts` 에 목표 열 추가(null 허용·기본값) + `data` 에서 값 채우기 + 유일 인덱스. 채우기 전에 중복(`lower(email)`·`lower(nickname)`)을 찾는 쿼리를 먼저 돌려 0건인지 확인 | 쓸 때 열과 `data` 둘 다 씀 |
-| 2 | `003_create_stats_matches.sql`: `jr_seasons`(0 행) · `jr_account_stats` · `jr_matches` · `jr_match_results` + `data.stats` 를 통산 행으로 옮김(`data.recent` 는 경기 번호가 없으니 옮기지 않고 그대로 둠) | 경기 끝날 때 새 표에 씀(한 트랜잭션) |
-| 3 | `004_create_skins_coins.sql`: `jr_account_skins` · `jr_coin_transactions`(옮길 때 현재 잔액을 `migration` 한 줄로) | 구매·보상이 원장을 거침 |
+| 2 ✅ RC-063 | `003_create_stats_matches.sql`: `jr_seasons`(0 행) · `jr_account_stats` · `jr_matches` · `jr_match_results` + `data.stats` 를 통산 행으로 옮김(`data.recent` 는 경기 번호가 없으니 옮기지 않고 그대로 둠) | 경기 끝날 때 새 표에 씀(한 트랜잭션) |
+| 3 ✅ RC-063 | `004_create_skins_coins.sql`: `jr_account_skins` · `jr_coin_transactions`(옮길 때 현재 잔액을 `migration` 한 줄로) | 구매·보상이 원장을 거침 |
 | 4 | `005_fix_sessions.sql`: `token_hash`·`expires_at`·FK 로 바꾼 새 표 → 옮기기 → 옛 표 삭제 | |
 | 5 | `006_drop_account_data.sql`: 코드가 `data` 를 더 안 읽게 배포한 **다음** 삭제 | 메모리 전체 적재 대신 필요한 것만 읽기(서버 여러 대 가능) |
 | — | `007_create_admin_audit_logs.sql` — 순서 무관, 필요할 때 | 어드민 저장·초기화·학습에서 한 줄씩 |
@@ -422,4 +422,5 @@ Neon 콘솔 → SQL Editor 에서 읽기 전용으로 돌린다. 이메일이 �
 |---|---|---|
 | 2026-12-08 | RC-043 | 처음 작성(명명 규칙·확장성 원칙·표 10개·옮기기 계획·운영·체크리스트) |
 | 2026-12-08 | RC-045 | 0~1단계 적용(마이그레이션 실행기, `002` — 목표 열·유일 인덱스), 상태 표시 갱신 |
+| 2026-12-09 | RC-063 | 2·3단계 적용(`003`·`004` — 시즌·통산 누계·경기·결과·보유 스킨·코인 원장). 쓰기는 계정 저장(①)과 경기·원장(②) 두 트랜잭션(`pg_store.ts`, pg.Pool 은 연결을 빌려 begin…commit, ②가 6번 연달아 실패하면 버리고 로그). 읽기는 아직 `data`. 스킨 `source` 에 `migration` 추가 |
 | 2026-12-08 | RC-044 | 검토 보완: 줄임말 규칙에 맞게 `pass_hash`→`password_hash`·`pw_reset_at`→`password_reset_at`, 공통 열 예외 표(§1.3), DB 에 두지 않는 것(§3.1), 1단계 유일 인덱스 없음 ⚠️, 코드↔DB 대응표(§4.11), `jr_matches.end_reason`·기간 검사, 시즌 하나만 진행 검사, 순위·잔액 검사, 원장 `migration` 이유, `ix_jr_accounts__last_login_at`, 마이그레이션 동시 실행 잠금·되돌리기 브랜치, 확인 쿼리(§8) |

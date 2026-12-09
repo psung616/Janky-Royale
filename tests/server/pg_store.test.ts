@@ -81,7 +81,7 @@ describe('PgAccountStore (RC-041)', () => {
     failNext = 2;
     s.create(newAccount(1));
     await s.flush();
-    expect(s.info()).toMatchObject({ kind: 'postgres', pending: 1, lastError: 'connection terminated' });
+    expect(s.info()).toMatchObject({ kind: 'postgres', pending: 2, lastError: 'connection terminated' }); // 계정 + 가입 보너스 원장 (RC-063)
     await s.flush(); // 두 번째도 실패
     await s.flush(); // 이번엔 성공
     expect(s.info()).toEqual({ kind: 'postgres', pending: 0 });
@@ -134,7 +134,7 @@ describe('마이그레이션 (RC-045)', () => {
     s1.touchLogin(a.id, 7000);
     await s1.close();
     const versions = (await db.query<{ version: number }>('select version from jr_schema_migrations order by version')).rows.map((r) => r.version);
-    expect(versions).toEqual([1, 2]);
+    expect(versions).toEqual([1, 2, 3, 4]);
     const row = (await db.query<Record<string, unknown>>('select password_hash, coins, equipped_skin, last_login_at, password_reset_at, created_at from jr_accounts where id = $1', [a.id])).rows[0]!;
     expect(row.password_hash).toBe('scrypt$aa$bb');
     expect(row.coins).toBe(15);
@@ -144,7 +144,7 @@ describe('마이그레이션 (RC-045)', () => {
     expect((row.created_at as Date).getTime()).toBe(1001);
     // 다시 열어도 다시 돌지 않는다
     await PgAccountStore.open(db, quiet);
-    expect((await db.query('select * from jr_schema_migrations')).rows).toHaveLength(2);
+    expect((await db.query('select * from jr_schema_migrations')).rows).toHaveLength(4);
     await db.close();
   });
 
@@ -172,6 +172,126 @@ describe('마이그레이션 (RC-045)', () => {
     const row = (await db.query<Record<string, unknown>>('select coins, equipped_skin, last_login_at, created_at from jr_accounts')).rows[0]!;
     expect(row).toMatchObject({ coins: 77, equipped_skin: 'red', last_login_at: null });
     expect((row.created_at as Date).getTime()).toBe(1009);
+    await db.close();
+  });
+});
+
+describe('경기·누계·코인 원장 표 (RC-063, 마이그레이션 003·004)', () => {
+  it('예전 계정의 누계·스킨·잔액을 새 표로 옮긴다', async () => {
+    const db = new PGlite();
+    // 002 까지만 있던 DB (계정 하나: 3판 · 스킨 2개 · 코인 77)
+    const s0 = await PgAccountStore.open(db, quiet);
+    await s0.close();
+    await db.exec(`drop table jr_coin_transactions; drop table jr_account_skins; drop table jr_match_results; drop table jr_matches; drop table jr_account_stats; drop table jr_seasons;
+      delete from jr_schema_migrations where version >= 3;`);
+    const stats = { games: 3, wins: 1, top10: 2, kills: 7, damage: 900, bestPlacement: 1, playSec: 1500, coinsEarned: 260, lastPlayedAt: 5000 };
+    const old = { ...newAccount(9), id: 9, coins: 77, skin: 'red', skins: ['red', 'navy'], lastLoginAt: 0, pwResetAt: 0, stats, recent: [] };
+    await db.query(`insert into jr_accounts (id, login_id, email, nickname, data, coins) values (9, 'user9x', 'u9@example.com', '닉9', $1, 77)`, [JSON.stringify(old)]);
+    // 손으로 넣은 이상한 줄(스킨이 null·누계 없음)도 마이그레이션을 막지 않는다
+    await db.query(`insert into jr_accounts (id, login_id, email, nickname, data) values (10, 'user10x', 'u10@example.com', '닉10', $1)`, [JSON.stringify({ ...newAccount(10), id: 10, skins: null, stats: null })]);
+    const s = await PgAccountStore.open(db, quiet);
+    const st = (await db.query<Record<string, unknown>>('select * from jr_account_stats')).rows;
+    expect(st).toHaveLength(1);
+    expect(st[0]).toMatchObject({ account_id: 9, season_id: 0, games: 3, wins: 1, top10_count: 2, kills: 7, best_placement: 1, play_sec: 1500 });
+    expect((await db.query('select skin_id, source from jr_account_skins order by skin_id')).rows).toEqual([{ skin_id: 'navy', source: 'migration' }, { skin_id: 'red', source: 'migration' }]);
+    expect((await db.query('select delta, balance_after, reason from jr_coin_transactions')).rows).toEqual([{ delta: 77, balance_after: 77, reason: 'migration' }]);
+    expect((await db.query('select id, name from jr_seasons')).rows).toEqual([{ id: 0, name: '통산' }]);
+    await s.close();
+    await db.close();
+  });
+
+  it('경기가 끝나면 경기·결과·보상 원장·통산 누계를 한 번에 쓴다 (가입 보너스·스킨 구매도 원장에)', async () => {
+    const db = new PGlite();
+    const store = await PgAccountStore.open(db, quiet);
+    const auth = new AuthService(store, { send: async () => {}, real: false } as never, {} as never);
+    const a = store.create(newAccount(1)); // 가입 코인 10
+    const b = store.create({ ...newAccount(2), coins: 0 });
+    const balances = auth.finishMatch(
+      { seed: 42, startedAt: 1_000_000, endedAt: 1_600_000, humanCount: 3, botCount: 47, endReason: 'last', winnerAccountId: a.id },
+      [
+        { result: { accountId: a.id, placement: 1, kills: 5, damage: 400, survivedSec: 600, coins: 120, skin: 'red' }, record: { ...match, coins: 120 }, rewardMeta: { participation: 20, kills: 50, placement: 50 } },
+        { result: { accountId: b.id, placement: 7, kills: 0, damage: 30, survivedSec: 40, coins: 0, skin: null }, record: { ...match, placement: 7, kills: 0, coins: 0 } },
+      ],
+    );
+    expect(balances.get(a.id)).toBe(130);
+    expect(store.buySkin(a.id, 'navy', 100)).toBe(true);
+    await store.close();
+    const m = (await db.query<Record<string, unknown>>('select * from jr_matches')).rows;
+    expect(m).toHaveLength(1);
+    expect(m[0]).toMatchObject({ seed: 42, human_count: 3, bot_count: 47, end_reason: 'last', winner_account_id: a.id, mode: 'solo', season_id: 0 });
+    const res = (await db.query('select account_id, placement, coins_earned, skin from jr_match_results order by placement')).rows;
+    expect(res).toEqual([{ account_id: a.id, placement: 1, coins_earned: 120, skin: 'red' }, { account_id: b.id, placement: 7, coins_earned: 0, skin: null }]);
+    const coins = (await db.query('select account_id, delta, balance_after, reason, ref_type, ref_id, meta from jr_coin_transactions order by id')).rows;
+    expect(coins).toEqual([
+      { account_id: a.id, delta: 10, balance_after: 10, reason: 'signup_bonus', ref_type: null, ref_id: null, meta: {} },
+      { account_id: a.id, delta: 120, balance_after: 130, reason: 'match_reward', ref_type: 'match', ref_id: String(m[0]!.id), meta: { participation: 20, kills: 50, placement: 50 } },
+      { account_id: a.id, delta: -100, balance_after: 30, reason: 'skin_purchase', ref_type: 'skin', ref_id: 'navy', meta: {} },
+    ]);
+    expect((await db.query('select account_id, skin_id, source, price_coins from jr_account_skins')).rows).toEqual([{ account_id: a.id, skin_id: 'navy', source: 'purchase', price_coins: 100 }]);
+    const st = (await db.query('select account_id, games, wins, kills from jr_account_stats order by account_id')).rows;
+    expect(st).toEqual([{ account_id: a.id, games: 1, wins: 1, kills: 4 }, { account_id: b.id, games: 1, wins: 0, kills: 0 }]);
+    await db.close();
+  });
+
+  it('원장 쓰기가 실패해도 계정은 저장되고, 원장은 되돌린 뒤 다시 써서 한 줄만', async () => {
+    const db = new PGlite();
+    let failCoins = 1;
+    const flaky: SqlClient = {
+      exec: (sql) => db.exec(sql),
+      query: async (text, params) => {
+        if (failCoins > 0 && text.includes('insert into jr_coin_transactions')) {
+          failCoins--;
+          throw new Error('connection terminated');
+        }
+        return db.query(text, params);
+      },
+    };
+    const store = await PgAccountStore.open(flaky, quiet);
+    store.create(newAccount(1));
+    await store.flush(); // 원장에서 실패 → 계정은 따로 저장됨
+    expect((await db.query('select id from jr_accounts')).rows).toHaveLength(1);
+    expect((await db.query('select id from jr_coin_transactions')).rows).toHaveLength(0);
+    await store.flush();
+    expect((await db.query('select id from jr_accounts')).rows).toHaveLength(1);
+    expect((await db.query('select delta from jr_coin_transactions')).rows).toEqual([{ delta: 10 }]);
+    await store.close();
+    await db.close();
+  });
+
+  it('끝난 이유 humansOut 은 humans_out 으로, 같은 계정이 두 번이면 한 줄만', async () => {
+    const db = new PGlite();
+    const store = await PgAccountStore.open(db, quiet);
+    const auth = new AuthService(store, { send: async () => {}, real: false } as never, {} as never);
+    const a = store.create(newAccount(1));
+    const row = { result: { accountId: a.id, placement: 3, kills: 1, damage: 50, survivedSec: 100, coins: 30, skin: null }, record: { ...match, placement: 3, coins: 30 } };
+    const bal = auth.finishMatch({ seed: 7, startedAt: 1000, endedAt: 2000, humanCount: 2, botCount: 48, endReason: 'humansOut', winnerAccountId: null }, [row, row]);
+    expect(bal.get(a.id)).toBe(40); // 보상은 한 번만
+    await store.close();
+    expect((await db.query('select end_reason from jr_matches')).rows).toEqual([{ end_reason: 'humans_out' }]);
+    expect((await db.query('select account_id from jr_match_results')).rows).toHaveLength(1);
+    await db.close();
+  });
+
+  it('같은 기록이 계속 실패하면 버리고(로그) 계정 저장은 막히지 않는다', async () => {
+    const db = new PGlite();
+    const logs: string[] = [];
+    const flaky: SqlClient = {
+      exec: (sql) => db.exec(sql),
+      query: async (text, params) => {
+        if (text.includes('insert into jr_matches')) throw new Error('나쁜 데이터');
+        return db.query(text, params);
+      },
+    };
+    const store = await PgAccountStore.open(flaky, { ...quiet, log: (m) => logs.push(m) });
+    const a = store.create({ ...newAccount(1), coins: 0 });
+    store.recordMatchSet({ seed: 1, startedAt: 1, endedAt: 2, humanCount: 1, botCount: 0, endReason: 'last', winnerAccountId: null }, []);
+    for (let i = 0; i < 6; i++) await store.flush();
+    expect(logs.some((l) => l.includes('버림'))).toBe(true);
+    store.setSkin(a.id, 'red');
+    await store.flush();
+    expect(store.info()).toEqual({ kind: 'postgres', pending: 0 });
+    expect((await db.query('select equipped_skin from jr_accounts')).rows).toEqual([{ equipped_skin: 'red' }]);
+    await store.close();
     await db.close();
   });
 });

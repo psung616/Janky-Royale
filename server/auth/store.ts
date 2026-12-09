@@ -32,6 +32,50 @@ export interface Account {
   resetExpires?: number;
 }
 
+/** 코인 원장 이유 (database.md §4.9) */
+export type CoinReason = 'match_reward' | 'skin_purchase' | 'signup_bonus' | 'admin_adjust' | 'migration';
+
+/** 경기 한 판 (jr_matches 한 줄, RC-063) — 시각은 ms */
+export interface MatchInfo {
+  seed: number;
+  startedAt: number;
+  endedAt: number;
+  humanCount: number;
+  botCount: number;
+  endReason: string | null;
+  winnerAccountId: number | null;
+  serverVersion?: string;
+  meta?: Record<string, unknown>;
+}
+
+/** 경기 한 판의 회원 결과 (jr_match_results 한 줄) */
+export interface MatchResultRow {
+  accountId: number;
+  placement: number;
+  kills: number;
+  damage: number;
+  survivedSec: number;
+  coins: number;
+  skin: string | null;
+}
+
+/**
+ * DB 원장·경기 표로 가는 일 (RC-063). 계정(메모리)은 그대로 원본이고, 이것은 '무슨 일이 있었나' 기록.
+ * PgAccountStore 만 쓴다 — 파일 저장소(개발·테스트)는 버린다.
+ */
+export type LedgerEvent =
+  | { type: 'coin'; accountId: number; delta: number; balanceAfter: number; reason: CoinReason; refType?: 'match' | 'skin'; refId?: string; matchKey?: number; meta?: Record<string, unknown>; at: number }
+  | { type: 'skin'; accountId: number; skinId: string; price: number; at: number }
+  | { type: 'match'; key: number; info: MatchInfo; results: MatchResultRow[] };
+
+/** 코인을 바꿀 때 원장에 같이 남길 것 */
+export interface CoinRef {
+  reason?: CoinReason;
+  /** 같은 저장소의 recordMatchSet 이 돌려준 번호 (DB 에서 jr_matches.id 로 바뀐다) */
+  matchKey?: number;
+  meta?: Record<string, unknown>;
+}
+
 export interface Session {
   /** 토큰의 sha256 (토큰 자체는 저장하지 않는다) */
   hash: string;
@@ -58,8 +102,10 @@ export interface AccountStore {
   all(): readonly Account[];
   /** 이 계정의 살아 있는 로그인 수 */
   sessionCount(accountId: number): number;
-  /** 코인을 더하고(음수면 뺀다) 새 잔액을 돌려준다 */
-  addCoins(id: number, delta: number): number;
+  /** 코인을 더하고(음수면 뺀다) 새 잔액을 돌려준다. ref = 원장 이유(기본 경기 보상) */
+  addCoins(id: number, delta: number, ref?: CoinRef): number;
+  /** 경기 한 판을 기록할 번호를 받는다 (DB 면 jr_matches·jr_match_results 로, RC-063) */
+  recordMatchSet(info: MatchInfo, results: MatchResultRow[]): number;
   /** 코인을 price 만큼 내고 스킨을 얻는다. 잔액이 모자라거나 이미 있으면 false */
   buySkin(id: number, skin: string, price: number): boolean;
   setSkin(id: number, skin: string): void;
@@ -114,6 +160,9 @@ export abstract class MemoryAccountStore implements AccountStore {
   protected abstract accountChanged(a: Account): void;
   /** 이 로그인(해시)들이 새로 생기거나 없어졌다 */
   protected abstract sessionsChanged(hashes: readonly string[]): void;
+  /** 원장·경기 기록 (RC-063). 기본은 버린다 — DB 저장소만 덮어쓴다 */
+  protected ledger(_e: LedgerEvent): void {}
+  private matchKeys = 0;
 
   byEmail(email: string) {
     return this.data.accounts.find((a) => a.email === email);
@@ -132,6 +181,7 @@ export abstract class MemoryAccountStore implements AccountStore {
     const acc: Account = { ...a, id: this.data.accounts.reduce((m, x) => Math.max(m, x.id), 0) + 1, stats: emptyStats(), recent: [], lastLoginAt: 0, pwResetAt: 0 };
     this.data.accounts.push(acc);
     this.accountChanged(acc);
+    if (acc.coins > 0) this.ledger({ type: 'coin', accountId: acc.id, delta: acc.coins, balanceAfter: acc.coins, reason: 'signup_bonus', at: Date.now() });
     return acc;
   }
   setPassword(id: number, passHash: string): void {
@@ -175,12 +225,24 @@ export abstract class MemoryAccountStore implements AccountStore {
     const now = Date.now();
     return this.data.sessions.filter((s) => s.accountId === accountId && s.expires > now).length;
   }
-  addCoins(id: number, delta: number): number {
+  addCoins(id: number, delta: number, ref: CoinRef = {}): number {
     const a = this.byId(id);
     if (!a) return 0;
+    const before = a.coins;
     a.coins = Math.max(0, a.coins + delta);
     this.accountChanged(a);
+    if (a.coins !== before) {
+      this.ledger({
+        type: 'coin', accountId: id, delta: a.coins - before, balanceAfter: a.coins, reason: ref.reason ?? 'match_reward',
+        ...(ref.matchKey !== undefined ? { refType: 'match' as const, matchKey: ref.matchKey } : {}), ...(ref.meta ? { meta: ref.meta } : {}), at: Date.now(),
+      });
+    }
     return a.coins;
+  }
+  recordMatchSet(info: MatchInfo, results: MatchResultRow[]): number {
+    const key = ++this.matchKeys;
+    this.ledger({ type: 'match', key, info, results });
+    return key;
   }
   buySkin(id: number, skin: string, price: number): boolean {
     const a = this.byId(id);
@@ -188,6 +250,9 @@ export abstract class MemoryAccountStore implements AccountStore {
     a.coins -= price;
     a.skins.push(skin);
     this.accountChanged(a);
+    const at = Date.now();
+    if (price > 0) this.ledger({ type: 'coin', accountId: id, delta: -price, balanceAfter: a.coins, reason: 'skin_purchase', refType: 'skin', refId: skin, at });
+    this.ledger({ type: 'skin', accountId: id, skinId: skin, price, at });
     return true;
   }
   setSkin(id: number, skin: string): void {
