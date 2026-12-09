@@ -17,6 +17,9 @@ interface QueuedInput {
   act: Action[];
 }
 
+/** 왕복 지연을 재는 간격 (RC-059) */
+const PING_EVERY_MS = 2000;
+
 interface Client {
   ws: WebSocket;
   /** 접속 번호 (대기실 목록에서 '나' 표시용) */
@@ -31,6 +34,10 @@ interface Client {
   client: ClientInfo | null;
   /** 로그인한 회원이면 계정 번호 (게스트는 null) — 나중에 전적 저장에 쓴다 */
   accountId: number | null;
+  /** 왕복 지연 재기 (RC-059): 마지막 ping 번호·보낸 시각(ms), 부드럽게 한 왕복 지연(초, 0 = 아직 모름) */
+  pingN: number;
+  pingAt: number;
+  rtt: number;
 }
 
 /** 서버 로그용 접속 환경 글자: 예) '앱·모바일' */
@@ -93,6 +100,7 @@ export class Room {
     this.auth = auth;
     this.settings = settings;
     setInterval(() => this.update(), 1000 / DATA.match.tickRate / 2);
+    setInterval(() => this.pingAll(), PING_EVERY_MS);
   }
 
   /** 다음 경기 설정 (진행 중인 경기는 시작할 때의 값 this.match.data) */
@@ -160,12 +168,22 @@ export class Room {
   }
 
   connect(ws: WebSocket): void {
-    const c: Client = { ws, id: this.nextClientId++, name: null, ready: false, playerId: null, queue: [], ack: 0, client: null, accountId: null };
+    const c: Client = { ws, id: this.nextClientId++, name: null, ready: false, playerId: null, queue: [], ack: 0, client: null, accountId: null, pingN: 0, pingAt: 0, rtt: 0 };
     this.clients.add(c);
     ws.on('message', (data) => this.onMessage(c, data.toString()));
     ws.on('close', () => this.disconnect(c));
     ws.on('error', () => ws.close());
     this.send(c, { t: 'welcome', v: PROTOCOL_VERSION, id: c.id });
+  }
+
+  /** 모든 접속에 ping (RC-059) — 답(pong)이 오면 왕복 지연을 잰다 */
+  private pingAll(): void {
+    const now = performance.now();
+    for (const c of this.clients) {
+      c.pingN++;
+      c.pingAt = now;
+      this.send(c, { t: 'ping', n: c.pingN, rtt: Math.round(c.rtt * 1000) });
+    }
   }
 
   private send(c: Client, msg: ServerMsg): void {
@@ -224,6 +242,11 @@ export class Room {
       // 경기가 끝난 뒤 결과 화면에서 모두 나갔으면 기다리지 않고 대기실로
       if (this.state === 'post' && this.playing().length === 0) this.toLobby();
       else this.broadcastLobby();
+    } else if (msg.t === 'pong') {
+      // 지난 ping 의 답만 (늦게 온 옛 답은 버림). 튀는 값에 덜 흔들리게 부드럽게
+      if (msg.n !== c.pingN) return;
+      const sample = Math.min(2, (performance.now() - c.pingAt) / 1000);
+      c.rtt = c.rtt === 0 ? sample : c.rtt * 0.7 + sample * 0.3;
     } else if (msg.t === 'input' && c.playerId !== null) {
       const { t: _t, act, ...input } = msg;
       if (input.seq <= c.ack) return;
@@ -405,6 +428,7 @@ export class Room {
       if (c.playerId === null) continue;
       const p = m.players[c.playerId - 1];
       if (!p || p.bot) continue;
+      p.rtt = c.rtt; // 지연 보정 상한 (RC-059)
       const q = c.queue.shift();
       if (q) {
         p.input = q.input;

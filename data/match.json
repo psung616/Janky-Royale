@@ -2,6 +2,12 @@
   "tickRate": 30,
   "snapshotRate": 15,
   "maxPlayers": 50,
+  "lagComp": {
+    "maxRewindSec": 0.35,
+    "interpSec": 0.12,
+    "slackSec": 0.06,
+    "historySec": 0.5
+  },
   "features": {
     "postures": true
   },

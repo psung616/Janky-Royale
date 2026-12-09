@@ -31,6 +31,8 @@ export interface PlayerInput {
   sprint: boolean;
   /** 원하는 자세 (RC-054) — 서버가 resolvePose 로 정한다 */
   pose?: number;
+  /** 이 입력을 보낼 때 화면이 다른 사람을 그리던 경기 시각 (지연 보정, RC-059). 봇·옛 화면은 없음 */
+  vt?: number;
 }
 
 export interface WeaponSlot {
@@ -88,6 +90,8 @@ export interface Player {
   pickItem: number;
   /** 마지막으로 꺼내 든 총 id — 바뀌면 그 총의 drawSec 동안 못 쏨 (RC-058) */
   drawnId: string | null;
+  /** 서버가 잰 왕복 지연(초, RC-059) — 지연 보정 상한. 봇은 0 */
+  rtt: number;
   healRef: string | null;
   prevFire: boolean;
   kills: number;
@@ -137,6 +141,8 @@ export interface Match {
   map: MapData;
   phase: 'plane' | 'playing' | 'ended';
   time: number;
+  /** 지연 보정용 최근 위치 기록 (RC-059): 틱마다 한 칸, historySec 만큼 */
+  hist: HistFrame[];
   plane: PlaneState;
   zone: ZoneState;
   players: Player[];
@@ -236,6 +242,7 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
     map,
     phase: 'plane',
     time: 0,
+    hist: [],
     plane,
     zone: createZone(data.match.zone, rng, half),
     players: [],
@@ -279,6 +286,7 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
       pickLeft: 0,
       pickItem: -1,
       drawnId: null,
+      rtt: 0,
       healRef: null,
       prevFire: false,
       kills: 0,
@@ -489,6 +497,116 @@ function applyDamage(m: Match, victim: Player, raw: number, by: Player | null, w
   if (victim.hp <= 0) killPlayer(m, victim, by, weapon, head);
 }
 
+// ---- 지연 보정 (RC-059, gear_design §2.4) ----
+/** 한 틱의 위치 기록: 사람마다 HIST_FIELDS 칸 (x, z, alt, yaw, pitch, pose, 총 듦, 땅 위) */
+export interface HistFrame {
+  t: number;
+  s: Float32Array;
+}
+const HIST_FIELDS = 8;
+
+/** 틱 끝에 모든 사람의 위치를 기록 (오래된 것은 버림) */
+function recordHistory(m: Match): void {
+  const lc = m.data.match.lagComp;
+  if (!lc) return;
+  const n = m.players.length;
+  const keep = Math.ceil(lc.historySec * m.data.match.tickRate) + 2;
+  const old = m.hist.length >= keep ? m.hist.shift()! : null;
+  const s = old && old.s.length === n * HIST_FIELDS ? old.s : new Float32Array(n * HIST_FIELDS);
+  for (let i = 0; i < n; i++) {
+    const p = m.players[i]!;
+    const o = i * HIST_FIELDS;
+    s[o] = p.x;
+    s[o + 1] = p.z;
+    s[o + 2] = p.alt;
+    s[o + 3] = p.yaw;
+    s[o + 4] = p.pitch;
+    s[o + 5] = p.pose;
+    s[o + 6] = currentWeapon(p) ? 1 : 0;
+    s[o + 7] = p.life === 'ground' ? 1 : 0;
+  }
+  m.hist.push({ t: m.time, s });
+}
+
+/**
+ * 이 사람이 쏠 때 되돌릴 시간(초): 경기 시각 − 화면이 보던 시각(vt).
+ * 상한 = min(maxRewindSec, 잰 왕복 지연 + 보간 시간 + 여유) — 일부러 vt 를 옛날로 보내는 꼼수를 막는다. 봇·vt 없음 = 0
+ */
+export function rewindFor(m: Match, p: Player): number {
+  const lc = m.data.match.lagComp;
+  const vt = p.input.vt;
+  if (!lc || p.bot || vt === undefined || !Number.isFinite(vt)) return 0;
+  const cap = Math.min(lc.maxRewindSec, p.rtt + lc.interpSec + lc.slackSec);
+  return Math.max(0, Math.min(cap, m.time - vt));
+}
+
+interface PastState {
+  x: number;
+  z: number;
+  alt: number;
+  yaw: number;
+  pitch: number;
+  pose: number;
+  gun: boolean;
+}
+const PAST: PastState = { x: 0, z: 0, alt: 0, yaw: 0, pitch: 0, pose: 0, gun: false };
+
+/** rewind 초 전의 위치(기록 두 칸 사이를 이어서). 그때 땅 위가 아니었으면 null. 되돌림 0 이거나 기록이 없으면 지금 */
+function rewound(m: Match, o: Player, rewind: number): PastState | null {
+  const now = (): PastState => {
+    PAST.x = o.x;
+    PAST.z = o.z;
+    PAST.alt = o.alt;
+    PAST.yaw = o.yaw;
+    PAST.pitch = o.pitch;
+    PAST.pose = o.pose;
+    PAST.gun = !!currentWeapon(o);
+    return PAST;
+  };
+  const h = m.hist;
+  if (rewind <= 0 || h.length === 0) return now();
+  const t = m.time - rewind;
+  // 이번 틱의 기록은 아직 없다 — 가장 새 기록보다 뒤면 그 기록과 지금 사이
+  let a: HistFrame | undefined;
+  let b: HistFrame | undefined;
+  for (let i = h.length - 1; i >= 0; i--) {
+    if (h[i]!.t <= t) {
+      a = h[i];
+      b = h[i + 1];
+      break;
+    }
+  }
+  if (!a) a = h[0]!; // 기록보다 더 옛날 → 가장 오래된 기록
+  const i = (o.id - 1) * HIST_FIELDS;
+  if (i + HIST_FIELDS > a.s.length) return now();
+  if (a.s[i + 7] !== 1) return null;
+  if (!b) {
+    // a 와 지금 사이
+    const k = m.time > a.t ? Math.max(0, Math.min(1, (t - a.t) / (m.time - a.t))) : 1;
+    const cur = { ...now() };
+    PAST.x = a.s[i]! + (cur.x - a.s[i]!) * k;
+    PAST.z = a.s[i + 1]! + (cur.z - a.s[i + 1]!) * k;
+    PAST.alt = a.s[i + 2]! + (cur.alt - a.s[i + 2]!) * k;
+    PAST.yaw = lerpAngle(a.s[i + 3]!, cur.yaw, k);
+    PAST.pitch = a.s[i + 4]! + (cur.pitch - a.s[i + 4]!) * k;
+    PAST.pose = k < 0.5 ? a.s[i + 5]! : cur.pose;
+    PAST.gun = k < 0.5 ? a.s[i + 6] === 1 : cur.gun;
+    return PAST;
+  }
+  if (b.s[i + 7] !== 1) return null;
+  const k = b.t > a.t ? Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t))) : 0;
+  PAST.x = a.s[i]! + (b.s[i]! - a.s[i]!) * k;
+  PAST.z = a.s[i + 1]! + (b.s[i + 1]! - a.s[i + 1]!) * k;
+  PAST.alt = a.s[i + 2]! + (b.s[i + 2]! - a.s[i + 2]!) * k;
+  PAST.yaw = lerpAngle(a.s[i + 3]!, b.s[i + 3]!, k);
+  PAST.pitch = a.s[i + 4]! + (b.s[i + 4]! - a.s[i + 4]!) * k;
+  PAST.pose = (k < 0.5 ? a : b).s[i + 5]!;
+  PAST.gun = (k < 0.5 ? a : b).s[i + 6] === 1;
+  return PAST;
+}
+
+const lerpAngle = (a: number, b: number, k: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+
 /** 부위 판정에 쓰는 캡슐 (매번 새로 만들지 않게 하나를 다시 씀) */
 const CAPS: Capsule[] = [];
 
@@ -518,6 +636,7 @@ function fire(m: Match, p: Player): void {
   const oz = p.z;
   const spread = def.spread * myPose.spreadMul; // 앉으면 ×0.8, 엎드리면 ×0.6 (RC-054)
   const hb = hitboxConfig(cfg);
+  const rewind = rewindFor(m, p);
   for (let k = 0; k < def.pellets; k++) {
     const yaw = p.yaw + (m.rng.next() * 2 - 1) * spread;
     const pitch = p.pitch + (m.rng.next() * 2 - 1) * spread * 0.6;
@@ -531,8 +650,11 @@ function fire(m: Match, p: Player): void {
     let part: Part = PART_TORSO;
     for (const o of m.players) {
       if (o === p || o.life !== 'ground') continue;
-      if (rayCylinder(ox, oy, oz, dx, dy, dz, o.x, o.z, BROAD_RADIUS, o.alt, o.alt + BROAD_HEIGHT) >= best) continue;
-      const hit = rayBody(ox, oy, oz, dx, dy, dz, bodyCapsules(CAPS, o.x, o.z, o.alt, o.yaw, o.pitch, o.pose, currentWeapon(o) ? 'gun' : 'other', hb));
+      // 지연 보정 (RC-059): 쏜 사람이 보던 시점의 위치·자세 (기록이 없거나 되돌림 0 이면 지금)
+      const s = rewound(m, o, rewind);
+      if (!s) continue;
+      if (rayCylinder(ox, oy, oz, dx, dy, dz, s.x, s.z, BROAD_RADIUS, s.alt, s.alt + BROAD_HEIGHT) >= best) continue;
+      const hit = rayBody(ox, oy, oz, dx, dy, dz, bodyCapsules(CAPS, s.x, s.z, s.alt, s.yaw, s.pitch, s.pose, s.gun ? 'gun' : 'other', hb));
       if (hit.t < best) {
         best = hit.t;
         target = o;
@@ -703,6 +825,7 @@ export function stepMatch(m: Match, dt: number): void {
   for (const p of m.players) stepPlayer(m, p, dt);
 
   if (m.phase === 'plane' && m.players.every((p) => p.life !== 'plane')) m.phase = 'playing';
+  recordHistory(m);
 
   const z = m.zone;
   const before = `${z.phase}:${z.stage}`;

@@ -8,7 +8,7 @@ import type { LifeState } from './movement.ts';
 import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -28,7 +28,10 @@ export type ClientMsg =
   | { t: 'spectate' }
   /** 경기 도중 나가기 (탈락 처리 후 대기실로) */
   | { t: 'leave' }
-  | { t: 'input'; seq: number; mx: number; mz: number; yaw: number; pitch: number; fire: boolean; sprint: boolean; act?: Action[]; pose?: number };
+  /** vt = 이 입력을 보낼 때 화면이 다른 사람을 그리던 경기 시각 (지연 보정, RC-059) */
+  | { t: 'input'; seq: number; mx: number; mz: number; yaw: number; pitch: number; fire: boolean; sprint: boolean; act?: Action[]; pose?: number; vt?: number }
+  /** 서버 ping 에 바로 답함 (왕복 지연 재기, RC-059) */
+  | { t: 'pong'; n: number };
 
 // ---- 서버 → 클라이언트 ----
 export interface RosterInfo {
@@ -107,6 +110,8 @@ export interface ResultRow {
 
 export type ServerMsg =
   | { t: 'welcome'; v: number; id: number }
+  /** 왕복 지연 재기 (RC-059): 받으면 바로 pong. rtt = 서버가 잰 지난 왕복 지연(ms, 화면 표시용) */
+  | { t: 'ping'; n: number; rtt: number }
   | { t: 'error'; message: string }
   | ({ t: 'lobby' } & LobbyInfo)
   | { t: 'start'; seed: number; roster: RosterInfo[]; items: Item[]; you: number | null; plane: [number, number, number, number] }
@@ -208,6 +213,10 @@ export function parseClientMsg(raw: string): ClientMsg | null {
   if (m.t === 'ready') return { t: 'ready', ready: m.ready === true };
   if (m.t === 'spectate') return { t: 'spectate' };
   if (m.t === 'leave') return { t: 'leave' };
+  if (m.t === 'pong') {
+    const n = num(m.n, 0, Number.MAX_SAFE_INTEGER);
+    return n === null ? null : { t: 'pong', n: Math.floor(n) };
+  }
   if (m.t === 'input') {
     const seq = num(m.seq, 0, Number.MAX_SAFE_INTEGER);
     const mx = num(m.mx, -1, 1);
@@ -217,7 +226,8 @@ export function parseClientMsg(raw: string): ClientMsg | null {
     if (seq === null || mx === null || mz === null || yaw === null || pitch === null) return null;
     const act = Array.isArray(m.act) ? (m.act.filter((a) => ACTIONS.includes(a as Action)).slice(0, 6) as Action[]) : undefined;
     const pose = m.pose === 1 || m.pose === 2 ? m.pose : 0;
-    return { t: 'input', seq: Math.floor(seq), mx, mz, yaw, pitch, fire: m.fire === true, sprint: m.sprint === true, ...(act?.length ? { act } : {}), ...(pose ? { pose } : {}) };
+    const vt = m.vt === undefined ? null : num(m.vt, 0, 1e7);
+    return { t: 'input', seq: Math.floor(seq), mx, mz, yaw, pitch, fire: m.fire === true, sprint: m.sprint === true, ...(act?.length ? { act } : {}), ...(pose ? { pose } : {}), ...(vt !== null ? { vt } : {}) };
   }
   return null;
 }

@@ -619,7 +619,7 @@ export class World {
   /** 3인칭 카메라: 대상 뒤 위쪽에서 앞을 본다 */
   private camDist: number = CAMERA.distance;
   private readonly sky = new Sky();
-  private readonly perf = new PerfOverlay();
+  readonly perf = new PerfOverlay();
   private post: PostFx | null = null;
   private postLoading = false;
   private wantPost = false;

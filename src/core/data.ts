@@ -63,6 +63,12 @@ export type BuildingKindName = 'house' | 'shop' | 'warehouse' | 'office' | 'apar
 export interface MatchConfig {
   /** 배경음악 선택 (RC-051) — 화면은 /api/status 로 받는다 */
   audio?: { bgm?: Record<string, string> };
+  /**
+   * 지연 보정 (RC-059, gear_design §2.4): 쏜 사람이 보던 시점으로 되돌린 위치로 판정.
+   * 되돌림 = 경기 시각 − 화면이 보던 시각(input.vt), 단 (핑 + interpSec + slackSec) 와 maxRewindSec 를 넘지 않음.
+   * interpSec 는 화면이 다른 사람을 과거로 보간하는 시간(main.ts 도 이 값을 씀), historySec 만큼 위치를 보관
+   */
+  lagComp?: { maxRewindSec: number; interpSec: number; slackSec: number; historySec: number };
   /** 단계별 기능 스위치 (gear_design.md §10.2) — 덜 된 기능은 꺼 둔다 */
   features?: { postures?: boolean };
   tickRate: number;
@@ -277,6 +283,8 @@ export function validateData(d: GameData): string[] {
   errors.push(...validateBgm(d.match.audio?.bgm));
   errors.push(...validatePostures(d.match.player.postures));
   errors.push(...validateHitbox(d.match.player.hitbox));
+  const lc = d.match.lagComp;
+  if (lc && !(lc.maxRewindSec >= 0 && lc.interpSec >= 0 && lc.slackSec >= 0 && lc.historySec >= lc.maxRewindSec)) errors.push('match.lagComp: 0 이상, historySec ≥ maxRewindSec');
   if (!d.items.melee[FISTS]) errors.push('melee.fists(주먹) 정의 없음');
   if (d.items.spawnWeights[`melee:${FISTS}`]) errors.push('주먹은 바닥에 스폰되면 안 됨');
   for (const [id, w] of Object.entries(d.items.melee)) if (w.range <= 0 || w.interval <= 0 || w.arc <= 0 || (w.tapInterval !== undefined && !(w.tapInterval > 0))) errors.push(`melee ${id}: 수치 오류`);

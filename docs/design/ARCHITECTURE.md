@@ -89,15 +89,16 @@ tests/server/    Vitest (auth.test.ts, admin.test.ts — 서버 tsconfig 로 타
 - 이동: `alt` = 발 높이. 서 있을 때(`vy = 0`) `stepHeight`(0.5m) 안에서 오르내리며 붙어 가고, 발밑이 비거나 점프하면 `vy` + 중력. 머리 위에 장애물이 있으면 못 오른다. 몸 높이(1.8m) 범위와 겹치는 장애물만 막는다(머리 위 바닥판 아래로는 지나감).
 - 사격: 눈(자세 눈높이, `poseDims`)에서 yaw·pitch(+퍼짐) 방향 광선 → 장애물(경사로 제외)·땅(y=0)·사람 부위 캡슐 중 가장 가까운 것. 사람은 `src/core/hitbox.ts`(RC-056) — 머리 구·몸통·팔 2·다리 2 캡슐(자세·조준 각·든 것 반영), 넓은 원기둥으로 먼저 거른 뒤 정밀 판정, 먼저 맞은 부위 하나. 피해 = 무기 `headDamage` × 부위 배율(`player.hitbox.zones`), 저격 맨머리 한 방, 조끼는 몸통만.
 - 근접: 높이 차 ≤ `meleeHeight` + 3D 시야. 줍기: 높이 차 ≤ `pickupHeight`(같은 층).
+- 지연 보정(RC-059): `stepMatch` 에서 모든 사람을 움직인 직후(자기장 처리 전) 모든 사람의 위치·자세·조준 각을 `m.hist` 에 한 칸씩(0.5초). 사격 때 `rewindFor` = min(경기 시각 − input.vt, 0.35, rtt + 0.12 + 0.06)만큼 되돌린 상태(`rewound`, 두 칸 사이 보간)로 캡슐 판정. 벽은 그대로, 쏜 사람 위치는 지금. 봇은 0 → 난수·결과 그대로
 - 3인칭 조준: 카메라가 어깨 너머라, 화면 가운데 광선이 맞는 지점을 구해 **눈에서 그 지점으로의 각**을 서버에 보낸다.
 
 ## 한 틱 (`stepMatch`)
 수송기 이동 → 봇 생각(입력 채움) → 플레이어별: 액션(줍기·장전·회복·교체·점프) → 이동(stepBody) → 타이머 → 사격·근접 → 자기장 진행·피해 → 종료 판정(생존자 1명 이하 또는 사람 전원 탈락).
 이벤트(`shot`·`melee`·`hit`·`kill`·`itemAdd/Del`·`zone`·`jump`·`land`…)는 `m.events` 에 쌓이고 서버가 스냅숏마다 꺼낸다.
 
-## 네트워크 (D-009, 프로토콜 v13)
-- C→S: `hello{v,name,client{kind:web|app,device:pc|mobile}}`, `ready{ready}`, `spectate`, `leave`, `input{seq,mx,mz,yaw,pitch,fire,sprint,act?,pose?}` (30Hz, pose = 원하는 자세 1 앉기·2 엎드리기 — 서버가 `resolvePose` 로 정함, RC-054). `act` 의 `jump` 는 수송기 강하이자 땅 점프, `attack` 은 클릭 한 번(RC-055 — 근접·주먹은 클릭마다 한 번 휘두름, 30Hz 사이의 짧은 클릭도 놓치지 않게 행동으로 보냄. 서버는 `tapInterval` 안의 클릭을 1방까지 저장)
-- S→C: `welcome{v,id}`, `lobby{players[{id,name,state,client?}],countdown,matchRunning,maxPlayers,match}`, `start{seed,roster[{id,name,color,bot,client?}],items,you,plane}`, `snap{time,phase,alive,plane,zone,p[],ev[],me?}` (RC-056: `ev` 의 shot 에 `part` = 맞은 부위 0 머리·1 몸통·2 팔·3 다리·−1 빗나감, kill 에 `head`), `end{winner,reason,results}`
+## 네트워크 (D-009, 프로토콜 v14)
+- C→S: `hello{v,name,client{kind:web|app,device:pc|mobile}}`, `ready{ready}`, `spectate`, `leave`, `input{seq,mx,mz,yaw,pitch,fire,sprint,act?,pose?,vt?}`(vt = 화면이 다른 사람을 그리던 경기 시각, RC-059)·`pong{n}` (30Hz, pose = 원하는 자세 1 앉기·2 엎드리기 — 서버가 `resolvePose` 로 정함, RC-054). `act` 의 `jump` 는 수송기 강하이자 땅 점프, `attack` 은 클릭 한 번(RC-055 — 근접·주먹은 클릭마다 한 번 휘두름, 30Hz 사이의 짧은 클릭도 놓치지 않게 행동으로 보냄. 서버는 `tapInterval` 안의 클릭을 1방까지 저장)
+- S→C: `welcome{v,id}`, `ping{n,rtt}`(2초마다, 받으면 바로 pong — 서버가 왕복 지연을 재 지연 보정 상한에 씀, RC-059), `lobby{players[{id,name,state,client?}],countdown,matchRunning,maxPlayers,match}`, `start{seed,roster[{id,name,color,bot,client?}],items,you,plane}`, `snap{time,phase,alive,plane,zone,p[],ev[],me?}` (RC-056: `ev` 의 shot 에 `part` = 맞은 부위 0 머리·1 몸통·2 팔·3 다리·−1 빗나감, kill 에 `head`), `end{winner,reason,results}`
 - `snap.p` 는 사람마다 11칸: id, x, z, alt, yaw, hp, life, weapon, armor, pitch(조준 상하 각 — 머리·총 방향 표시), pose(0 서기·1 앉기·2 엎드리기)
 - `snap.me`(나에게만): ack·소지품·장전/회복 진행·처치·`vy`(점프 중 보정용)·`pose`(자세 보정용)·`pick`(줍는 중 남은 초, RC-058)
 - 지도는 보내지 않는다: 양쪽이 `generateMap(seed)` 로 같은 섬을 만든다 (테스트로 보장).

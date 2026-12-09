@@ -39,7 +39,15 @@ import { weaponIndex } from '../core/protocol.ts';
 import { Hud, deviceIcon, escapeHtml, fmtTime } from './hud.ts';
 import { countAboard, DUST_COLOR, engineGain, kmh, planeRemainingSec, windGain } from './drop.ts';
 
-const INTERP_DELAY = 0.12;
+/** 다른 사람을 이만큼 과거로 보간해 그린다 — 서버 지연 보정도 같은 값 (data/match.json lagComp.interpSec, RC-059) */
+const INTERP_DELAY = DATA.match.lagComp?.interpSec ?? 0.12;
+/** 서버가 잰 왕복 지연(ms) — ?fps 표시 */
+let pingMs = 0;
+
+/** 지금 화면이 다른 사람을 그리는 경기 시각 (지연 보정에 보냄) */
+function renderTime(g: GameState): number {
+  return g.lastSnapTime + (performance.now() - g.lastSnapAt) / 1000 - INTERP_DELAY;
+}
 const NAME_KEY = 'janky_royale.name';
 const VIEW_KEY = 'janky_royale.view';
 /** 스냅숏 '든 것' 번호 → 모델 정보 (총 다음 근접 무기 순서, protocol.weaponIndex 와 같음) */
@@ -846,6 +854,11 @@ net.onMessage = (msg) => {
     case 'welcome':
       myClientId = msg.id;
       break;
+    case 'ping':
+      net.send({ t: 'pong', n: msg.n }); // 바로 답 (서버가 왕복 지연을 잼, RC-059)
+      pingMs = msg.rtt;
+      if (world) world.perf.ping = pingMs;
+      break;
     case 'error':
       showTitle(msg.message);
       break;
@@ -1041,7 +1054,7 @@ function sendInput(g: GameState): void {
   const pose = resolvePose(myPose, input.pose, { enabled: postures, onGround, sprint: input.sprint, jump: jumpKey });
   const jump = jumpKey && pose === 0 && myPose === 0;
   myPose = pose;
-  net.send({ t: 'input', seq, mx, mz, yaw: aim.yaw, pitch: aim.pitch, fire: input.fire, sprint: input.sprint, ...(act.length ? { act } : {}), ...(input.pose ? { pose: input.pose } : {}) });
+  net.send({ t: 'input', seq, mx, mz, yaw: aim.yaw, pitch: aim.pitch, fire: input.fire, sprint: input.sprint, ...(act.length ? { act } : {}), ...(input.pose ? { pose: input.pose } : {}), ...(g.snaps.length ? { vt: Math.round(renderTime(g) * 1000) / 1000 } : {}) });
   if (act.includes('attack')) predictSwing(g);
   if (b && (b.life === 'ground' || b.life === 'air')) {
     const p: Pending = { seq, mx, mz, sprint: input.sprint, healing: (g.me?.heal ?? 0) > 0, jump, pose, yaw: aim.yaw, picking: (g.me?.pick ?? 0) > 0 };
@@ -1054,8 +1067,7 @@ function sendInput(g: GameState): void {
 
 /** 보간 시점의 다른 플레이어 상태 */
 function interpolated(g: GameState): Map<number, Omit<RenderPlayer, 'color'> & { hp: number }> {
-  const est = g.lastSnapTime + (performance.now() - g.lastSnapAt) / 1000;
-  const rt = est - INTERP_DELAY;
+  const rt = renderTime(g);
   const snaps = g.snaps;
   let a = snaps[0];
   let b = snaps[0];
