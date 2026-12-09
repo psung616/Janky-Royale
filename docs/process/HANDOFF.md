@@ -38,7 +38,7 @@
 - 앱 설치는 HTTPS 필요 → 배포 주소 https://janky-royale.onrender.com 에서 휴대폰으로 '홈 화면에 추가' 해서 `(앱·모바일)` 로그가 찍히는지 확인
 
 ## 다음 할 일
-- ◐ **성능 점검(개선 계획 8단계, RC-077)** — 측정 모드 `?bench=high&mute`, 기록 `docs/design/performance.md`. '높음' AO 최적화(23 → 30~37fps, 이 PC). 👤 휴대폰에서 `?bench=low&mute` 결과 받기 · '높음'에서 AO 를 뺄지 결정
+- ◐ **성능 점검(개선 계획 8단계, RC-077)** — 측정 모드 `?bench=high&mute`, 기록 `docs/design/performance.md`. '높음' AO 최적화(23 → 30~37fps, 이 PC). 👤 휴대폰에서 `?bench=low&mute` 결과 받기 · ✅ '높음'에서 AO 뺌(사용자 선택)
 - ◐ **방 여러 개(RC-066·067·068)** — 1단계(빠른 매칭·수송기 이어 타기·동시 방 수 3)·2단계(친구 방)·3단계(어드민 방별 현황·재배포 대기 중 새 경기 멈춤·강제 커밋) 완료. 👤 배포 주소에서 두 기기로 수송기 합류·새 방·친구 방 초대 링크(카카오톡 공유) 확인
 - **진행 순서(2026-12-09 사용자 확정)**: ① 첫 화면 완성도(RC-051, `title_screen_plan.md`) → ② 병맛 장비 구현 A1~H (`docs/design/gear_design.md` §10 — 단계마다 `features` 스위치로 꺼 두고 main, 단계 끝날 때마다 사용자에게 보고·확인). 설계서의 확정 내용이 quality_plan 9~13단계·'기획 결정 모음'보다 우선
 - **작업 절차**(RC-052, 사용자 지시): 모든 작업은 `docs/process/orchestration.md` — 브리핑에 영역 문서(`docs/areas/bots.md`·`admin.md`)의 알려진 이슈를 대조, 커밋 전 `task-verifier` 독립 검증

@@ -29,9 +29,13 @@ describe('화질 프리셋', () => {
     expect(qualityProfile(presetSettings('high'), false, 1).pixelRatio).toBe(1);
   });
 
-  it('후처리(주변광 차폐)는 높음만, 그림자는 중간부터, 시야 거리는 낮음 < 중간 < 높음', () => {
+  it('후처리(주변광 차폐)는 프리셋에서 꺼짐(개별 옵션만, RC-077), 그림자는 중간부터, 시야 거리는 낮음 < 중간 < 높음', () => {
     const [lo, mid, hi] = (['low', 'medium', 'high'] as const).map((p) => qualityProfile(presetSettings(p), false, 1));
-    expect([lo!.ao, mid!.ao, hi!.ao]).toEqual([false, false, true]);
+    expect([lo!.ao, mid!.ao, hi!.ao]).toEqual([false, false, false]);
+    expect(qualityProfile({ ...presetSettings('high'), ao: true }, false, 1).ao).toBe(true);
+    // 예전 '높음' 저장값(AO 켬)은 새 '높음' 값으로, 직접 고른 값(custom)은 그대로
+    expect(parseGfx(JSON.stringify({ preset: 'high', ao: true }), null, false).ao).toBe(false);
+    expect(parseGfx(JSON.stringify({ preset: 'custom', ao: true }), null, false).ao).toBe(true);
     expect([lo!.shadows, mid!.shadows, hi!.shadows]).toEqual([false, true, true]);
     expect(lo!.msaa).toBe(false);
     expect(lo!.viewDistance).toBeLessThan(mid!.viewDistance);

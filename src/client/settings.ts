@@ -128,7 +128,7 @@ export function gfxControlsHtml(): string {
       <div class="sens"><label for="gfx-scale">렌더 해상도</label><input type="range" id="gfx-scale" min="${rs0}" max="${rs1}" step="0.05" /><output id="gfx-scale-out"></output></div>
       <div class="sens"><label for="gfx-view">시야 거리</label><input type="range" id="gfx-view" min="${vd0}" max="${vd1}" step="25" /><output id="gfx-view-out"></output></div>
       <div class="sens"><label for="gfx-exp">밝기(노출)</label><input type="range" id="gfx-exp" min="${ex0}" max="${ex1}" step="0.05" /><output id="gfx-exp-out"></output></div>
-      <label class="cam-check"><input type="checkbox" id="gfx-ao" /> 주변광 차폐 (높음 전용 후처리, 무거움)</label>
+      <label class="cam-check"><input type="checkbox" id="gfx-ao" /> 주변광 차폐 (후처리, 매우 무거움 — 외장 그래픽용)</label>
       <label class="cam-check"><input type="checkbox" id="gfx-fps" /> FPS 표시 (디버그)</label>
       <p class="gfx-note" hidden>안티에일리어싱 변경은 새로고침 후 적용돼요</p>
     </details>`;

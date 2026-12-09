@@ -36,7 +36,8 @@ export function presetSettings(p: GfxPreset): GfxSettings {
   const base = { preset: p, renderScale: 1, exposure: 1.05, fps: false };
   if (p === 'low') return { ...base, shadows: 'off', viewDistance: 350, ao: false };
   if (p === 'medium') return { ...base, shadows: 'on', viewDistance: 500, ao: false };
-  return { ...base, shadows: 'soft', viewDistance: 650, ao: true };
+  // 주변광 차폐는 프리셋에서 뺐다 (RC-077 성능 점검: 내장 그래픽에서 57 → 23fps). 개별 옵션으로만 켠다
+  return { ...base, shadows: 'soft', viewDistance: 650, ao: false };
 }
 
 /** 처음 값: 휴대폰 낮음, PC 중간 */
@@ -63,7 +64,8 @@ export function parseGfx(raw: string | null, legacy: string | null, touch: boole
     shadows: o.shadows === 'off' || o.shadows === 'on' || o.shadows === 'soft' ? o.shadows : d.shadows,
     renderScale: clamp(o.renderScale, GFX_LIMITS.renderScale, d.renderScale),
     viewDistance: clamp(o.viewDistance, GFX_LIMITS.viewDistance, d.viewDistance),
-    ao: typeof o.ao === 'boolean' ? o.ao : d.ao,
+    // 이름 있는 프리셋은 프리셋 값 (예전 '높음' 저장값의 AO 켬을 이어받지 않게 — RC-077)
+    ao: preset !== 'custom' ? d.ao : typeof o.ao === 'boolean' ? o.ao : d.ao,
     exposure: clamp(o.exposure, GFX_LIMITS.exposure, d.exposure),
     fps: typeof o.fps === 'boolean' ? o.fps : d.fps,
   };

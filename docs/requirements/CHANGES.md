@@ -922,3 +922,4 @@
 - `?bench=high|medium|low` 측정 모드(`src/client/bench.ts`): 서버 없이 브라우저 안 경기 + 고정 장면 4개 → FPS·하위 1%·JS·드로우·삼각형·멈춤 표. 원인 찾기용 화질 옵션 주소 값(`docs/design/performance.md`)
 - '높음' 병목 = 주변광 차폐(GTAO): 이 PC 에서 AO 만 끄면 23 → 57fps. AO 를 절반 해상도·8샘플로, 법선을 장면을 다시 그리지 않고 깊이에서 계산(`post.ts`) → 23 → 30~37fps, 삼각형 절반. 남은 비용은 전체 해상도 HDR 4배 멀티샘플 버퍼(GPU)
 - 기록: `docs/design/performance.md`
+- 사용자 선택: '높음' 프리셋에서 AO 뺌(그림자 부드럽게·배율 1.5·시야 650 그대로, 이 PC 54~59fps). AO 는 설정 '자세히'의 개별 옵션으로만. 예전 '높음' 저장값은 새 '높음'으로(직접 고른 custom 은 그대로)
