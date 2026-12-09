@@ -44,11 +44,25 @@ describe('관리자 로그인', () => {
   });
 
   it('배포에서 환경변수가 없거나 비밀번호가 짧으면 어드민을 막는다', () => {
-    expect(adminCredentialsFromEnv({ NODE_ENV: 'production' })).toBeNull();
     expect(adminCredentialsFromEnv({ NODE_ENV: 'production', ADMIN_ID: 'a', ADMIN_PASSWORD: 'short' })).toBeNull();
     expect(adminCredentialsFromEnv({ NODE_ENV: 'production', ADMIN_ID: 'a', ADMIN_PASSWORD: 'long-enough-pw' })?.devDefault).toBe(false);
     expect(adminCredentialsFromEnv({})?.devDefault).toBe(true);
     expect(new AdminAuth(null).login('a', 'b', 'x').ok).toBe(false);
+  });
+
+  it('배포에 환경변수가 없으면 임시 계정 admin 하나만 (RC-075)', () => {
+    const cred = adminCredentialsFromEnv({ NODE_ENV: 'production' });
+    expect(cred?.temporary).toBe(true);
+    expect(cred?.password).toBeUndefined(); // 원문은 코드에 없다
+    const auth = new AdminAuth(cred);
+    expect(auth.temporary).toBe(true);
+    expect(auth.login('admin', '1111', 'ip').ok).toBe(true);
+    expect(auth.login('admin', '1112', 'ip2').ok).toBe(false);
+    expect(auth.login('other', '1111', 'ip3').ok).toBe(false);
+    // 환경변수를 넣으면 임시 계정은 사라진다
+    const env = new AdminAuth(adminCredentialsFromEnv({ NODE_ENV: 'production', ADMIN_ID: 'boss', ADMIN_PASSWORD: 'long-enough-pw' }));
+    expect(env.login('admin', '1111', 'ip4').ok).toBe(false);
+    expect(env.temporary).toBe(false);
   });
 });
 

@@ -65,7 +65,7 @@ export async function handleAdminRequest(auth: AdminAuth, admin: AdminService, r
   const method = req.method ?? 'GET';
 
   if (action === 'session' && method === 'GET') {
-    send(res, 200, { ok: true, enabled: auth.enabled, devDefault: auth.devDefault, saveMode: admin.saveMode });
+    send(res, 200, { ok: true, enabled: auth.enabled, devDefault: auth.devDefault, temporary: auth.temporary, saveMode: admin.saveMode });
     return true;
   }
   if (action === 'login' && method === 'POST') {

@@ -38,7 +38,7 @@ const TABS: Tab[] = [
 
 // ---------------- 로그인 ----------------
 async function showLogin(message = ''): Promise<void> {
-  const s = await api<{ ok: boolean; enabled: boolean; devDefault: boolean }>('session');
+  const s = await api<{ ok: boolean; enabled: boolean; devDefault: boolean; temporary?: boolean }>('session');
   const err = h('p', { class: 'error-text', role: 'alert' }, message);
   const id = h('input', { type: 'text', id: 'l-id', autocomplete: 'username', required: true });
   const pw = h('input', { type: 'password', id: 'l-pw', autocomplete: 'current-password', required: true });
@@ -55,6 +55,7 @@ async function showLogin(message = ''): Promise<void> {
     err,
     s.enabled === false ? h('p', { class: 'note' }, '이 서버에는 관리자 계정이 없습니다. Render → Environment 에 ADMIN_ID 와 ADMIN_PASSWORD(10자 이상)를 넣고 다시 배포하세요.') : null,
     s.devDefault ? h('p', { class: 'note' }, '개발 서버 기본 계정: admin / admin1234') : null,
+    s.temporary === true ? h('p', { class: 'note' }, '임시 관리자 계정을 쓰는 중입니다. 안전하게 쓰려면 Render → Environment 에 ADMIN_ID·ADMIN_PASSWORD(10자 이상)를 넣으세요.') : null,
     h('p', { class: 'note' }, h('a', { href: './' }, '게임으로 돌아가기')),
   );
   if (s.enabled === false) btn.disabled = true;
