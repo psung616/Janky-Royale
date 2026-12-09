@@ -18,7 +18,11 @@ import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
 import { clientInfo, enterMobileFullscreen, isTouch, registerServiceWorker } from './platform.ts';
 import { TouchControls } from './touch.ts';
-import { bindCameraControls, bindFxControls, bindGfxControls, bindSensControls, cameraControlsHtml, cameraSettings, fxControlsHtml, fxSettings, gfxControlsHtml, keyLabel, onFxChange, sensControlsHtml, SHOULDER_TOGGLE } from './settings.ts';
+import { bindCameraControls, bindFxControls, bindGfxControls, bindSensControls, cameraControlsHtml, cameraSettings, fxControlsHtml, fxSettings, gfxControlsHtml, keyLabel, onFxChange, sensControlsHtml, setFx, SHOULDER_TOGGLE } from './settings.ts';
+import { MusicPlayer } from './music.ts';
+import { cleanBgm, type BgmPage } from '../core/music_catalog.ts';
+import { MAX_NAME, randomNickname } from './nickname.ts';
+import { NEWS } from './news.ts';
 import { hitAngle, isHeadHit, stepLength, STREAK_WINDOW, surfaceAt } from './feedback.ts';
 import { CAMERA } from './camera_config.ts';
 import { aimAt } from './camera_rig.ts';
@@ -119,10 +123,59 @@ if (touch) {
 const sound = new Sound();
 // 주소에 ?mute 를 붙이면 소리 없이 실행 (자동화 테스트용)
 const MUTED = new URLSearchParams(location.search).has('mute');
-// 음량: 설정(전체·효과음), ?mute 면 0 (RC-031)
-const applySoundVolume = () => sound.setVolume(MUTED ? 0 : fxSettings.master, fxSettings.sfx);
+// 음량: 설정(전체·효과음·배경음악), ?mute 나 첫 화면 음소거 버튼이면 0 (RC-031·RC-051)
+const applySoundVolume = () => sound.setVolume(MUTED || fxSettings.muted ? 0 : fxSettings.master, fxSettings.sfx, fxSettings.music);
 applySoundVolume();
 onFxChange(applySoundVolume);
+
+// ---- 배경음악 (RC-051): 페이지마다 다른 곡, 무엇을 틀지는 서버(/api/status → 어드민 '음악' 탭)가 정한다 ----
+const music = new MusicPlayer(() => sound.musicOut());
+sound.onUnlock(() => music.retry());
+// 처음엔 기본값 — 실제 선택은 서버(/api/status)가 알려 준다. 화면이 번들의 DATA.match.audio 를 쓰지 않는다(admin A4·A13)
+let bgm = cleanBgm(undefined);
+let musicPage: BgmPage | null = null;
+function setMusicPage(page: BgmPage | null): void {
+  musicPage = page;
+  music.play(page ? bgm[page] : null);
+}
+// 브라우저는 첫 클릭·키 전에는 소리를 못 낸다 → 그때 켜고 기다리던 곡을 시작
+const unlockAudio = () => sound.unlock();
+window.addEventListener('pointerdown', unlockAudio, { once: true });
+window.addEventListener('keydown', unlockAudio, { once: true });
+
+/** 서버 상태 (RC-051): 접속 인원(사람만)·대기실/경기·배경음악 선택 */
+interface ServerStatus {
+  ok: boolean;
+  online: number;
+  phase: 'lobby' | 'match';
+  bgm?: unknown;
+}
+async function fetchStatus(): Promise<ServerStatus | null> {
+  try {
+    const res = await fetch('./api/status', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const st = (await res.json()) as ServerStatus;
+    if (st.bgm) {
+      bgm = cleanBgm(st.bgm);
+      if (musicPage) music.play(bgm[musicPage]);
+    }
+    return st;
+  } catch {
+    return null;
+  }
+}
+
+/** 움직임 줄이기 설정 (RC-051): 인트로 로고 이동·배경 움직임을 끈다 */
+const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// 버튼에 마우스를 올리면 아주 짧은 '틱' (마우스가 있는 기기만, RC-051)
+let hoverBtn: Element | null = null;
+document.addEventListener('pointerover', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  const b = (e.target as Element | null)?.closest?.('#overlay button, #overlay summary');
+  if (b && b !== hoverBtn && !(b as HTMLButtonElement).disabled) sound.play('hover');
+  hoverBtn = b ?? null;
+});
 /** 손맛 상태: 마지막 내 사격 탄착점(머리 명중 추정), 연속 처치, 발소리, 낙하산·빈 탄창 */
 let lastMyShot: { y1: number; at: number } | null = null;
 let streak = { n: 0, at: -99 };
@@ -176,7 +229,7 @@ async function boot(): Promise<void> {
   useSplash(true);
   // 전장 그림(약 350KB)을 다 받을 때까지 (느린 연결이면 최대 6초) + 깜빡이지 않게 최소 1.4초
   // 로그인 유지 확인도 함께 (만료된 토큰은 지운다)
-  await Promise.all([Promise.race([splash.ready, sleep(6000)]), Promise.race([refreshProfile(), sleep(3000)]), sleep(Math.max(300, 1400 - performance.now()))]);
+  await Promise.all([Promise.race([splash.ready, sleep(6000)]), Promise.race([refreshProfile(), sleep(3000)]), Promise.race([fetchStatus(), sleep(3000)]), sleep(Math.max(300, 1400 - performance.now()))]);
   loading?.classList.add('ready');
   if (text) text.textContent = '준비 완료!';
   await sleep(400);
@@ -201,7 +254,18 @@ function showIntro(): void {
     done = true;
     window.removeEventListener('keydown', next);
     overlay.removeEventListener('pointerdown', next);
+    // 인트로 로고가 패널 로고 자리로 줄어들며 이동 (FLIP, 0.5초) — 다시 나타나는 대신 이어지게 (RC-051)
+    const from = overlay.querySelector('.intro-logo')?.getBoundingClientRect();
     showTitle();
+    const to = overlay.querySelector<HTMLElement>('.panel.title h1, .home-logo');
+    if (from && to && !reducedMotion() && typeof to.animate === 'function') {
+      const r = to.getBoundingClientRect();
+      const s = from.height / Math.max(1, r.height);
+      to.animate(
+        [{ transform: `translate(${from.left + from.width / 2 - (r.left + r.width / 2)}px, ${from.top + from.height / 2 - (r.top + r.height / 2)}px) scale(${s})` }, { transform: 'none' }],
+        { duration: 480, easing: 'cubic-bezier(.2,.8,.2,1)' },
+      );
+    }
   };
   window.addEventListener('keydown', next);
   overlay.addEventListener('pointerdown', next);
@@ -252,6 +316,8 @@ function showTitle(error = ''): void {
   }
   const me = authProfile();
   if (me) {
+    setMusicPage('home');
+    void fetchStatus(); // 어드민이 곡을 바꿨으면 회원도 새로고침 없이 (RC-051)
     showHome(overlay, {
       onStart: () => void joinGame(me.nickname, authToken()),
       onLogout: () => showTitle(),
@@ -262,20 +328,63 @@ function showTitle(error = ''): void {
     });
     return;
   }
+  setMusicPage('title');
   const saved = localStorage.getItem(NAME_KEY) ?? '';
+  const news = NEWS.slice(0, 3).map((n) => `<li><time>${escapeHtml(n.date)}</time> ${escapeHtml(n.text)}</li>`).join('');
   overlay.innerHTML = `
-    <div class="panel title">
-      <h1>${escapeHtml(GAME_TITLE)}</h1>
-      <p class="sub">${escapeHtml(GAME_SUBTITLE)}</p>
-      <label>이름 <input id="name" maxlength="12" value="${escapeHtml(saved)}" placeholder="닉네임" autocomplete="off" /></label>
-      <button id="join" class="primary">게스트로 접속</button>
-      <div class="auth-entry"><button type="button" class="ghost" data-auth="login">로그인</button><button type="button" class="ghost" data-auth="signup">회원가입</button></div>
-      <p class="sub small-note">로그인하면 경기마다 ${escapeHtml(DATA.economy.currency.name)}을 모아 상점에서 스킨을 살 수 있어요</p>
-      ${error ? `<p class="error">${escapeHtml(error)}</p>` : ''}
+    <div class="title-screen">
+      <div class="panel title${error ? ' shake' : ''}">
+        <h1>${escapeHtml(GAME_TITLE)}</h1>
+        <p class="sub">${escapeHtml(GAME_SUBTITLE)}</p>
+        <div class="name-field">
+          <label for="name" class="field-label">이름</label>
+          <div class="name-row">
+            <input id="name" maxlength="${MAX_NAME}" value="${escapeHtml(saved)}" placeholder="닉네임" autocomplete="off" spellcheck="false" aria-describedby="name-count" />
+            <button type="button" id="dice" class="icon-btn" aria-label="랜덤 닉네임" title="랜덤 닉네임">🎲</button>
+          </div>
+          <span id="name-count" class="name-count" aria-live="polite"></span>
+        </div>
+        <button id="join" class="primary wide"><span class="spin" aria-hidden="true"></span><span class="btn-label">게스트로 접속</span></button>
+        <div class="auth-entry"><button type="button" class="ghost" data-auth="login">로그인</button><button type="button" class="ghost" data-auth="signup">회원가입</button></div>
+        <p class="small-note">로그인하면 경기마다 ${escapeHtml(DATA.economy.currency.name)}을 모아 상점에서 스킨을 살 수 있어요</p>
+        ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
+      </div>
+    </div>
+    <div class="title-corner tr">
+      <span id="srv" class="srv-pill" data-state="wait"><i aria-hidden="true"></i><span>연결 확인 중</span></span>
+      <button type="button" id="mute" class="icon-btn" aria-pressed="false"></button>
+    </div>
+    <div class="title-corner br">
+      <details class="news"><summary>새 소식</summary><ul>${news}</ul></details>
+      <footer class="foot-line"><span class="ver">v${escapeHtml(__APP_VERSION__)}</span><a href="./privacy.html" target="_blank" rel="noopener">개인정보처리방침</a><a href="./terms.html" target="_blank" rel="noopener">이용약관</a><a href="https://github.com/psung616/Janky-Royale/issues" target="_blank" rel="noopener">문의</a></footer>
     </div>`;
   // 조작법·감도·그래픽은 첫 화면에 띄우지 않는다 (RC-048): 회원은 메인 화면 설정 탭, 경기 중엔 Esc 메뉴에서 바꾼다
   const nameEl = $('name') as HTMLInputElement;
+  const countEl = $('name-count');
+  const showCount = () => (countEl.textContent = `${nameEl.value.length}/${MAX_NAME}`);
+  showCount();
+  nameEl.addEventListener('input', showCount);
   if (!isTouch) nameEl.focus(); // 모바일은 화면 키보드가 바로 뜨지 않게
+  $('dice').onclick = () => {
+    sound.unlock();
+    sound.play('click');
+    nameEl.value = randomNickname(Math.random, nameEl.value);
+    showCount();
+  };
+  // 음소거 (게스트는 설정 탭이 없어서 여기서) — 같은 음량 설정에 저장 (RC-051)
+  const muteBtn = $('mute') as HTMLButtonElement;
+  const showMute = () => {
+    muteBtn.textContent = fxSettings.muted ? '🔇' : '🔊';
+    muteBtn.setAttribute('aria-pressed', String(fxSettings.muted));
+    muteBtn.setAttribute('aria-label', fxSettings.muted ? '소리 켜기' : '소리 끄기');
+  };
+  showMute();
+  muteBtn.onclick = () => {
+    setFx({ muted: !fxSettings.muted });
+    showMute();
+    sound.unlock();
+  };
+  pollServerStatus();
   for (const b of overlay.querySelectorAll<HTMLButtonElement>('[data-auth]')) {
     b.onclick = () => {
       sound.unlock();
@@ -284,9 +393,14 @@ function showTitle(error = ''): void {
     };
   }
   const join = () => {
-    const name = nameEl.value.trim() || `생존자${Math.floor(Math.random() * 900 + 100)}`;
+    const btn = $('join') as HTMLButtonElement;
+    if (btn.disabled) return;
+    const name = nameEl.value.trim() || randomNickname();
     localStorage.setItem(NAME_KEY, name);
-    ($('join') as HTMLButtonElement).disabled = true;
+    // 연결하는 동안 버튼 안 스피너 + '접속 중…' (실패하면 showTitle 이 다시 그려 원래대로)
+    btn.disabled = true;
+    btn.classList.add('loading');
+    btn.querySelector('.btn-label')!.textContent = '접속 중…';
     void joinGame(name, null);
   };
   $('join').onclick = join;
@@ -296,8 +410,31 @@ function showTitle(error = ''): void {
   });
 }
 
+/** 첫 화면 오른쪽 위 서버 상태 (RC-051): 30초마다, 첫 화면을 떠나면 스스로 멈춘다. 실패해도 오류 창 없이 '연결 확인 중' */
+let statusTimer: ReturnType<typeof setInterval> | null = null;
+function pollServerStatus(): void {
+  const paint = (st: ServerStatus | null) => {
+    const pill = document.getElementById('srv');
+    if (!pill) return;
+    pill.dataset.state = st?.ok ? 'ok' : 'wait';
+    pill.querySelector('span')!.textContent = st?.ok ? `서버 정상 · ${st.online}명 접속 중` : '연결 확인 중';
+  };
+  const tick = () => {
+    if (!document.getElementById('srv')) {
+      if (statusTimer) clearInterval(statusTimer);
+      statusTimer = null;
+      return;
+    }
+    void fetchStatus().then(paint);
+  };
+  tick();
+  if (!statusTimer) statusTimer = setInterval(tick, 30_000);
+}
+
 function showLobby(): void {
   screen = 'lobby';
+  setMusicPage('lobby');
+  void fetchStatus();
   useSplash(true);
   hud.show(false);
   overlay.hidden = false;
@@ -477,6 +614,7 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
   overlay.innerHTML = '';
   useSplash(false);
   screen = 'game';
+  setMusicPage(null); // 경기 중엔 배경음악 없음 (서서히 꺼짐)
   if (msg.you === null) hud.showNotice('관전 중 · 다음 판에 참가합니다');
   else hud.showNotice(`수송기 탑승 · ${isTouch ? '<b>점프</b> 버튼으로' : '<kbd>Space</kbd> 로'} 뛰어내리세요`);
 }

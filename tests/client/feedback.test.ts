@@ -49,7 +49,7 @@ describe('손맛 (RC-031)', () => {
   it('소리·손맛 설정: 틀린 값은 기본값, 0~1 로 자름, 데미지 숫자 기본 꺼짐', () => {
     expect(parseFx(null)).toEqual(FX_DEFAULTS);
     expect(FX_DEFAULTS.dmgNumbers).toBe(false);
-    expect(parseFx('{"master":2,"sfx":-1,"dmgNumbers":"yes","shake":0.3}')).toEqual({ master: 1, sfx: 0, dmgNumbers: false, shake: 0.3 });
+    expect(parseFx('{"master":2,"sfx":-1,"dmgNumbers":"yes","shake":0.3}')).toEqual({ master: 1, sfx: 0, dmgNumbers: false, shake: 0.3, music: 0.6, muted: false });
     expect(parseFx('깨진 값')).toEqual(FX_DEFAULTS);
   });
 

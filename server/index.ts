@@ -3,6 +3,7 @@
  *   npm start           → http://localhost:8787 (먼저 npm run build)
  *   PORT=9000 npm start → 포트 변경 (Render 같은 호스팅은 PORT 를 넣어 준다)
  */
+import { cleanBgm } from '../src/core/music_catalog.ts';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
@@ -71,6 +72,13 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
   const urlPath = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
   if (urlPath === '/healthz') {
     res.writeHead(200, { 'content-type': 'text/plain' }).end('ok');
+    return;
+  }
+  // 첫 화면용 서버 상태 (RC-051): 사람 수·대기실/경기·배경음악 선택. 봇·개인 정보 없음
+  if (urlPath === '/api/status') {
+    const st = room.stats();
+    const body = JSON.stringify({ ok: true, online: st.humans, phase: st.state === 'lobby' ? 'lobby' : 'match', bgm: cleanBgm(settings.current().match.audio?.bgm) });
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(body);
     return;
   }
   // 어드민 화면은 별도 페이지 (dist/admin.html)

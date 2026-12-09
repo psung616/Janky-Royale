@@ -35,6 +35,8 @@ export function scopeOf(file: SettingFile, path: readonly string[]): Scope {
     case 'match':
       // 대기실 시간·봇 채우기·인원(대기실 메시지로 보냄)·자기장 단계(스냅숏으로 보냄)는 서버만
       if (a === 'lobbyCountdownSec' || a === 'readyCountdownSec' || a === 'fillWithBots' || a === 'endWhenHumansOut' || a === 'maxPlayers') return 'live';
+      // 배경음악 선택은 화면이 번들이 아니라 /api/status 로 받는다 (RC-051) → 재배포 없이 바로
+      if (a === 'audio') return 'live';
       if (a === 'zone' && b !== 'startRadius') return 'live';
       return 'deploy';
     case 'items':

@@ -8,6 +8,7 @@ import botsJson from '../../data/bots.json' with { type: 'json' };
 import economyJson from '../../data/economy.json' with { type: 'json' };
 import brainJson from '../../data/bot_brain.json' with { type: 'json' };
 import typeBrainsJson from '../../data/bot_type_brains.json' with { type: 'json' };
+import { validateBgm } from './music_catalog.ts';
 import { loadNet, validateNet, validateTuning, validateTypes, type BotType, type BrainNet, type BrainTuning, type TrainingConfig } from './bot_brain.ts';
 
 export type AmmoType = 'light' | 'heavy' | 'shell';
@@ -50,6 +51,8 @@ export interface ZonePhaseDef {
 export type BuildingKindName = 'house' | 'shop' | 'warehouse' | 'office' | 'apartment';
 
 export interface MatchConfig {
+  /** 배경음악 선택 (RC-051) — 화면은 /api/status 로 받는다 */
+  audio?: { bgm?: Record<string, string> };
   tickRate: number;
   snapshotRate: number;
   maxPlayers: number;
@@ -226,7 +229,7 @@ export interface GameData {
 }
 
 export const DATA: GameData = {
-  match: matchJson as MatchConfig,
+  match: matchJson as unknown as MatchConfig, // JSON 의 배열이 튜플 타입과 직접 비교되지 않아 unknown 을 거침 (값은 validateData 가 검사)
   items: itemsJson as ItemsConfig,
   bots: botsJson as BotsConfig,
   economy: economyJson as EconomyConfig,
@@ -248,6 +251,7 @@ export function loadTypeBrains(json: unknown): Record<string, BrainNet> {
 export function validateData(d: GameData): string[] {
   const errors: string[] = [];
   const kinds = { weapon: d.items.weapons, ammo: d.items.ammo, armor: d.items.armor, heal: d.items.heals, melee: d.items.melee } as Record<string, Record<string, unknown>>;
+  errors.push(...validateBgm(d.match.audio?.bgm));
   if (!d.items.melee[FISTS]) errors.push('melee.fists(주먹) 정의 없음');
   if (d.items.spawnWeights[`melee:${FISTS}`]) errors.push('주먹은 바닥에 스폰되면 안 됨');
   for (const [id, w] of Object.entries(d.items.melee)) if (w.range <= 0 || w.interval <= 0 || w.arc <= 0) errors.push(`melee ${id}: 수치 오류`);

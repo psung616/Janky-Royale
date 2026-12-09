@@ -21,13 +21,13 @@ src/core/        순수 게임 로직 — 서버·클라이언트 공유 (DOM·N
   settings_scope.ts  설정 값의 적용 범위(live=다음 경기 / deploy=재배포)·변경 비교·live 덮어쓰기 — 서버·어드민 화면 공용 (RC-037)
   protocol.ts    메시지 타입(v7), 스냅숏 생성(첫 안전 구역 숨김), 클라이언트 메시지 검증
 server/          Node (ws)
-  index.ts       HTTP(dist/ 정적 제공, /healthz) + WebSocket /ws (8KB 넘는 메시지만 압축)
+  index.ts       HTTP(dist/ 정적 제공, /healthz, /api/status — 첫 화면용: 사람 수·대기실/경기·배경음악 선택, RC-051) + 어드민·회원 API + WebSocket /ws (8KB 넘는 메시지만 압축)
   room.ts        대기실 → 매치 → 결과 순환, 30Hz 틱, 15Hz 스냅숏, 입력 큐, 빈 자리 봇. hello.token → 회원 닉네임.
                  경기 시작 때 설정 공급자(SettingsStore)의 값, 경기 끝 알림, 두뇌 봇 통계·입력 표본(어드민용)
   admin/         어드민(RC-037, D-017): auth.ts(환경변수 관리자·잠금·토큰) · settings.ts(배포된 값/저장값/실제 쓰는 값) ·
                  service.ts(저장·커밋 시점·두뇌 정보) · github.ts(Git Data API 커밋) · http.ts(/api/admin/*)
   auth/          회원(D-013): service.ts(인증번호·가입·로그인·찾기 규칙) · http.ts(/api/auth/*) · store.ts(AccountStore · MemoryAccountStore · JsonAccountStore = 개발용 .data/accounts.json) · pg_store.ts(PgAccountStore = DATABASE_URL 의 Postgres/Neon: 시작 때 전부 읽고 바뀐 행만 뒤에서 씀, RC-041 — 표 구조·명명 규칙은 `docs/design/database.md`) · mailer.ts(ConsoleMailer)
-src/client/      브라우저
+src/client/      브라우저   (src/core/music_catalog.ts = 배경음악 목록·페이지·검사, 서버·화면·어드민 공용 — RC-051)
   main.ts        화면 전환(로딩 → 인트로 → 타이틀 → 대기실 → 게임 → 결과), 입력 전송, 예측·보정, 보간, 이벤트 처리, 3인칭 조준점 → 조준 각
   world.ts       three.js 장면(지형·플레이어·아이템·자기장·궤적), 3인칭(어깨 너머, 3D 충돌)·1인칭 카메라, 1인칭 손·총
   buildings.ts   core 건물 조각을 종류별 외벽 텍스처 + 정점색 메시로 합쳐 그림, 박공 지붕·차양·굴뚝 장식
@@ -42,6 +42,8 @@ src/client/      브라우저
   perf_overlay.ts FPS·드로우콜·삼각형 표시 (?fps)
   lighting.ts    렌더링 설정: sRGB·ACES 톤매핑, 코드로 만든 하늘 환경맵(PMREM), 품질 프로필(고화질/저사양), 상점 스튜디오 조명
   outfit.ts      스킨 → 관절별 합친 지오메트리(정점 색, 캐시): 얼굴·머리 모양·옷 10+5종·모자·소품, 옷감 텍스처 · 표면 종류(SURF, 정점 속성 surf → applySurfaces 셰이더, RC-029) · 거리별 상세도 Lod 0/1/2(world 가 거리로 setLod)
+  music.ts       배경음악 합성(RC-051): 곡 6개 악보(16분음표 칸 함수) + MusicPlayer(0.3초 앞 예약·교차 페이드). 무엇을 틀지는 /api/status(bgm)
+  nickname.ts    게스트 랜덤 닉네임(혈압마라톤식 패턴, 12자 이하) · news.ts 첫 화면 새 소식 3줄(손으로 관리)
   hud.ts         DOM HUD, 미니맵(화면 배율·가까운 지역 이름)·전체 지도(건물 발자국), 킬로그(4줄·아이콘)·가운데 안내 줄, deviceIcon(🖥️/📱)
   hud_icons.ts   킬로그 무기 아이콘(인라인 SVG, RC-030)
   feedback.ts    손맛 순수 함수: 머리 명중 추정·맞은 방향·땅 종류·걸음 간격·흔들림 (RC-031)

@@ -310,10 +310,16 @@ function saveFx(): void {
   localStorage.setItem(FX_KEY, JSON.stringify(fxSettings));
   for (const fn of fxListeners) fn();
 }
+/** 첫 화면 음소거 버튼 등에서 (RC-051) — 같은 저장 키 */
+export function setFx(patch: Partial<FxSettings>): void {
+  Object.assign(fxSettings, patch);
+  saveFx();
+}
 
-const FX_SLIDERS: { k: 'master' | 'sfx' | 'shake'; label: string }[] = [
+const FX_SLIDERS: { k: 'master' | 'sfx' | 'music' | 'shake'; label: string }[] = [
   { k: 'master', label: '전체 음량' },
   { k: 'sfx', label: '효과음 음량' },
+  { k: 'music', label: '배경음악 음량' },
   { k: 'shake', label: '카메라 흔들림' },
 ];
 
@@ -326,6 +332,7 @@ export function fxControlsHtml(): string {
   return `
     <div class="fx-settings">
       ${rows}
+      <label class="cam-check"><input type="checkbox" id="fx-muted" ${fxSettings.muted ? 'checked' : ''} /> 소리 끄기 (음소거)</label>
       <label class="cam-check"><input type="checkbox" id="fx-dmg" ${fxSettings.dmgNumbers ? 'checked' : ''} /> 데미지 숫자 표시</label>
     </div>`;
 }
@@ -337,10 +344,20 @@ export function bindFxControls(root: HTMLElement): void {
     const range = box.querySelector<HTMLInputElement>(`#fx-${k}`)!;
     range.addEventListener('input', () => {
       fxSettings[k] = Math.max(0, Math.min(1, Number(range.value)));
+      // 음량을 직접 움직이면 음소거는 풀린다 (첫 화면 🔇 를 누른 채 로그인해도 여기서 되돌릴 수 있게, RC-051)
+      if (k !== 'shake' && fxSettings.muted) {
+        fxSettings.muted = false;
+        const m = box.querySelector<HTMLInputElement>('#fx-muted');
+        if (m) m.checked = false;
+      }
       box.querySelector<HTMLOutputElement>(`#fx-${k}-out`)!.textContent = `${Math.round(fxSettings[k] * 100)}%`;
       saveFx();
     });
   }
+  box.querySelector<HTMLInputElement>('#fx-muted')!.addEventListener('change', (e) => {
+    fxSettings.muted = (e.target as HTMLInputElement).checked;
+    saveFx();
+  });
   box.querySelector<HTMLInputElement>('#fx-dmg')!.addEventListener('change', (e) => {
     fxSettings.dmgNumbers = (e.target as HTMLInputElement).checked;
     saveFx();

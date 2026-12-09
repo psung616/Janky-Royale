@@ -547,3 +547,121 @@ body.touch #board-info { top: calc(46px + var(--safe-t) + 30px); font-size: var(
   .screen.home .side-tab small { display: none; }
   .screen.home .side-tab.on::before { display: none; }
 }
+
+
+/* ---- 첫 화면 완성도 (RC-051) ---- */
+/* 공통 값: 첫 화면과 회원 화면(.panel.auth)이 같이 쓴다 */
+:root {
+  --ui-radius: 10px;
+  --ui-gap: 12px;
+  --ui-h: 46px;
+  --ui-primary: #f2b848;
+  --ui-primary-ink: #1d1407;
+  --ui-primary-edge: #9c6a14;
+  --ui-line: rgba(241, 235, 222, .34);
+  --ui-ink: #f1ebde;
+  --ui-dim: #b9ae9c;
+  --ui-focus: #ffe1a6;
+  --ui-ok: #6fdc8c;
+  --ui-wait: #e3a83e;
+}
+
+/* 버튼 반응: 올림·눌림·키보드 초점 (모든 화면 공통) */
+button.primary, .panel button.ghost, .icon-btn { transition: transform .08s ease, filter .12s ease, background-color .12s ease, border-color .12s ease; }
+button.primary:active:not(:disabled), .panel button.ghost:active:not(:disabled), .icon-btn:active { transform: scale(.97); }
+.panel button.ghost:hover:not(:disabled) { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.8); }
+button:focus-visible, input:focus-visible, summary:focus-visible, .title-corner a:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
+.icon-btn { width: var(--ui-h); height: var(--ui-h); flex: none; display: grid; place-items: center; padding: 0; font-size: 20px; line-height: 1;
+  border-radius: var(--ui-radius); border: 1px solid var(--ui-line); background: rgba(10,8,8,.35); color: var(--ui-ink); cursor: pointer; }
+.icon-btn:hover { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.7); }
+
+/* 회원 화면도 같은 높이·모서리 */
+.panel.auth input:not(.code-box) { height: var(--ui-h); border-radius: var(--ui-radius); }
+.panel.auth button.primary { min-height: var(--ui-h); border-radius: var(--ui-radius); }
+
+/* 배치: PC 가로는 왼쪽 정렬 패널 — 그림 한가운데(포격·돌격)를 가리지 않게 */
+.title-screen { position: fixed; inset: 0; display: grid; align-items: center; justify-items: start; padding: 24px clamp(24px, 7vw, 128px); }
+.title-screen::before { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, rgba(8,6,6,.82) 0%, rgba(8,6,6,.62) 26%, rgba(8,6,6,.18) 48%, rgba(8,6,6,0) 62%); }
+#overlay.on-splash .title-screen .panel.title { position: relative; width: min(380px, 86vw); min-width: 0; padding: 8px 0; text-align: left;
+  background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.title-screen .panel.title h1 { font-size: clamp(36px, 3.5vw, 52px); line-height: 1; white-space: nowrap; }
+.title-screen .panel.title h1::after { margin-left: 0; width: 42%; }
+.title-screen .panel.title .sub:first-of-type { margin: 10px 0 0; font-size: 14px; }
+
+.name-field { margin: 28px 0 14px; }
+.title-screen .field-label { display: block; margin: 0 0 6px; font-size: 13px; color: var(--ui-dim); justify-content: start; }
+.name-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.title-screen .panel.title input { width: 100%; height: var(--ui-h); border-radius: var(--ui-radius); font-size: 17px; padding: 0 14px;
+  background: rgba(8,6,6,.62); border: 1px solid var(--ui-line); color: var(--ui-ink); }
+.title-screen .panel.title input:focus { border-color: var(--ui-focus); outline: none; box-shadow: 0 0 0 3px rgba(255,225,166,.18); }
+.name-count { display: block; margin-top: 4px; text-align: right; font-size: 12px; color: var(--ui-dim); font-variant-numeric: tabular-nums; }
+
+/* 버튼 위계: 게스트 접속 = 꽉 채움, 로그인·회원가입 = 그 아래 반반 */
+.title-screen button.primary.wide { width: 100%; height: var(--ui-h); border-radius: var(--ui-radius); padding: 0 16px; display: flex; align-items: center; justify-content: center; gap: 10px;
+  background: var(--ui-primary); color: var(--ui-primary-ink); box-shadow: 0 3px 0 var(--ui-primary-edge); }
+.title-screen .auth-entry { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.title-screen .auth-entry .ghost { height: var(--ui-h); border-radius: var(--ui-radius); font-size: 15px; border-color: var(--ui-line); }
+.title-screen .small-note { margin: 14px 0 0; max-width: none; text-align: left; color: var(--ui-dim); }
+.title-screen .error { margin: 12px 0 0; font-size: 14px; }
+
+/* 접속 중: 버튼 안 스피너 */
+.spin { display: none; width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(29,20,7,.25); border-top-color: var(--ui-primary-ink); animation: jr-spin .7s linear infinite; }
+button.loading .spin { display: inline-block; }
+button.primary.loading:disabled { opacity: .85; }
+@keyframes jr-spin { to { transform: rotate(360deg); } }
+
+/* 오류가 나오면 패널을 짧게 좌우로 */
+.panel.title.shake { animation: jr-shake .3s ease-in-out both; }
+@keyframes jr-shake { 20%, 60% { transform: translateX(-6px); } 40%, 80% { transform: translateX(6px); } }
+
+/* 모서리: 오른쪽 위 = 서버 상태·음소거, 오른쪽 아래 = 새 소식·버전·링크 */
+.title-corner { position: fixed; z-index: 2; display: flex; align-items: center; gap: 8px; }
+.title-corner.tr { top: calc(14px + var(--safe-t)); right: calc(14px + var(--safe-r)); }
+.title-corner.br { bottom: calc(12px + var(--safe-b)); right: calc(14px + var(--safe-r)); flex-direction: column; align-items: flex-end; gap: 6px; }
+.title-corner .icon-btn { width: 38px; height: 38px; font-size: 17px; }
+.srv-pill { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 999px; font-size: 13px; color: var(--ui-ink);
+  background: rgba(8,6,6,.5); border: 1px solid rgba(255,255,255,.14); white-space: nowrap; }
+.srv-pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--ui-wait); }
+.srv-pill[data-state='ok'] i { background: var(--ui-ok); box-shadow: 0 0 6px var(--ui-ok); }
+.srv-pill[data-state='wait'] i { animation: jr-blink2 1.4s ease-in-out infinite; }
+@keyframes jr-blink2 { 50% { opacity: .3; } }
+.news { max-width: min(320px, 70vw); font-size: 13px; color: var(--ui-ink); background: rgba(8,6,6,.55); border: 1px solid rgba(255,255,255,.14); border-radius: var(--ui-radius); }
+.news summary { cursor: pointer; padding: 6px 12px; list-style: none; color: var(--ui-dim); }
+.news summary::-webkit-details-marker { display: none; }
+.news summary::after { content: ' ▸'; }
+.news[open] summary::after { content: ' ▾'; }
+.news ul { margin: 0; padding: 0 12px 10px 12px; list-style: none; display: grid; gap: 6px; }
+.news time { color: var(--logo-accent); font-variant-numeric: tabular-nums; margin-right: 4px; }
+.foot-line { display: flex; gap: 10px; font-size: 11px; color: rgba(241,235,222,.55); }
+.foot-line a { color: inherit; text-decoration: none; }
+.foot-line a:hover { color: var(--ui-ink); text-decoration: underline; }
+
+/* 낮은 가로 화면(휴대폰 가로): 촘촘하게 */
+@media (max-height: 500px) {
+  .title-screen { padding: 10px clamp(18px, 5vw, 48px); }
+  .title-screen .panel.title h1 { font-size: 32px; }
+  .title-screen .panel.title .sub:first-of-type { font-size: 12px; margin-top: 6px; }
+  .name-field { margin: 12px 0 8px; }
+  .title-screen .field-label { display: none; }
+  :root { --ui-h: 38px; }
+  .title-screen .small-note { display: none; }
+  .news { display: none; }
+}
+
+/* 세로·좁은 화면(RC-047 기준): 패널은 아래쪽, 그라데이션은 아래에서 위로, 새 소식·링크는 왼쪽 위 */
+@media (orientation: portrait) and (max-width: 760px) {
+  .title-screen { align-items: end; justify-items: center; padding: 20px 20px calc(28px + var(--safe-b)); }
+  .title-screen::before { background: linear-gradient(0deg, rgba(8,6,6,.86) 0%, rgba(8,6,6,.6) 38%, rgba(8,6,6,0) 64%); }
+  #overlay.on-splash .title-screen .panel.title { width: min(420px, 100%); }
+  .title-corner.br { top: calc(14px + var(--safe-t)); bottom: auto; left: calc(14px + var(--safe-l)); right: auto; align-items: flex-start; }
+  .title-corner.br .news { order: 2; }
+  /* 링크 줄은 화면 맨 아래 가운데 (위쪽은 서버 상태와 겹침) */
+  .foot-line { position: fixed; left: 0; right: 0; bottom: calc(8px + var(--safe-b)); justify-content: center; }
+}
+
+/* 움직임 줄이기 */
+@media (prefers-reduced-motion: reduce) {
+  .intro-logo, .intro-sub, #overlay.on-splash .panel.title, .panel.title.shake, .srv-pill i, #loading .bar i, #loading .dot { animation: none !important; }
+  button.primary, .panel button.ghost, .icon-btn { transition: none; }
+}

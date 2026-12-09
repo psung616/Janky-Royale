@@ -7,7 +7,8 @@
 export type Sfx =
   | 'shot-pistol' | 'shot-smg' | 'shot-rifle' | 'shot-shotgun' | 'shot-sniper'
   | 'hit' | 'hit-head' | 'hurt' | 'kill' | 'pickup' | 'reload' | 'jump' | 'land' | 'warn' | 'win' | 'click' | 'heal'
-  | 'swing' | 'punch' | 'clang' | 'shell' | 'dry' | 'chute' | 'step-grass' | 'step-sand' | 'step-hard';
+  | 'swing' | 'punch' | 'clang' | 'shell' | 'dry' | 'chute' | 'step-grass' | 'step-sand' | 'step-hard'
+  | 'hover';
 
 /** 듣는 위치 기준 소리 자리: 거리(m)·좌우(−1 왼쪽 ~ 1 오른쪽) */
 export interface SoundPos {
@@ -38,6 +39,8 @@ export class Sound {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private sfxBus: GainNode | null = null;
+  /** 배경음악 버스 (RC-051, music.ts 가 여기에 연결) */
+  private musicBus: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private voices = 0;
   private readonly loops = new Map<LoopName, Loop>();
@@ -45,6 +48,9 @@ export class Sound {
   volume = 0.5;
   /** 효과음 음량 */
   sfxVolume = 1;
+  /** 배경음악 음량 */
+  musicVolume = 0.6;
+  private readonly unlockListeners = new Set<() => void>();
 
   unlock(): void {
     if (this.ctx) {
@@ -56,23 +62,40 @@ export class Sound {
     this.master.connect(this.ctx.destination);
     this.sfxBus = this.ctx.createGain();
     this.sfxBus.connect(this.master);
+    this.musicBus = this.ctx.createGain();
+    this.musicBus.connect(this.master);
     this.applyVolume();
     const len = this.ctx.sampleRate;
     this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const ch = this.noise.getChannelData(0);
     for (let i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+    for (const fn of this.unlockListeners) fn();
+    this.unlockListeners.clear();
   }
 
   /** 음량 바꾸기 (설정에서) */
-  setVolume(master: number, sfx: number): void {
+  setVolume(master: number, sfx: number, music = this.musicVolume): void {
     this.volume = master;
     this.sfxVolume = sfx;
+    this.musicVolume = music;
     this.applyVolume();
+  }
+
+  /** 소리가 켜질 수 있게 된 뒤(첫 클릭·키)의 오디오 장치와 배경음악 출력. 그 전엔 null */
+  musicOut(): { ctx: AudioContext; out: AudioNode } | null {
+    return this.ctx && this.musicBus ? { ctx: this.ctx, out: this.musicBus } : null;
+  }
+
+  /** 소리가 켜지는 순간 한 번 알림 (배경음악이 기다렸다가 시작) */
+  onUnlock(fn: () => void): void {
+    if (this.ctx) fn();
+    else this.unlockListeners.add(fn);
   }
 
   private applyVolume(): void {
     if (this.master) this.master.gain.value = this.volume;
     if (this.sfxBus) this.sfxBus.gain.value = this.sfxVolume;
+    if (this.musicBus) this.musicBus.gain.value = this.musicVolume;
   }
 
   /**
@@ -225,6 +248,8 @@ export class Sound {
       case 'warn': tone('square', 880, 880, 0.12, 0.25); tone('square', 660, 660, 0.12, 0.25, 0.18); break;
       case 'win': [523, 659, 784, 1047].forEach((f, i) => tone('triangle', f, f, 0.25, 0.3, i * 0.14)); break;
       case 'click': tone('square', 700, 700, 0.03, 0.15); break;
+      // 버튼에 마우스를 올릴 때 아주 짧은 '틱' (RC-051, 터치 기기는 안 냄)
+      case 'hover': tone('triangle', 2400, 2200, 0.018, 0.05); break;
       case 'swing': burst(1400, 0.4, 0.18, 0.5); break;
       case 'punch': burst(250, 0.8, 0.12, 1.0); tone('sine', 140, 60, 0.1, 0.5); break;
       case 'clang': burst(2400, 4, 0.25, 0.6); tone('triangle', 900, 700, 0.2, 0.25); break;

@@ -103,6 +103,7 @@ const M: Record<string, FieldMeta> = {
   'bots.stuckSec': { label: '막혔다고 볼 시간', unit: '초', min: 0.2, step: 0.1 },
   'bots.namePrefix': { label: '봇 이름 앞글자' },
   // 두뇌 관련은 '봇 두뇌' 탭에서
+  'match.audio': { label: '배경음악', hidden: true },
   'bots.brainShare': { label: '두뇌 봇 비율', hidden: true },
   'bots.skillAimSpread': { label: '실력 폭', hidden: true },
   'bots.brainTuning': { label: '두뇌 손잡이', hidden: true },

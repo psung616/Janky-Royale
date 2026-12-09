@@ -5,7 +5,9 @@
  *   - 그림 속 탱크 포구·폭발 지점의 섬광이 가끔 번쩍
  *   - 낮게 흐르는 흙먼지와 떠다니는 먼지 입자
  * 경기 중엔 멈춘다(main.ts useSplash).
+ * RC-051: 네 모서리 원형 비네팅, 코드로 만든 필름 그레인(화질 '낮음'이면 끔), 움직임 줄이기 설정이면 정지 그림만.
  */
+import { gfxSettings } from './settings.ts';
 
 /** 그림 파일 (vite 의 public/ → dist 루트로 복사됨) */
 const IMAGE_URL = './images/splash_battle.webp';
@@ -45,7 +47,31 @@ export class Splash {
   private raf = 0;
   private last = 0;
   private motes: Mote[] = [];
+  private drewStill = false;
   private readonly puff = Splash.makePuff();
+  /** 필름 그레인용 잡음 타일 (파일 없이 코드로) */
+  private readonly grain = Splash.makeGrain();
+  private grainPattern: CanvasPattern | null = null;
+
+  /** 128×128 회색 잡음 — 낮은 투명도로 덮어 그림의 뭉개진 부분이 덜 보이게 */
+  private static makeGrain(): HTMLCanvasElement {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d')!;
+    const img = g.createImageData(128, 128);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const v = 110 + Math.random() * 145;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+      img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    return c;
+  }
+
+  /** 움직임 줄이기 설정 (켄 번스·먼지·섬광을 멈춤) */
+  private static still(): boolean {
+    return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
 
   /** 가장자리가 흐린 흙먼지 한 덩이 */
   private static makePuff(): HTMLCanvasElement {
@@ -86,6 +112,12 @@ export class Splash {
       this.raf = requestAnimationFrame(loop);
       const dt = Math.min(0.05, (now - this.last) / 1000);
       this.last = now;
+      // 움직임 줄이기: 정지 그림 (그레인도 고정) — 그래도 한 번은 그려야 하니 처음 한 장만
+      if (Splash.still()) {
+        if (!this.drewStill) this.draw();
+        this.drewStill = this.loaded;
+        return;
+      }
       this.step(dt);
       this.draw();
     };
@@ -106,6 +138,7 @@ export class Splash {
     this.canvas.height = Math.round(this.h * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.ctx.imageSmoothingQuality = 'high';
+    this.drewStill = false;
     if (!this.raf) this.draw();
   }
 
@@ -204,5 +237,29 @@ export class Splash {
     v.addColorStop(1, 'rgba(0,0,0,.35)');
     c.fillStyle = v;
     c.fillRect(0, 0, w, h);
+
+    // 네 모서리 원형 비네팅 (RC-051): 가운데는 그대로, 모서리로 갈수록 어둡게
+    const rad = Math.hypot(w, h) / 2;
+    const vg = c.createRadialGradient(w / 2, h / 2, rad * 0.45, w / 2, h / 2, rad);
+    vg.addColorStop(0, 'rgba(0,0,0,0)');
+    vg.addColorStop(1, 'rgba(0,0,0,.55)');
+    c.fillStyle = vg;
+    c.fillRect(0, 0, w, h);
+
+    // 필름 그레인: 낮은 투명도의 잡음을 매 장면 살짝 다른 위치에 (화질 '낮음'이면 생략)
+    if (gfxSettings().preset !== 'low') {
+      this.grainPattern ??= c.createPattern(this.grain, 'repeat');
+      if (this.grainPattern) {
+        const ox = Splash.still() ? 0 : Math.floor(Math.random() * 128);
+        const oy = Splash.still() ? 0 : Math.floor(Math.random() * 128);
+        c.save();
+        c.globalAlpha = 0.07;
+        c.globalCompositeOperation = 'overlay';
+        c.translate(-ox, -oy);
+        c.fillStyle = this.grainPattern;
+        c.fillRect(ox, oy, w + 128, h + 128);
+        c.restore();
+      }
+    }
   }
 }

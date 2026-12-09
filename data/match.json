@@ -2,6 +2,13 @@
   "tickRate": 30,
   "snapshotRate": 15,
   "maxPlayers": 50,
+  "audio": {
+    "bgm": {
+      "title": "march",
+      "home": "retro",
+      "lobby": "tension"
+    }
+  },
   "fillWithBots": true,
   "endWhenHumansOut": true,
   "lobbyCountdownSec": 20,

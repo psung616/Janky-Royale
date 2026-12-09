@@ -2,7 +2,7 @@
 
 > 이 영역을 건드리는 작업은 시작 전에 이 문서를 끝까지 읽고, 작업 브리핑(`docs/process/orchestration.md` §2)에 "알려진 이슈" 중 해당하는 것을 적는다.
 > 작업이 끝나면 새로 알게 된 문제·상태를 §5 에 **덧붙인다**(지우지 말고 날짜와 함께).
-> 마지막 갱신: 2026-12-09 (RC-052)
+> 마지막 갱신: 2026-12-09 (RC-051 음악 탭)
 
 ## 1. 한 줄 요약
 `/admin` 은 게임과 분리된 관리자 페이지다. 환경변수 관리자 계정 하나로 로그인하고, `data/*.json` 설정을 화면에서 고쳐 **다음 경기부터** 적용하며, 바꾼 설정은 **GitHub main 에 커밋**해 보관한다(D-017). 봇 두뇌 들여다보기·조정, GitHub Actions 무료 학습(D-018), 회원 목록·비밀번호 초기화(RC-040)도 여기서 한다.
@@ -10,11 +10,12 @@
 ## 2. 파일 지도
 | 무엇 | 어디 |
 |---|---|
-| 페이지·탭 | `admin.html` + `src/admin/main.ts` (탭: 현황 · 경기 · 무기·아이템 · 봇 · 봇 두뇌 · 봇 유형·학습 · 경제·스킨 · 회원) |
+| 페이지·탭 | `admin.html` + `src/admin/main.ts` (탭: 현황 · 경기 · 무기·아이템 · 봇 · 봇 두뇌 · 봇 유형·학습 · 경제·스킨 · **음악**(RC-051) · 회원) |
 | 설정 편집기 | `src/admin/editor.ts`(JSON 을 훑어 입력칸 생성) · `schema.ts`(이름·도움말·범위·숨김) · `state.ts` |
 | 봇 두뇌 | `brain_tab.ts`(비율·손잡이·예상 행동·가중치 교체) · `brain_graph.ts`(노드 그래프) |
 | 봇 유형·학습 | `training_tab.ts` |
 | 회원 | `users_tab.ts` |
+| 음악 | `music_tab.ts` — `match.audio.bgm` 페이지별 곡 선택 + 미리 듣기(게임과 같은 `src/client/music.ts`). 'live' 범위, 화면은 `/api/status` 로 받음 |
 | 공용 | `dom.ts`(api·session·toast·confirm) · `admin.css` |
 | 적용 범위(다음 경기/재배포) | `src/core/settings_scope.ts` scopeOf — **서버·화면 공용** |
 | 서버 | `server/admin/auth.ts`(로그인·잠금) · `settings.ts`(SettingsStore 세 벌) · `service.ts`(저장·학습·두뇌) · `github.ts`(커밋·워크플로·결과 읽기) · `http.ts`(`/api/admin/*`) |
@@ -57,6 +58,7 @@
 | A10 | 재설정 링크 주소는 `PUBLIC_URL` 또는 요청 주소(프록시 뒤 `X-Forwarded-Proto`). 틀리면 메일 링크가 엉뚱한 주소 | — | 성질 |
 | A11 | RC-039 때 쓴 '가짜 GitHub API 서버'는 **저장소에 없다**(그 세션 작업 폴더에만 있었음). 저장소에는 테스트용 `FakeGitHub`(admin.test.ts)만 | 화면 흐름을 손으로 다시 볼 때 직접 만들어야 함 | 열림 (필요하면 `scripts/` 로 추가) |
 | A12 | HANDOFF '현재 상태' 표의 어드민 탭 목록은 옛 목록(회원·봇 유형·학습 탭 빠짐) — 이 문서 §2 가 맞음 | 혼동 | RC-052 에서 HANDOFF 고침 |
+| A13 | 음악 탭(RC-051): 개발 서버에서 저장하면 `data/match.json` 이 직접 바뀌고 `1.0`→`1` 정리도 같이 일어남(A6) — 시험 뒤 되돌릴 것. 화면이 `DATA.match.audio` 를 직접 읽게 바꾸면 'live' 가 거짓이 됨(A4) | 시험 흔적·조용한 버그 | 규칙 |
 
 ## 6. 검증 방법 (이 영역을 바꿨을 때)
 1. `npm run check` — 특히 `tests/server/admin.test.ts`·`auth.test.ts`
