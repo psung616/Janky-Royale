@@ -69,6 +69,23 @@ const SHADOW_LABEL: Record<ShadowMode, string> = { off: '끔', on: '켬', soft: 
 
 let gfx: GfxSettings = parseGfx(localStorage.getItem(GFX_KEY), localStorage.getItem(GFX_LEGACY_KEY), isTouch);
 if (new URLSearchParams(location.search).has('fps')) gfx.fps = true;
+// 성능 측정 모드 (RC-077): ?bench=high|medium|low 면 그 화질로 (저장하지 않음), FPS 표시 켬
+{
+  const b = new URLSearchParams(location.search).get('bench');
+  if (b === 'low' || b === 'medium' || b === 'high') gfx = { ...presetSettings(b), exposure: gfx.exposure, fps: true };
+  else if (b !== null) gfx.fps = true;
+  // 원인 찾기용 개별 옵션 (예: ?bench=high&ao=0&shadows=on&rs=0.8) — 바꾸면 화질 이름은 custom
+  const q = new URLSearchParams(location.search);
+  if (b !== null) {
+    const ao = q.get('ao');
+    const sh = q.get('shadows');
+    const rs = Number(q.get('rs'));
+    if (ao === '0' || ao === '1') gfx.ao = ao === '1';
+    if (sh === 'off' || sh === 'on' || sh === 'soft') gfx.shadows = sh;
+    if (rs >= 0.5 && rs <= 1) gfx.renderScale = rs;
+    if (ao !== null || sh !== null || q.has('rs')) gfx.preset = matchPreset(gfx);
+  }
+}
 const gfxListeners = new Set<(s: GfxSettings) => void>();
 
 /** 지금 화질 설정 (읽기 전용으로 쓴다) */

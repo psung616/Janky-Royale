@@ -23,7 +23,7 @@ import { clientInfo, isTouch, registerServiceWorker } from './platform.ts';
 import { bindFullscreenControls, enterAutoFullscreen, fsOffered, fullscreenControlsHtml, isFullscreen, onFullscreenChange, toggleFullscreen } from './fullscreen.ts';
 import { TouchControls } from './touch.ts';
 import { applyCrosshair, bindCrosshairControls, crosshairControlsHtml, onCrosshairChange } from './crosshair.ts';
-import { bindCameraControls, bindFxControls, bindGfxControls, bindSensControls, cameraControlsHtml, cameraSettings, fxControlsHtml, fxSettings, gfxControlsHtml, keyLabel, onFxChange, sensControlsHtml, setFx, SHOULDER_TOGGLE } from './settings.ts';
+import { bindCameraControls, bindFxControls, bindGfxControls, bindSensControls, cameraControlsHtml, cameraSettings, fxControlsHtml, fxSettings, gfxControlsHtml, gfxSettings, keyLabel, onFxChange, sensControlsHtml, setFx, SHOULDER_TOGGLE } from './settings.ts';
 import { MusicPlayer } from './music.ts';
 import { cleanBgm, type BgmPage } from '../core/music_catalog.ts';
 import { MAX_NAME, randomNickname } from './nickname.ts';
@@ -36,6 +36,7 @@ import { authProfile, authToken, patchProfile, refreshProfile, showAuthScreen, t
 import { coinText } from './shop.ts';
 import { showHome } from './home.ts';
 import { Net } from './net.ts';
+import { BENCH, Bench, LocalNet } from './bench.ts';
 import { Sound, type Sfx } from './sound.ts';
 import { World, type HeldInfo, type RenderPlayer, type ViewMode } from './world.ts';
 import { weaponIndex } from '../core/protocol.ts';
@@ -128,7 +129,10 @@ const overlay = $('overlay');
 const canvas = $('view') as HTMLCanvasElement;
 document.title = GAME_TITLE;
 
-const net = new Net();
+// 성능 측정 모드(?bench, RC-077): 서버 대신 브라우저 안 경기
+const localNet = BENCH ? new LocalNet() : null;
+const bench = localNet ? new Bench(localNet) : null;
+const net = localNet ?? new Net();
 const input = new Input(canvas);
 registerServiceWorker();
 document.body.classList.toggle('touch', isTouch);
@@ -165,7 +169,7 @@ if (touch) {
 }
 const sound = new Sound();
 // 주소에 ?mute 를 붙이면 소리 없이 실행 (자동화 테스트용)
-const MUTED = new URLSearchParams(location.search).has('mute');
+const MUTED = new URLSearchParams(location.search).has('mute') || BENCH;
 // 음량: 설정(전체·효과음·배경음악), ?mute 나 첫 화면 음소거 버튼이면 0 (RC-031·RC-051)
 const applySoundVolume = () => sound.setVolume(MUTED || fxSettings.muted ? 0 : fxSettings.master, fxSettings.sfx, fxSettings.music);
 applySoundVolume();
@@ -303,6 +307,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function boot(): Promise<void> {
   const loading = document.getElementById('loading');
   const text = document.getElementById('loading-text');
+  if (BENCH) {
+    loading?.remove();
+    await net.connect();
+    return;
+  }
   if (text) text.textContent = '전장을 준비하는 중...';
   useSplash(true, 'intro');
   // 전장 그림(약 350KB)을 다 받을 때까지 (느린 연결이면 최대 6초) + 깜빡이지 않게 최소 1.4초
@@ -812,6 +821,7 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
   setMusicPage(null); // 경기 중엔 배경음악 없음 (서서히 꺼짐)
   if (msg.you === null) hud.showNotice('관전 중 · 다음 판에 참가합니다');
   else hud.showNotice(`수송기 탑승 · ${isTouch ? '<b>점프</b> 버튼으로' : '<kbd>Space</kbd> 로'} 뛰어내리세요`);
+  bench?.begin(map, w.renderer);
 }
 
 function feedName(id: number | null): string {
@@ -1408,8 +1418,13 @@ function playFootsteps(g: GameState, list: RenderPlayer[], dt: number): void {
   for (const id of stepAcc.keys()) if (!seen.has(id)) stepAcc.delete(id);
 }
 
+let benchLabel: HTMLElement | null = null;
+let benchShown = false;
+let playersMs = 0;
+let renderMs = 0;
 function frame(now: number): void {
   requestAnimationFrame(frame);
+  const tFrame = performance.now();
   const dt = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
   const g = game;
@@ -1427,6 +1442,11 @@ function frame(now: number): void {
 
   const tick = 1 / DATA.match.tickRate;
   g.acc += dt;
+  const benchYaw = bench?.yaw(input.yaw);
+  if (benchYaw != null) {
+    input.yaw = benchYaw;
+    input.pitch = 0;
+  }
   while (g.acc >= tick) {
     g.acc -= tick;
     if (g.you !== null && !g.ended && g.body?.life !== 'dead') sendInput(g);
@@ -1473,7 +1493,9 @@ function frame(now: number): void {
   const wantDrop = onFoot ? pcfg.eyeHeight - poseDims(pcfg, myPose).eye : 0;
   w.viewDrop += (wantDrop - w.viewDrop) * Math.min(1, dt * 7);
   updatePoseHud(onFoot ? myPose : 0);
+  const tp = performance.now();
   w.updatePlayers(dt, list, g.you, HELD, firstPerson);
+  playersMs = performance.now() - tp;
   const myHeldIdx = g.you !== null ? latest?.players.get(g.you)?.weapon : undefined;
   w.setViewModel(firstPerson, myHeldIdx !== undefined && myHeldIdx >= 0 ? (HELD[myHeldIdx] ?? null) : null);
 
@@ -1498,7 +1520,9 @@ function frame(now: number): void {
   }
   updateDropFx(g, view, latest, dt);
   hud.updateWorldText(dt, (x, y, z) => w.project(x, y, z));
+  const tr = performance.now();
   w.render();
+  renderMs = performance.now() - tr;
 
   // HUD
   const me = g.me;
@@ -1579,6 +1603,26 @@ function frame(now: number): void {
   if (view) hud.drawMaps({ px: view.x, pz: view.z, yaw: view.yaw, zone, plane: { x0, z0, x1, z1, t: latest?.plane.t ?? 0 }, marks, ufos: ufoMarks }, g.items.values());
   hud.setLockHint(!isTouch && !input.locked && !g.ended && g.you !== null && myLife !== 'dead' && !leaveConfirmOpen);
   hud.setLeaveButton(!input.locked && !g.ended && !leaveConfirmOpen, fsOffered);
+  if (bench) benchFrame(dt, performance.now() - tFrame, w);
+}
+
+/** 성능 측정 모드 (RC-077): 프레임 기록 · 진행 표시 · 끝나면 결과 표 */
+function benchFrame(dt: number, jsMs: number, w: World): void {
+  if (!bench) return;
+  bench.frame(dt, { jsMs, renderMs, playersMs }, w.renderer.info);
+  if (!benchLabel) {
+    benchLabel = document.createElement('div');
+    benchLabel.className = 'bench-label';
+    document.body.appendChild(benchLabel);
+  }
+  benchLabel.textContent = bench.label();
+  if (bench.done && !benchShown) {
+    benchShown = true;
+    benchLabel.remove();
+    overlay.innerHTML = '';
+    overlay.appendChild(bench.report(gfxSettings().preset, canvas));
+    overlay.hidden = false;
+  }
 }
 
 let dropSpeed = 0;
