@@ -517,6 +517,13 @@ export class Humanoid {
       this.armR.rotation.x -= rest;
       this.armL.rotation.x -= rest;
       this.gun.rotation.x -= rest;
+      // 총을 겨눈 자세(서기·걷기): 두 손을 IK 로 손잡이·총열에 붙인다 — 팔 각도만 정하면 손이 총을 지나쳐
+      // 허공을 잡은 것처럼 보였다 (2026-12-09 사용자 지적). 달리기·엎드리기 자세와 같은 방식
+      if (this.held === 'gun') {
+        this.gun.updateMatrix();
+        reach(this.armR, this.elbowR, _t.copy(GRIP).applyMatrix4(this.gun.matrix), POLE);
+        reach(this.armL, this.elbowL, _t.copy(FOREGRIP).applyMatrix4(this.gun.matrix), POLE);
+      }
     }
   }
 

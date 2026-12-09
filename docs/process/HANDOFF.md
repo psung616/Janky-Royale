@@ -108,7 +108,7 @@
 - 스킨 추가는 `data/economy.json` 만 고치면 된다(카드 그림은 자동으로 찍힘). 옷·모자 종류를 늘리면 `src/core/data.ts` 의 *_KINDS + `outfit.ts` 의 build* 함수. 캐릭터 모양은 관절별로 합쳐지니 조각은 그 관절 좌표로 놓을 것. 도형끼리 표면이 거의 겹치면 얼룩지니(z-fighting) 확실히 안쪽이나 바깥에. 계정 필드를 더하면 `store.ts` 로드 때 기본값도 넣을 것(옛 파일 호환)
 - 메인 화면 탭을 떠날 땐(탭 전환·GAME START·로그아웃) home.ts 의 clearPane 으로 상점 3D 미리보기(WebGL)를 해제한다 — 새 탭에 3D 를 넣으면 정리 함수를 돌려줄 것
 - 화질은 `settings.ts` gfxSettings/setGfx(저장 `janky_royale.gfx2`) + `gfx_presets.ts` qualityProfile(실제 값). 하늘 돔은 toneMapped:false 여야 안개와 지평선 색이 맞는다. 캔버스 MSAA 는 페이지를 열 때만 정해짐(canvasMsaa). 그림자 설정이 바뀌면 재질을 다시 컴파일해야 해서 refreshMaterials. 환경맵은 Standard 재질만 받는다(땅·건물은 Lambert → 반구광이 밝기)
-- 총 든 자세는 `humanoid.ts` reach(두 관절 IK)로 손을 총의 GRIP·FOREGRIP 에 맞춘다 — 총 모양·위치를 바꾸면 이 두 점도 같이
+- 총 든 자세는 `humanoid.ts` reach(두 관절 IK)로 손을 총의 GRIP·FOREGRIP 에 맞춘다(달리기·엎드리기·RC-071 부터 서기·걷기 겨눔도 — 팔 각도를 숫자로만 정하면 손이 총을 지나침) — 총 모양·위치를 바꾸면 이 두 점도 같이
 - 보상은 `room.giveRewards` 가 end 직후 지급. 판정 시각은 core `Player.outAt`
 - 회원 API 는 Vite 개발 서버(5173)에서 `/api` 프록시로 8787 에 간다. `tests/server/` 는 `tsconfig.server.json` 으로 타입 검사(Node 타입 필요)
 
