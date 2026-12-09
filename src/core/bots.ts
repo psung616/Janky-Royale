@@ -8,10 +8,11 @@
  */
 import { BRAIN_ACTIONS, combineTuning, decideTuned, hash01, personaFor, pickType, type BrainAction, type BrainNet, type BrainTuning, type Persona } from './bot_brain.ts';
 import type { AmmoType } from './data.ts';
+import { botValueOf, effectsOf } from './gear.ts';
 import { buildingAt, hasLineOfSight, type MapData } from './map.ts';
-import type { Item, Match, Player } from './match.ts';
-import { poseDims } from './posture.ts';
-import { aliveCount, currentWeapon, heldMelee, nearestItem, usableHeal } from './match.ts';
+import type { InvSlot, Item, Match, Player } from './match.ts';
+import { poseDims, posturesOn, POSE_CROUCH, POSE_PRONE, POSE_STAND, type Pose } from './posture.ts';
+import { aliveCount, botInv, currentWeapon, gearOn, heldMelee, nearestItem, usableHeal } from './match.ts';
 
 export interface BotBrain {
   thinkLeft: number;
@@ -51,6 +52,15 @@ export interface BotBrain {
   lastAction: number;
   /** 학습 스크립트용: 생각할 때마다 (상황, 고른 행동)을 넘긴다. 게임에선 null */
   trace: ((obs: number[], action: number) => void) | null;
+  /** 지금 원하는 자세 (RC-073 두뇌 행동 crouch·prone, 다른 행동이면 서기) */
+  pose: Pose;
+  /** 봇이 판단해서 버린 아이템 번호 — 다시 줍지 않는다 (RC-073) */
+  rejected: Set<number>;
+  /** 지난 생각 때 입은 헬멧·조끼·신발 특성과 그때의 다음 아이템 번호 — 바꿔 입으며 내려놓은 것도 rejected 에 (번갈아 바꿔 입기 방지) */
+  wearSnap: string;
+  itemMark: number;
+  /** 다음 주먹·근접 클릭을 낼 수 있는 경기 시각 (RC-073, 사람처럼 연타) */
+  tapAt: number;
 }
 
 const ACT = Object.fromEntries(BRAIN_ACTIONS.map((a, i) => [a, i])) as Record<BrainAction, number>;
@@ -140,11 +150,18 @@ export function createBrain(m: Match, p: Player): BotBrain {
     lastHp: p.hp,
     lastAction: ACT.roam,
     trace: null,
+    pose: POSE_STAND,
+    rejected: new Set(),
+    wearSnap: '',
+    itemMark: 0,
+    tapAt: 0,
   };
 }
 
 function wantsItem(m: Match, p: Player, it: Item): boolean {
   if (Math.abs(it.y - p.alt) > 0.5) return false; // 다른 층 아이템은 못 간다
+  if (p.brain?.rejected.has(it.id)) return false; // 방금 버린 것
+  const g = m.data.gear;
   const items = m.data.items;
   switch (it.kind) {
     case 'weapon':
@@ -152,7 +169,8 @@ function wantsItem(m: Match, p: Player, it: Item): boolean {
     case 'ammo':
       return p.weapons.some((w) => w && items.weapons[w.id]!.ammo === it.ref && p.ammo[it.ref as AmmoType] < items.weapons[w.id]!.mag * 3);
     case 'armor':
-      if (m.data.match.features?.gear) return !p.armor; // 장비 스위치를 켜면 정체를 모르므로 빈 칸일 때만
+      // 장비 스위치를 켜면 정체를 모르므로 빈 칸이거나, 입은 것이 나쁠 때(botValue < 0)만 바꿔 입는다 (RC-073 §9.1)
+      if (m.data.match.features?.gear) return !p.armor || botValueOf(g, p.armorTrait) < 0;
       return (items.armor[it.ref]?.level ?? 0) > (p.armor ? items.armor[p.armor]!.level : 0);
     case 'heal':
       return (p.heals[it.ref] ?? 0) < 3;
@@ -160,9 +178,9 @@ function wantsItem(m: Match, p: Player, it: Item): boolean {
       return !p.melee;
     // 장비 스위치를 켰을 때만 나온다 — 정체는 모르니 빈 칸이면 줍는다 (판단은 H 단계)
     case 'helmet':
-      return !p.helmet;
+      return !p.helmet || botValueOf(g, p.helmetTrait) < 0;
     case 'shoes':
-      return !p.shoes;
+      return !p.shoes || botValueOf(g, p.shoesTrait) < 0;
   }
 }
 
@@ -173,6 +191,47 @@ function usableGunSlot(m: Match, p: Player): 0 | 1 | null {
     if (w && (w.mag > 0 || p.ammo[m.data.items.weapons[w.id]!.ammo] > 0)) return s;
   }
   return null;
+}
+
+/** 총 칸 고르기 (규칙·두뇌 공통): 탄이 남은 총, 없으면 근접 칸. 1초당 -1발 총(magDrainPerSec)은 적이 없으면 집어넣는다 (RC-073 §9.1) */
+function chooseSlot(m: Match, p: Player, enemy: Player | null): void {
+  const gunSlot = usableGunSlot(m, p);
+  const holster = gunSlot !== null && !enemy && gearOn(m) && effectsOf(m.data.gear, p.weapons[gunSlot]!.trait).magDrainPerSec > 0;
+  if (gunSlot !== null && !holster && gunSlot !== p.slot) p.actions.push(gunSlot === 0 ? 'slot1' : 'slot2');
+  if ((gunSlot === null || holster) && p.slot !== 2) p.actions.push('slot3');
+}
+
+/**
+ * 장비 습관 (RC-073 §9.1, Q1·Q4): 봇도 줍기 전엔 정체를 모르고, 주운 뒤 자기 칸의 특성(botValue)만 보고 판단한다.
+ * −2(꽝·전시용 등)는 바로 버림, −1 총은 다른 총이 괜찮고 적이 없으면 버림(빈 칸 → 다른 총을 주우러). 한 번 생각에 하나만.
+ * 버린 아이템 번호는 기억해 다시 줍지 않는다. 장비 스위치가 꺼지면 아무것도 안 함(특성이 없음)
+ */
+function gearHabits(m: Match, p: Player, b: BotBrain, enemy: Player | null): void {
+  if (!gearOn(m) || p.life !== 'ground') return;
+  const g = m.data.gear;
+  const snap = `${p.helmetTrait}|${p.armorTrait}|${p.shoesTrait}`;
+  if (b.wearSnap && snap !== b.wearSnap) {
+    for (const it of m.items) {
+      if (it.id >= b.itemMark && (it.kind === 'helmet' || it.kind === 'armor' || it.kind === 'shoes') && dist(it.x, it.z, p.x, p.z) < 4) b.rejected.add(it.id);
+    }
+  }
+  b.wearSnap = snap;
+  b.itemMark = m.nextItemId;
+  const drop = (slot: InvSlot): void => {
+    const id = botInv(m, p, { op: 'drop', slot });
+    if (id !== null) b.rejected.add(id);
+  };
+  for (const i of [0, 1] as const) {
+    const w = p.weapons[i];
+    if (!w) continue;
+    const v = botValueOf(g, w.trait);
+    const other = i === 0 ? p.weapons[1] : p.weapons[0];
+    if (v <= -2 || (v < 0 && !enemy && other && botValueOf(g, other.trait) >= 0)) return drop(i === 0 ? 'gun0' : 'gun1');
+  }
+  if (p.melee && botValueOf(g, p.meleeTrait) <= -2) return drop('melee');
+  for (const [slot, t] of [['helmet', p.helmetTrait], ['armor', p.armorTrait], ['shoes', p.shoesTrait]] as const) if (p[slot] && botValueOf(g, t) <= -2) return drop(slot);
+  for (const [key, n] of Object.entries(p.heals)) if (n > 0 && botValueOf(g, key) <= -2) return drop(`heal:${key}`);
+  for (const [type, q] of Object.entries(p.ammoQ) as [AmmoType, string[]][]) if (p.ammo[type] > 0 && botValueOf(g, q[0]) <= -2) return drop(`ammo:${type}`);
 }
 
 /** 맨손·근접 무기로 덤벼드는 거리 */
@@ -233,6 +292,15 @@ export function observe(m: Match, p: Player, b: BotBrain, enemy: Player | null):
   for (const o of m.players) if (o !== p && o.life === 'ground' && (o.x - p.x) ** 2 + (o.z - p.z) ** 2 < vr2) near++;
   const loot = nearestItem(m, p, cfg.lootSearchRange, (it) => wantsItem(m, p, it));
   const urgency = z.stage === 'wait' ? clamp(1 - z.timer / 60, 0, 1) : 1;
+  // 내 장비 (주운 것의 특성만 — 장비 스위치가 꺼지면 특성이 없어 정상 값)
+  const g = m.data.gear;
+  const gfx = gun ? effectsOf(g, gun.trait) : null;
+  const afx = gun?.magTrait ? effectsOf(g, gun.magTrait) : null;
+  const dead = !gfx || gfx.cannotFire || gfx.reverseFire || afx?.fixedDamage === 0;
+  const myDamage = dead ? 0 : gfx.fixedDamage !== null || afx?.fixedDamage != null ? 0.05 : clamp((gfx.damageMul * (afx?.damageMul ?? 1)) / 2, 0, 1);
+  const gunRisk = !gfx ? 0 : gfx.cannotFire || gfx.reverseFire ? 1 : gfx.jamEvery || gfx.breakAfterMags || gfx.magDrainPerSec > 0 || gfx.useDelaySec > 0 || (afx?.misfireChance ?? 0) > 0 ? 0.5 : 0;
+  const hfx = effectsOf(g, p.helmetTrait);
+  const moveSpeed = hfx.moveMul * effectsOf(g, p.armorTrait).moveMul * effectsOf(g, p.shoesTrait).moveMul;
   return [
     p.hp / 100,
     p.armor ? (items.armor[p.armor]?.level ?? 0) / nm.maxArmor : 0,
@@ -261,6 +329,12 @@ export function observe(m: Match, p: Player, b: BotBrain, enemy: Player | null):
     b.persona.aggression,
     b.persona.caution,
     b.persona.skill,
+    p.helmet ? clamp(hfx.headReduction / 0.6, 0, 1) : 0,
+    myDamage,
+    gunRisk,
+    clamp(moveSpeed / 1.5, 0, 1),
+    p.pose / 2,
+    enemy ? enemy.pose / 2 : 0,
   ];
 }
 
@@ -280,6 +354,14 @@ function fightMove(p: Player, b: BotBrain, enemy: Player, range: number): void {
   const toward = d > range * 0.5 ? 1 : -0.6;
   b.tx = p.x + (dx / d) * toward * 4 + (-dz / d) * b.strafe * 4;
   b.tz = p.z + (dz / d) * toward * 4 + (dx / d) * b.strafe * 4;
+}
+
+/** 앉아서 싸우기: 교전 이동을 절반 걸음으로 */
+function crouchMove(p: Player, b: BotBrain, enemy: Player, range: number): void {
+  fightMove(p, b, enemy, range);
+  b.tx = p.x + (b.tx - p.x) * 0.5;
+  b.tz = p.z + (b.tz - p.z) * 0.5;
+  b.pose = POSE_CROUCH;
 }
 
 function fleeMove(p: Player, b: BotBrain, enemy: Player): void {
@@ -303,6 +385,7 @@ function ruleThink(m: Match, p: Player, b: BotBrain, enemy: Player | null): numb
   const w = currentWeapon(p);
   const wDef = w ? m.data.items.weapons[w.id]! : null;
 
+  b.pose = POSE_STAND;
   // 장전·회복·줍기·무기 교체
   let healed = false;
   if (w && wDef && (w.mag === 0 || (!enemy && w.mag < wDef.mag / 2))) p.actions.push('reload');
@@ -312,9 +395,7 @@ function ruleThink(m: Match, p: Player, b: BotBrain, enemy: Player | null): numb
   }
   if (nearestItem(m, p, m.data.match.player.pickupRange, (it) => wantsItem(m, p, it))) p.actions.push('pickup');
   // 쓸 수 있는 총으로, 없으면 근접 칸으로 바꾼다
-  const gunSlot = usableGunSlot(m, p);
-  if (gunSlot !== null && gunSlot !== p.slot) p.actions.push(gunSlot === 0 ? 'slot1' : 'slot2');
-  if (gunSlot === null && p.slot !== 2) p.actions.push('slot3');
+  chooseSlot(m, p, enemy);
 
   // 이동 목표
   const outsideNow = dist(p.x, p.z, z.x, z.z) > z.r * 0.92;
@@ -327,8 +408,20 @@ function ruleThink(m: Match, p: Player, b: BotBrain, enemy: Player | null): numb
     if (dist(b.tx, b.tz, z.toX, z.toZ) > z.toR * 0.8) pickInside(m, b, z.toX, z.toZ, Math.max(z.toR, 1));
     act = ACT.zone;
   } else if (enemy && w) {
-    fightMove(p, b, enemy, wDef!.range);
-    act = ACT.fight;
+    // 자세 (RC-073, 두뇌 따라 하기의 출발점): 사거리 긴 총으로 멀리 있는 적 → 엎드려 쏘기, 신중한 봇은 앉아서 싸우기
+    const ed = dist(enemy.x, enemy.z, p.x, p.z);
+    if (posturesOn(m.data.match) && wDef!.range >= 80 && ed > wDef!.range * 0.5) {
+      b.tx = p.x;
+      b.tz = p.z;
+      b.pose = POSE_PRONE;
+      act = ACT.prone;
+    } else if (posturesOn(m.data.match) && b.persona.caution > 0.65 && ed > 15) {
+      crouchMove(p, b, enemy, wDef!.range);
+      act = ACT.crouch;
+    } else {
+      fightMove(p, b, enemy, wDef!.range);
+      act = ACT.fight;
+    }
   } else if (enemy && !w && Math.hypot(enemy.x - p.x, enemy.z - p.z) < CHARGE_RANGE) {
     // 총이 없으면 가까운 적에게 주먹·근접 무기로 덤빈다
     b.tx = enemy.x;
@@ -358,10 +451,9 @@ function ruleThink(m: Match, p: Player, b: BotBrain, enemy: Player | null): numb
 function brainThink(m: Match, p: Player, b: BotBrain, enemy: Player | null, act: number): number {
   const cfg = m.data.bots;
   const z = m.zone;
+  b.pose = POSE_STAND;
   if (nearestItem(m, p, m.data.match.player.pickupRange, (it) => wantsItem(m, p, it))) p.actions.push('pickup');
-  const gunSlot = usableGunSlot(m, p);
-  if (gunSlot !== null && gunSlot !== p.slot) p.actions.push(gunSlot === 0 ? 'slot1' : 'slot2');
-  if (gunSlot === null && p.slot !== 2) p.actions.push('slot3');
+  chooseSlot(m, p, enemy);
   const w = currentWeapon(p);
   const wDef = w ? m.data.items.weapons[w.id]! : null;
   if (w && w.mag === 0) p.actions.push('reload');
@@ -422,6 +514,21 @@ function brainThink(m: Match, p: Player, b: BotBrain, enemy: Player | null, act:
         b.tz = p.z;
       } else roamMove(m, p, b);
       break;
+    case 'crouch':
+      // 앉아서 싸우기 / 적이 없으면 앉아서 숨기
+      if (enemy && w) crouchMove(p, b, enemy, wDef!.range);
+      else {
+        b.tx = p.x;
+        b.tz = p.z;
+        b.pose = POSE_CROUCH;
+      }
+      break;
+    case 'prone':
+      // 엎드려 제자리 (적이 있으면 그대로 쏜다)
+      b.tx = p.x;
+      b.tz = p.z;
+      b.pose = POSE_PRONE;
+      break;
     default:
       roamMove(m, p, b);
   }
@@ -451,6 +558,7 @@ function think(m: Match, p: Player, b: BotBrain): void {
   b.aimErr = (rng.next() * 2 - 1) * cfg.aimErrorRad * b.aimScale;
   if (rng.next() < 0.25) b.strafe = -b.strafe;
   b.holdFire = false;
+  gearHabits(m, p, b, enemy);
 
   if (b.net) {
     const obs = observe(m, p, b, enemy);
@@ -502,6 +610,7 @@ export function thinkBot(m: Match, p: Player, dt: number): void {
   inp.mx = 0;
   inp.pitch = 0;
   inp.mz = 0;
+  inp.pose = p.life === 'ground' ? b.pose : POSE_STAND;
 
   if (p.life === 'plane') {
     if (m.plane.t >= b.jumpAt) p.actions.push('jump');
@@ -549,7 +658,14 @@ export function thinkBot(m: Match, p: Player, dt: number): void {
       inp.sprint = d > 3;
       b.seenFor += dt;
       const def = m.data.items.melee[melee]!;
-      inp.fire = !b.holdFire && d < def.range + m.data.match.player.radius && b.seenFor >= reaction;
+      // 사람처럼 클릭 연타 (RC-073, bots B12): meleeTapSec × 반응 배율마다 attack 한 번 — 없으면 예전처럼 누르고 있기
+      const ready = !b.holdFire && d < def.range + m.data.match.player.radius && b.seenFor >= reaction;
+      const tap = m.data.bots.meleeTapSec;
+      if (!tap) inp.fire = ready;
+      else if (ready && m.time >= b.tapAt) {
+        p.actions.push('attack');
+        b.tapAt = m.time + tap * b.reactScale;
+      }
     }
   } else if (enemy && enemy.life === 'ground' && w) {
     b.seenFor += dt;
@@ -574,4 +690,5 @@ export function thinkBot(m: Match, p: Player, dt: number): void {
   } else {
     inp.sprint = d > 6;
   }
+  if (b.pose !== POSE_STAND) inp.sprint = false; // 달리면 일어선다 (resolvePose)
 }

@@ -34,10 +34,17 @@ export const BRAIN_INPUTS = [
   'aggression',
   'caution',
   'skill',
+  // RC-073 (H 단계, gear_design §9.5·§12): 내 장비 정보(주운 장비만 — 봇도 줍기 전엔 모름)·자세
+  'helmet',
+  'myDamage',
+  'gunRisk',
+  'moveSpeed',
+  'myPose',
+  'enemyPose',
 ] as const;
 
 /** 출력(행동) 순서. 실행은 bots.ts 가 맡는다 */
-export const BRAIN_ACTIONS = ['fight', 'charge', 'flee', 'loot', 'zone', 'heal', 'reload', 'roam'] as const;
+export const BRAIN_ACTIONS = ['fight', 'charge', 'flee', 'loot', 'zone', 'heal', 'reload', 'roam', 'crouch', 'prone'] as const;
 export type BrainAction = (typeof BRAIN_ACTIONS)[number];
 
 export interface BrainLayer {

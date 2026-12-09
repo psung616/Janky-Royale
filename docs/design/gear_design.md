@@ -550,7 +550,7 @@
 | **E 회복·탄약** (RC-069 구현, `features.gear` 꺼 둠 — 확인 대기. H 키는 정상 회복 먼저 → 병맛 회복 → 카페인 순으로 자동 선택) | 회복 종류별 효과, 특수 탄창 대기열 | §7 | `match.ts`, `gear.ts`, `hud.ts` | 효과 테스트 |
 | **F 화면** (RC-070 구현, `features.gear` 꺼 둠 — 확인 대기. 바닥 이름표는 모델 이름 그대로) | 줍기 2초 카드, Tab 인벤토리(설명 자동 생성·현재 상태·조작), 휴대폰 가방 버튼 | §8 | 새 `src/client/inventory.ts`, `hud.ts`, `style.css`, `touch.ts`, `protocol.ts`(장착·버리기·사용 요청) | 설명 문장 자동 생성 테스트, 캡처 3가지 크기(`?mute`) |
 | **G UFO 보급상자** (RC-072 구현, `features.supplyDrop` 꺼 둠 — 확인 대기. 1단계 기다림은 경기 시작과 함께라 2단계부터 고를 수 있음) | 2·4단계, 연출·소리, 착지 열림, 내용 규칙, '외계인이 개조한' | §11 | `match.ts`·`zone.ts`, 새 `src/client/ufo.ts`, `sound.ts`, `data/match.json`·`gear.json` | 같은 시드 같은 위치, 착지 위치 검사, 캡처 |
-| **H 봇** | 장비 판단(`botValue`), 두뇌 입력에 장비 정보 + 행동에 앉기·엎드리기, 학습 설정 고침(bots B2·B3), **50명 기준 재학습**, `gear_sim.ts` 밸런스 | §9·§12 | `bots.ts`, `bot_brain.ts`, `data/bot_brain.json`, `scripts/train_bots.ts`·`bench_bots.ts`·새 `gear_sim.ts`, `src/admin/schema.ts`(라벨) | bench·sim·gear_sim → `bots.md` §5 갱신, B1·B2·B3 해결 표시 |
+| **H 봇** (RC-073 구현 — 입력 6개 더함(헬멧·내 총 피해 배율·총 위험·장비 이동 배율·내 자세·적 자세 = 33개), 행동 2개 더함(앉아서 싸우기·엎드려 버티기 = 10개), 장비·보급을 켠 50명 판에서 개체 8로 재학습. 주먹·근접은 클릭 연타 `bots.meleeTapSec`(bots B12) — 확인 대기) | 장비 판단(`botValue`), 두뇌 입력에 장비 정보 + 행동에 앉기·엎드리기, 학습 설정 고침(bots B2·B3), **50명 기준 재학습**, `gear_sim.ts` 밸런스 | §9·§12 | `bots.ts`, `bot_brain.ts`, `data/bot_brain.json`, `scripts/train_bots.ts`·`bench_bots.ts`·새 `gear_sim.ts`, `src/admin/schema.ts`(라벨) | bench·sim·gear_sim → `bots.md` §5 갱신, B1·B2·B3 해결 표시 |
 
 - 왜 이 순서: 자세·부위 판정은 장비 없이도 쓸 수 있고 헬멧·조끼·알잘딱깔센의 바탕(§0 Q4). 공통 구조(B) 없이는 C~G 를 못 만듦. 봇(H)은 장비가 다 생긴 뒤에 한 번에 재학습해야 두 번 학습하지 않음
 

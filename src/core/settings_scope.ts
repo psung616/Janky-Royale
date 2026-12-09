@@ -58,7 +58,8 @@ export function scopeOf(file: SettingFile, path: readonly string[]): Scope {
       // RC-065: 이동(moveMul·jumpMul·폭주·미끄러짐·즉흥형 범위)·헤드셋 듣기·발소리는 화면 예측·소리도 읽음
       // RC-069: 회복 쓰는 시간(진행 막대)·초록 화면은 화면이 읽음 (카페인 버프 배율은 SelfState.buff 로 받아서 live)
       if (path[2] === 'effects' && ['holdSpeedMul', 'revealOnHitSec', 'reloadMul', 'moveMul', 'jumpMul', 'burstMul', 'burstSec', 'burstCooldownSec', 'burstTurnRate', 'slideRate', 'randomSpeed', 'hearMul', 'useSec', 'tintScreen'].includes(path[3] ?? '')) return 'deploy';
-      return path[2] === 'weight' || path[2] === 'effects' ? 'live' : 'deploy';
+      // RC-073: botValue 는 서버의 봇만 읽음
+      return path[2] === 'weight' || path[2] === 'effects' || path[2] === 'botValue' ? 'live' : 'deploy';
     case 'economy':
       // 보상·가입 코인은 서버가 지급. 스킨 목록·가격·화폐 이름은 상점 화면도 씀
       return a === 'rewards' || a === 'signupCoins' ? 'live' : 'deploy';

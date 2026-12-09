@@ -50,6 +50,7 @@ describe('gear.json (RC-062)', () => {
     expect(scopeOf('gear', ['traits', 'gun.kingbat', 'name'])).toBe('deploy');
     expect(scopeOf('gear', ['traits', 'gun.kingbat', 'desc'])).toBe('deploy');
     expect(scopeOf('gear', ['traits', 'gun.kingbat', 'weight'])).toBe('live');
+    expect(scopeOf('gear', ['traits', 'gun.kingbat', 'botValue'])).toBe('live'); // RC-073 봇만 읽음
     expect(scopeOf('gear', ['traits', 'gun.kingbat', 'effects', 'damageMul'])).toBe('live');
     expect(scopeOf('gear', ['traits', 'gun.new'])).toBe('deploy');
     expect(scopeOf('gear', ['loot', 'autoAmmoRange'])).toBe('live');

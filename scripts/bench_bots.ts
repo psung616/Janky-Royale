@@ -16,8 +16,11 @@ if (errs.length) {
   console.log(errs.join('\n'));
   process.exit(1);
 }
-if (net.note) console.log(net.note);
+// 첫 줄은 학습할 때 적은 기록(그때의 수치) — 지금 결과는 아래 줄 (bots B3)
+if (net.note) console.log(`[학습 기록] ${net.note}`);
 const N = LAB_DATA.match.maxPlayers;
+const f = LAB_DATA.match.features;
+console.log(`[지금 비교] ${N}명 · 두뇌 반·규칙 반 · 장비 ${f?.gear ? "켬" : "끔"} · 보급상자 ${f?.supplyDrop ? "켬" : "끔"} (끄려면 LAB_GEAR=0)`);
 const g = { brain: { score: 0, place: 0, kills: 0, damage: 0, wins: 0, top10: 0, n: 0 }, rule: { score: 0, place: 0, kills: 0, damage: 0, wins: 0, top10: 0, n: 0 } };
 const acts = new Array<number>(BRAIN_ACTIONS.length).fill(0);
 /** 적이 보일 때(입력 enemySeen = 1)의 행동 */
@@ -68,4 +71,4 @@ const t1 = performance.now();
 let sink = 0;
 for (let i = 0; i < reps; i++) sink += decide(net, obs);
 const us = ((performance.now() - t1) * 1000) / reps;
-console.log(`판단 1회 MLP 계산 ${us.toFixed(2)}µs → 봇 99명 × 초당 5번 = 초당 ${((us * 99 * 5) / 1000).toFixed(2)}ms (서버 1초 중)${sink < 0 ? '' : ''}`);
+console.log(`판단 1회 MLP 계산 ${us.toFixed(2)}µs → 봇 ${N - 1}명 × 초당 5번 = 초당 ${((us * (N - 1) * 5) / 1000).toFixed(2)}ms (서버 1초 중)${sink < 0 ? '' : ''}`);

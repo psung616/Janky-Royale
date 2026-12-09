@@ -5,8 +5,18 @@ import { botName, DATA, type GameData } from '../src/core/data.ts';
 import { createMatch, drainEvents, stepMatch } from '../src/core/match.ts';
 import { createRng, type Rng } from '../src/core/rng.ts';
 
-/** 기본 두뇌 학습(유형 없이)은 data/bot_brain.json 과 상관없이 스크립트가 두뇌를 직접 정한다 */
-export const LAB_DATA: GameData = { ...DATA, brain: null, typeBrains: {}, bots: { ...DATA.bots, types: [] } };
+/**
+ * 기본 두뇌 학습(유형 없이)은 data/bot_brain.json 과 상관없이 스크립트가 두뇌를 직접 정한다.
+ * RC-073: 병맛 장비·UFO 보급상자를 켠 판에서 학습한다(목표 상태 — 꺼진 판에서는 장비 입력이 정상 값으로 고정될 뿐). 끄려면 환경변수 LAB_GEAR=0
+ */
+const labGear = process.env.LAB_GEAR !== '0';
+export const LAB_DATA: GameData = {
+  ...DATA,
+  brain: null,
+  typeBrains: {},
+  bots: { ...DATA.bots, types: [] },
+  match: { ...DATA.match, features: { ...DATA.match.features, gear: labGear || DATA.match.features?.gear, supplyDrop: labGear || DATA.match.features?.supplyDrop } },
+};
 /** 유형별 학습은 지금 게임 그대로(기본 두뇌·유형 두뇌·유형 비율)를 상대로 한다 */
 export const GAME_DATA: GameData = DATA;
 

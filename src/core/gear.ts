@@ -40,6 +40,8 @@ export interface TraitDef {
   refs?: string[];
   /** 같은 장비 안에서의 상대 무게 */
   weight: number;
+  /** 봇이 주운 뒤 판단하는 값 −2~+2 (RC-073, §9.1): −2 = 바로 버림, 0 미만 = 더 나은 걸 찾음. 없으면 0 */
+  botValue?: number;
   effects: Partial<Record<EffectPart, number | boolean | string | number[]>>;
   /** 한 줄 설명 */
   desc: string;
@@ -146,6 +148,7 @@ export function validateGear(g: GearConfig | undefined, refsBySlot: Record<GearS
     else if (!id.startsWith(`${t.on}.`)) e.push(`${where}: id 는 '${t.on}.' 로 시작`);
     if (!(RARITIES as readonly string[]).includes(t.rarity)) e.push(`${where}: 등급 ${t.rarity} 모름`);
     if (!(t.weight >= 0) || !Number.isFinite(t.weight)) e.push(`${where}: 무게는 0 이상`);
+    if (t.botValue !== undefined && !(Number.isInteger(t.botValue) && t.botValue >= -2 && t.botValue <= 2)) e.push(`${where}: botValue 는 -2~2 정수`);
     if (typeof t.name !== 'string' || typeof t.desc !== 'string') e.push(`${where}: 이름·설명은 글자`);
     if (t.rarity !== 'normal' && !t.name) e.push(`${where}: 정상이 아니면 이름 필요`);
     for (const ref of t.refs ?? []) if (!refsBySlot[t.on]?.includes(ref)) e.push(`${where}: 붙는 장비 ${ref} 없음`);
@@ -277,6 +280,9 @@ export const NO_EFFECTS: Readonly<GearEffects> = Object.freeze({
 const cache = new WeakMap<GearConfig, Map<string, GearEffects>>();
 
 /** 특성의 효과 (특성이 없거나 모르면 효과 없음). 같은 설정이면 결과를 기억해 둔다 */
+/** 봇 판단 값: 특성이 없거나(장비 스위치 꺼짐·정상) 값이 없으면 0 — 봇은 자기가 주운 장비의 특성만 넘길 것 (B15) */
+export const botValueOf = (g: GearConfig | undefined, traitId: string | null | undefined): number => (traitId ? (g?.traits[traitId]?.botValue ?? 0) : 0);
+
 export function effectsOf(g: GearConfig | undefined, traitId: string | null | undefined): Readonly<GearEffects> {
   if (!g || !traitId) return NO_EFFECTS;
   let m = cache.get(g);

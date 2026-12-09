@@ -165,6 +165,7 @@ const M: Record<string, FieldMeta> = {
   'bots.viewRange': { label: '시야 거리', unit: 'm', min: 5, max: 200, step: 1 },
   'bots.reactionSec': { label: '반응 시간', unit: '초', min: 0, max: 3, step: 0.05, help: '적을 본 뒤 쏘기까지. 클수록 쉬움' },
   'bots.aimErrorRad': { label: '조준 오차', unit: 'rad', min: 0, max: 0.6, step: 0.01, help: '클수록 덜 맞힘 = 쉬움' },
+  'bots.meleeTapSec': { label: '근접 클릭 간격', unit: '초', min: 0, max: 1, step: 0.05, help: '봇이 주먹·근접 무기를 사람처럼 연타하는 간격(실력에 따라 ×0.5~1.5). 0 = 누르고 있기(0.45초마다) — RC-073' },
   'bots.settleSec': { label: '조준 자리 잡는 시간', unit: '초', min: 0, max: 3, step: 0.05, help: '총을 새로 들거나 새 적을 보면 이 시간 동안 조준이 흔들림 (RC-058)' },
   'bots.settleAimMul': { label: '처음 조준 오차 배율', unit: '×', min: 1, max: 6, step: 0.1 },
   'bots.lootSearchRange': { label: '아이템 찾는 거리', unit: 'm', min: 5, max: 200, step: 1 },
@@ -221,6 +222,8 @@ export const ACTION_LABELS: Record<string, string> = {
   heal: '회복',
   reload: '장전',
   roam: '배회',
+  crouch: '앉아서 싸우기',
+  prone: '엎드려 버티기',
 };
 
 export const ACTION_HELP: Record<string, string> = {
@@ -232,6 +235,8 @@ export const ACTION_HELP: Record<string, string> = {
   heal: '위험해도 회복약을 쓴다',
   reload: '탄창이 덜 비어도 장전',
   roam: '안전 구역 안을 돌아다닌다',
+  crouch: '앉은 채 조금씩 움직이며 쏜다(적이 없으면 앉아서 숨는다) — RC-073',
+  prone: '엎드려 제자리에서 쏜다(적이 없으면 엎드려 숨는다) — RC-073',
 };
 
 export const TRAIT_LABELS: Record<string, string> = { aggression: '공격성', caution: '신중함' };
@@ -265,6 +270,12 @@ export const INPUT_LABELS: Record<string, string> = {
   aggression: '성격: 공격성',
   caution: '성격: 신중함',
   skill: '성격: 실력',
+  helmet: '헬멧 머리 보호',
+  myDamage: '내 총 피해 배율',
+  gunRisk: '내 총 위험(고장·탄 걸림)',
+  moveSpeed: '장비 이동 배율',
+  myPose: '내 자세',
+  enemyPose: '적 자세',
 };
 
 /** 학습 목표 설명 (봇 유형·학습 탭) */

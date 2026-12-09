@@ -35,7 +35,9 @@ const REPORT = arg('report', '');
 const SAVE = !flag('no-save');
 const SIGMA = Number(arg('sigma', '0.03'));
 const N = DATA.match.maxPlayers;
-const HOLDOUT_SEEDS = Array.from({ length: 12 }, (_, i) => 900001 + i);
+const HOLDOUT_SEEDS = Array.from({ length: Number(arg('holdout', '24')) }, (_, i) => 900001 + i);
+/** 순위 지킴(RC-073): 기본 학습은 평균 순위가 규칙 봇보다 이만큼 넘게 나쁜 후보를 고르지 않는다 — 처치 점수만 노리고 일찍 죽는 돌격형 방지 */
+const PLACE_SLACK = Number(arg('place-slack', '1'));
 
 const type = TYPE_ID ? DATA.bots.types?.find((t) => t.id === TYPE_ID) : undefined;
 if (TYPE_ID && !type) {
@@ -240,14 +242,17 @@ const candidates = pop.filter((g) => g.n >= minSamples).slice(0, 6);
 if (candidates.length === 0) candidates.push(pop[0]!);
 log(`후보 ${candidates.length}개 + 출발점을 처음 보는 시드 ${HOLDOUT_SEEDS.length}판에서 시험`);
 const baseRes = await benchmark(base, baseFlat);
-log(`  출발점: ${fmt(baseRes.mine)}`);
+log(`  출발점: ${fmt(baseRes.mine)} (상대 순위 ${baseRes.others.place.toFixed(1)})`);
 let chosen: { w: number[]; res: Awaited<ReturnType<typeof benchmark>> } | null = null;
 // 교전 기준: 목표 minEngage. 출발점이 이미 그보다 낮으면 '출발점보다 덜 싸우지만 않으면' 통과 (조금씩 목표로)
 const engageFloor = Math.min(goal.minEngage, baseRes.mine.engage - 0.02);
+const placeOk = (res: Awaited<ReturnType<typeof benchmark>>) => type !== undefined || res.mine.place <= res.others.place + PLACE_SLACK;
+// 출발점도 후보 (기본 학습: 따라 하기 결과가 진화 후보보다 나을 수 있다)
+if (!type && baseRes.mine.engage >= engageFloor && placeOk(baseRes)) chosen = { w: baseFlat, res: baseRes };
 for (const [i, c] of candidates.entries()) {
   const res = await benchmark(base, c.w);
-  const ok = res.mine.engage >= engageFloor;
-  log(`  후보 ${i + 1}: ${fmt(res.mine)}${ok ? '' : ' — 교전 부족, 제외'}`);
+  const ok = res.mine.engage >= engageFloor && placeOk(res);
+  log(`  후보 ${i + 1}: ${fmt(res.mine)} (상대 순위 ${res.others.place.toFixed(1)})${res.mine.engage < engageFloor ? ' — 교전 부족, 제외' : !placeOk(res) ? ' — 순위가 규칙 봇보다 나쁨, 제외' : ''}`);
   if (ok && (!chosen || res.mine.score > chosen.res.mine.score)) chosen = { w: c.w, res };
 }
 // 유형 학습은 출발점보다 나아야 '개선'. 기본 학습은 규칙 봇보다 나아야 한다
@@ -257,7 +262,7 @@ const finalW = chosen?.w ?? baseFlat;
 const final = chosen?.res ?? baseRes;
 const net = unflatten(base, finalW);
 const durationSec = Math.round((performance.now() - t0) / 1000);
-const note = `RC-039 ${type ? `유형 '${type.name}'` : '기본'} 학습 ${startedAt.slice(0, 10)} · 진화 ${GENS}세대(개체 ${POP}, 세대당 ${MATCHES}판) · 처음 보는 ${HOLDOUT_SEEDS.length}판: 점수 ${final.mine.score.toFixed(3)} vs ${type ? '이전 두뇌' : '규칙'} ${reference.score.toFixed(3)}, 순위 ${final.mine.place.toFixed(1)} vs ${reference.place.toFixed(1)}, 교전 ${(final.mine.engage * 100).toFixed(0)}%`;
+const note = `${type ? `유형 '${type.name}'` : '기본'} 학습 ${startedAt.slice(0, 10)} · 진화 ${GENS}세대(개체 ${POP}, 세대당 ${MATCHES}판) · 처음 보는 ${HOLDOUT_SEEDS.length}판: 점수 ${final.mine.score.toFixed(3)} vs ${type ? '이전 두뇌' : '규칙'} ${reference.score.toFixed(3)}, 순위 ${final.mine.place.toFixed(1)} vs ${reference.place.toFixed(1)}, 교전 ${(final.mine.engage * 100).toFixed(0)}%`;
 log(improved ? `개선됨 → ${note}` : '출발점보다 나은 후보가 없습니다 (그대로 두는 것을 권장)');
 
 if (REPORT) {

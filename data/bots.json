@@ -5,6 +5,7 @@
   "aimErrorRad": 0.11,
   "settleSec": 0.8,
   "settleAimMul": 3,
+  "meleeTapSec": 0.25,
   "lootSearchRange": 45,
   "healBelowHp": 55,
   "jumpWindow": [
@@ -87,8 +88,8 @@
   ],
   "training": {
     "gens": 150,
-    "pop": 16,
-    "matches": 6
+    "pop": 8,
+    "matches": 8
   },
   "namePrefix": "[BOT]"
 }

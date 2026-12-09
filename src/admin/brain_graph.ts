@@ -41,6 +41,7 @@ const softmax = (v: number[]) => {
 const fmtIn = (name: string, v: number) => {
   if (['hasGun', 'hasMelee', 'canHeal', 'enemySeen', 'enemyHasGun', 'hurt', 'busy', 'indoor'].includes(name)) return v >= 0.5 ? '예' : '아니오';
   if (name === 'hp' || name === 'enemyHp') return String(Math.round(v * 100));
+  if (name === 'myPose' || name === 'enemyPose') return ['서기', '앉기', '엎드리기'][Math.round(v * 2)] ?? v.toFixed(2);
   return v.toFixed(2);
 };
 

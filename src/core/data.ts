@@ -192,6 +192,8 @@ export interface BotsConfig {
   /** 총을 새로 들거나 새 적을 볼 때 조준이 자리 잡는 시간(초)과 처음 조준 오차 배율 (RC-058) */
   settleSec?: number;
   settleAimMul?: number;
+  /** 봇의 주먹·근접 클릭 간격(초, 반응 배율이 곱해짐). 없거나 0 이면 누르고 있기 (RC-073, bots B12) */
+  meleeTapSec?: number;
   lootSearchRange: number;
   healBelowHp: number;
   jumpWindow: [number, number];
@@ -365,6 +367,7 @@ export function validateData(d: GameData): string[] {
   if (!d.bots.namePrefix) errors.push('bots.namePrefix 가 비어 있음');
   if (!(d.bots.brainShare >= 0 && d.bots.brainShare <= 1)) errors.push('bots.brainShare 는 0~1');
   if (!(d.bots.skillAimSpread >= 0 && d.bots.skillAimSpread < 1)) errors.push('bots.skillAimSpread 는 0 이상 1 미만');
+  if (d.bots.meleeTapSec !== undefined && !(d.bots.meleeTapSec >= 0 && d.bots.meleeTapSec <= 2)) errors.push('bots.meleeTapSec 는 0~2');
   if (d.brain) errors.push(...validateNet(d.brain));
   errors.push(...validateTuning(d.bots.brainTuning));
   errors.push(...validateTypes(d.bots.types, d.typeBrains ?? {}));

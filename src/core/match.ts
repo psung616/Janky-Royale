@@ -915,6 +915,13 @@ export function queueInv(p: Player, r: InvRequest): void {
   p.inv.push(r);
 }
 
+/** 봇의 가방 요청 (RC-073): 서버 안에서 바로 처리하고 바닥에 놓인 아이템 번호를 돌려준다 — 봇이 방금 버린 걸 다시 줍지 않게 */
+export function botInv(m: Match, p: Player, r: InvRequest): number | null {
+  const before = m.nextItemId;
+  applyInv(m, p, r);
+  return m.nextItemId > before ? m.nextItemId - 1 : null;
+}
+
 /**
  * 가방 요청 처리 (F 단계, gear_design §8.3): 버린 장비는 '바꾸며 내려놓은 장비'처럼 정체를 숨긴 채 바닥에 (효과 상태는 아이템에 맡김).
  * 줍거나 회복하는 중이면 무시
