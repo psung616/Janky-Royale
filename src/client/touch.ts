@@ -115,6 +115,12 @@ export class TouchControls {
       setTimeout(() => btn.classList.remove('down'), 120);
       return;
     }
+    // 아래 무기 칸을 누르면 그 칸으로 (RC-057 — 세로 화면에서 '무기' 버튼 대신. 가로는 칸이 조이스틱 자리와 겹쳐 그대로 둠)
+    const slotIdx = window.innerWidth < window.innerHeight ? this.slotAt(e.clientX, e.clientY) : -1;
+    if (slotIdx >= 0) {
+      this.input.press(`Digit${slotIdx + 1}`);
+      return;
+    }
     const usingStick = [...this.roles.values()].some((r) => r.kind === 'stick');
     if (e.clientX < window.innerWidth * 0.42 && !usingStick) {
       this.roles.set(e.pointerId, { kind: 'stick', ox: e.clientX, oy: e.clientY });
@@ -125,6 +131,16 @@ export class TouchControls {
     } else {
       this.roles.set(e.pointerId, { kind: 'look', lx: e.clientX, ly: e.clientY });
     }
+  }
+
+  /** 화면 좌표가 아래 무기 칸(#slots .slot) 위면 그 칸 번호, 아니면 −1 */
+  private slotAt(x: number, y: number): number {
+    const slots = document.querySelectorAll<HTMLElement>('#slots .slot');
+    for (let i = 0; i < slots.length; i++) {
+      const r = slots[i]!.getBoundingClientRect();
+      if (x >= r.left && x <= r.right && y >= r.top - 4 && y <= r.bottom + 4) return i;
+    }
+    return -1;
   }
 
   private move(e: PointerEvent): void {

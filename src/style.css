@@ -526,11 +526,6 @@ body.touch #board-info { top: calc(46px + var(--safe-t) + 30px); font-size: var(
   body.touch { --mini: 100px; }
   /* 위 알약 버튼: 생존자 표시와 겹치지 않게 나가기 버튼 아래 줄에서, 미니맵 왼쪽까지만, 넘치면 두 줄 */
   body.touch #touch .tbtns-top { top: calc(46px + var(--safe-t)); left: calc(var(--hud-edge) + var(--safe-l)); right: calc(var(--mini) + 18px + var(--safe-r)); flex-wrap: wrap; }
-  /* 오른쪽 아래 버튼 묶음은 조금 작게 (엄지 범위는 그대로 오른쪽 아래) */
-  body.touch #touch .tbtns { transform: scale(.86); transform-origin: bottom right; }
-  /* 무기·체력 막대는 버튼 묶음 위로 */
-  body.touch #bottom { transform: translateX(-50%) scale(.78); bottom: calc(232px + var(--safe-b)); }
-  body.touch #notice { bottom: calc(330px + var(--safe-b)); }
   body.touch #alive { font-size: 11px; }
   body.touch #board-info { top: calc(var(--mini) + 104px + var(--safe-t)); white-space: nowrap; }
   body.touch #feed { top: calc(var(--mini) + 52px + var(--safe-t)); max-width: 62vw; }
@@ -674,3 +669,37 @@ button.primary.loading:disabled { opacity: .85; }
   .intro-logo, .intro-sub, #overlay.on-splash .panel.title, .panel.title.shake, .srv-pill i, #loading .bar i, #loading .dot { animation: none !important; }
   button.primary, .panel button.ghost, .icon-btn { transition: none; }
 }
+
+/* ---- 휴대폰 세로 화면 다시 배치 (RC-057, 사용자: "세로 화면 UI 가 너무 불편하다") ----
+   화면 가운데는 비우고, 아래 끝 한 줄 = 체력 + 무기 3칸(누르면 바꿈), 그 위 오른쪽 = 엄지 버튼, 왼쪽 = 조이스틱 자리 */
+@media (orientation: portrait) {
+  body.touch { --strip: 74px; }
+  body.touch #bottom { left: calc(8px + var(--safe-l)); right: calc(8px + var(--safe-r)); bottom: calc(6px + var(--safe-b)); transform: none;
+    align-items: stretch; gap: 4px; }
+  body.touch #hpbar { width: auto; height: 5px; margin-right: 34px; order: -1; }
+  body.touch #hpbar span { font-size: 11px; }
+  body.touch #slots { display: grid; grid-template-columns: 1fr 1fr .8fr; gap: 5px; pointer-events: none; }
+  body.touch .slot, body.touch .slot.melee { min-width: 0; padding: 6px 7px; gap: 4px; font-size: 11px; white-space: nowrap; }
+  body.touch .slot span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  body.touch .slot em { font-size: 13px; flex: none; }
+  body.touch .slot small { font-size: 10px; }
+  body.touch #inv { justify-content: center; gap: 8px; font-size: 10px; white-space: nowrap; overflow: hidden; }
+  body.touch #inv kbd { display: none; }
+  /* 엄지 버튼: 아래 줄 위로 올리고 조금 작게. 앉기·엎드림은 오른쪽 위에 작게 따로 */
+  body.touch #touch .tbtns { bottom: calc(var(--strip) + 10px + var(--safe-b)); transform: scale(.84); transform-origin: bottom right; }
+  body.touch .tbtn.t-fire { width: 86px; height: 86px; }
+  body.touch .tbtn.t-jump { right: 98px; bottom: 0; }
+  body.touch .tbtn.t-aim { right: 166px; bottom: 30px; width: 52px; height: 52px; }
+  body.touch .tbtn.t-pickup { right: 92px; bottom: 68px; }
+  body.touch .tbtn.t-reload { right: 14px; bottom: 100px; }
+  body.touch .tbtn.t-crouch { right: 18px; bottom: 170px; width: 46px; height: 46px; }
+  body.touch .tbtn.t-prone { right: 18px; bottom: 226px; width: 46px; height: 46px; }
+  body.touch .tbtn.t-crouch, body.touch .tbtn.t-prone { font-size: 11px; letter-spacing: -.5px; white-space: nowrap; }
+  /* 줍기 안내·회복 막대·알림: 조준점 바로 아래 (버튼·무기 줄과 안 겹치게) */
+  body.touch #prompt { top: 55%; font-size: 13px; max-width: 70vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.touch #progress { top: 60%; width: 170px; }
+  body.touch #notice { bottom: auto; top: 64%; }
+  /* 위 알약: '무기'는 아래 무기 칸을 눌러 바꾸므로 숨김 */
+  body.touch #touch .tbtns-top .t-swap { display: none; }
+}
+

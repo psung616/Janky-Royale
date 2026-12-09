@@ -23,6 +23,11 @@ export const CAMERA = {
   /** 카메라를 회전 중심보다 더 올리는 높이 — 바라보는 방향은 그대로라 조준점은 맞고 캐릭터만 화면 아래로 (RC-028) */
   lift: 0.2,
 
+  /** 휴대폰 세로 화면(가로 < 세로, RC-057): 캐릭터가 화면을 덜 가리게 조금 멀리·덜 옆으로, 조준할 때도 너무 붙지 않게 */
+  portraitDistanceMul: 1.25,
+  portraitShoulderMul: 0.6,
+  portraitAimDistance: 2.1,
+
   /** 우클릭 조준 */
   aimFov: 40,
   aimDistance: 1.4,

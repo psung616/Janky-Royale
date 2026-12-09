@@ -647,8 +647,14 @@ export class World {
     this.camera.updateProjectionMatrix();
   }
 
-  private setFov(target: number, dt: number): void {
-    target = clampVerticalFov(target, this.camera.aspect, CAMERA.maxHorizontalFov, CAMERA.minHorizontalFov, CAMERA.maxVerticalFov);
+  /**
+   * base = 이 시점의 평소 시야각. 세로 화면에서 넓히는 배율을 평소 시야각으로 정하고 target 에 곱한다 —
+   * 그래야 조준(target 이 작아짐)할 때 세로 화면에서도 확대된다 (RC-057, 예전엔 넓히기가 조준 확대를 지웠음)
+   */
+  private setFov(target: number, dt: number, base = target): void {
+    const widen = clampVerticalFov(base, this.camera.aspect, CAMERA.maxHorizontalFov, CAMERA.minHorizontalFov, CAMERA.maxVerticalFov) / base;
+    target = clampVerticalFov(target * widen, this.camera.aspect, CAMERA.maxHorizontalFov);
+    if (widen > 1) target = Math.min(target, CAMERA.maxVerticalFov);
     this.fov += (target - this.fov) * blend(CAMERA.blendRate, dt);
     if (Math.abs(this.camera.fov - this.fov) > 0.01) {
       this.camera.fov = this.fov;
@@ -703,7 +709,7 @@ export class World {
     this.shoulderBlend += (this.shoulderSide - this.shoulderBlend) * blend(C.shoulderRate, dt);
     const k = this.aimBlend;
     const fov = cameraSettings.fov + (C.aimFov - cameraSettings.fov) * k + (sprinting && k < 0.5 ? C.sprintFovAdd : 0);
-    this.setFov(fov, dt);
+    this.setFov(fov, dt, cameraSettings.fov);
     this.setNear(C.thirdPersonNear);
     if (ground) {
       const ray: RayFn = (ox, oy, oz, dx, dy, dz, max) => raycast(map, ox, oy, oz, dx, dy, dz, max);
@@ -711,10 +717,15 @@ export class World {
       const head = alt + C.height - this.viewDrop;
       const lift = Math.max(0, Math.min(cameraSettings.lift, ray(x, head, z, 0, 1, 0, cameraSettings.lift + 0.3) - 0.3));
       const pivot = { x, y: head + lift, z };
-      const wantDist = cameraSettings.distance + (C.aimDistance - cameraSettings.distance) * k;
+      // 세로 화면(RC-057): 조금 멀리·덜 옆으로 — 캐릭터가 아래 버튼·무기 줄을 덜 가림
+      const portrait = this.camera.aspect < 1;
+      const baseDist = cameraSettings.distance * (portrait ? C.portraitDistanceMul : 1);
+      const aimDist = portrait ? Math.max(C.aimDistance, C.portraitAimDistance) : C.aimDistance;
+      const wantDist = baseDist + (aimDist - baseDist) * k;
+      const sideMul = portrait ? C.portraitShoulderMul : 1;
       // 벽에 많이 당겨졌을수록 어깨를 더 벌린다 (지난 프레임 거리 기준)
       const pulled = Math.max(0, Math.min(1, 1 - this.camDist / wantDist));
-      const wantSide = (cameraSettings.shoulder + (C.aimShoulder - cameraSettings.shoulder) * k + C.closeShoulderAdd * pulled) * this.shoulderBlend;
+      const wantSide = ((cameraSettings.shoulder + (C.aimShoulder - cameraSettings.shoulder) * k) * sideMul + C.closeShoulderAdd * pulled) * this.shoulderBlend;
       const s = solveShoulder({ pivot, yaw, pitch, distance: wantDist, shoulder: wantSide, ray, margin: C.wallMargin, probe: C.probeRadius, minDistance: C.minDistance, groundClearance: C.groundClearance });
       // 막히면 아주 빠르게(약 0.06초) 부드럽게 당기되 벽 앞 여유보다 뒤로는 절대 안 간다, 풀리면 천천히 (조준 전환 중에는 전환 속도로)
       const back = Math.max(C.returnRate, C.blendRate * (k > 0.01 && k < 0.99 ? 1 : 0));
