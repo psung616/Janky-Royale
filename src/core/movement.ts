@@ -33,6 +33,8 @@ export interface MoveIntent {
   yaw?: number;
   /** 줍는 중 (RC-058) — 느려짐 */
   picking?: boolean;
+  /** 들고 있는 장비의 이동 배율 (형님 0.95 — RC-064). 서버와 화면 예측이 같은 값을 넘긴다 */
+  speedMul?: number;
 }
 
 /**
@@ -86,6 +88,7 @@ export function stepBody(b: Body, intent: MoveIntent, map: MapData, cfg: MatchCo
   let speed = pose !== POSE_STAND ? Math.min(poseDims(cfg, pose).speed, intent.healing ? cfg.healingSpeed : Infinity) : intent.healing ? cfg.healingSpeed : sprint ? cfg.sprintSpeed : cfg.walkSpeed;
   speed *= dir.mul;
   if (intent.picking) speed *= cfg.pickupMoveMul ?? 1;
+  if (intent.speedMul !== undefined) speed *= intent.speedMul;
   const p = resolveCollision(map, b.x + mx * speed * dt, b.z + mz * speed * dt, b.alt, dims);
   b.x = p.x;
   b.z = p.z;

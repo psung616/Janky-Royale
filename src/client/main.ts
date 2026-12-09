@@ -10,7 +10,7 @@
 import '../style.css';
 import * as THREE from 'three';
 import { DATA } from '../core/data.ts';
-import { traitDisplayName } from '../core/gear.ts';
+import { effectsOf, traitDisplayName } from '../core/gear.ts';
 import { generateMap, hasLineOfSight, raycast, rayCylinder, type MapData } from '../core/map.ts';
 import { LEAVE_WEAPON, type EndReason, type Item } from '../core/match.ts';
 import { stepBody, type Body } from '../core/movement.ts';
@@ -84,6 +84,8 @@ interface Pending {
   yaw: number;
   /** 줍는 중 (느림) */
   picking: boolean;
+  /** 들고 있는 장비의 이동 배율 (형님, RC-064) — 서버와 같은 값 */
+  speedMul?: number;
 }
 
 interface GameState {
@@ -690,6 +692,9 @@ function distToMe(x: number, z: number): number {
   return p ? Math.hypot(p.x - x, p.z - z) : 0;
 }
 
+/** 미니맵에 잠깐 보이는 적: 플레이어 id → 끝나는 시각(ms) */
+const revealed = new Map<number, number>();
+
 /** 소리 자리: 거리 + 내가 보는 방향 기준 좌우 (RC-031) */
 function soundAt(x: number, z: number): { dist: number; pan: number } {
   const p = game ? viewTarget() : null;
@@ -730,9 +735,23 @@ function handleSnap(s: Snapshot): void {
           const prevPart = lastMyShot && now - lastMyShot.at < 30 ? lastMyShot.part : -1;
           const better = (a: number, b: number) => (a < 0 ? b : b < 0 ? a : Math.min(a, b));
           lastMyShot = { y1: e.y1, at: now, part: better(prevPart, e.part ?? -1) };
-          sound.play(shotSfx(e.w));
-          sound.play('shell');
-        } else sound.play(shotSfx(e.w), soundAt(e.x0, e.z0));
+          sound.play(e.fx === 'boing' ? 'boing' : shotSfx(e.w));
+          if (e.fx === 'plead') sound.play('plead');
+          if (e.fx !== 'boing') sound.play('shell');
+        } else {
+          // 병맛 장비 연출 (RC-064): 킹받는 = '뿅', 쏘지마요제발 = 애원 + 2배 멀리 들림
+          const at = soundAt(e.x0, e.z0);
+          if (e.fx === 'loud' || e.fx === 'plead') at.dist /= 2;
+          sound.play(e.fx === 'boing' ? 'boing' : shotSfx(e.w), at);
+          if (e.fx === 'plead') sound.play('plead', at);
+        }
+        break;
+      }
+      case 'gearFx': {
+        const sp = g.snaps.at(-1)?.players.get(e.id);
+        const at = e.id === g.you ? 0 : sp ? soundAt(sp.x, sp.z) : 60;
+        sound.play(e.fx === 'jam' ? 'jam' : e.fx === 'break' ? 'clang' : e.fx === 'teleport' ? 'teleport' : 'dry', at);
+        if (e.id === g.you && e.fx !== 'dry') showToast(e.fx === 'jam' ? '탄 걸림! 고치는 중…' : e.fx === 'break' ? '고장! 무기가 망가졌어요' : '자기장 안내견이 안전한 곳으로 모셔다 드렸어요');
         break;
       }
       case 'melee': {
@@ -744,12 +763,16 @@ function handleSnap(s: Snapshot): void {
           world?.attack(e.id, local);
           sound.play('swing', dist);
         }
-        if (e.hit) sound.play(e.w === 'fists' ? 'punch' : e.w === 'machete' ? 'clang' : 'punch', dist);
+        if (e.hit) sound.play(e.fx === 'boing' ? 'boing' : e.w === 'fists' ? 'punch' : e.w === 'machete' ? 'clang' : 'punch', dist);
         break;
       }
       case 'hit': {
         const victim = g.snaps.at(-1)?.players.get(e.id);
         if (e.by === g.you && e.id !== g.you) {
+          // 온김에 맞고감 (RC-064): 맞힌 상대가 잠깐 내 미니맵에 보임 — 내 총 특성은 나만 안다
+          const held = g.me && g.me.slot !== 2 ? g.me.weapons[g.me.slot] : null;
+          const rev = effectsOf(DATA.gear, held?.trait).revealOnHitSec;
+          if (rev > 0) revealed.set(e.id, performance.now() + rev * 1000);
           // 부위: 방금 내 총알이 맞은 부위(서버의 shot 사건, RC-056). 근접은 몸통
           const part = lastMyShot && performance.now() - lastMyShot.at < 400 ? lastMyShot.part : 1;
           const head = part === 0;
@@ -767,7 +790,9 @@ function handleSnap(s: Snapshot): void {
         break;
       }
       case 'kill': {
-        const weapon = weaponName(e.weapon);
+        // 처치 때는 무기 전체 이름 (병맛 장비 특성, RC-064)
+        const base = weaponName(e.weapon);
+        const weapon = base && e.trait ? traitDisplayName(DATA.gear, e.trait, base) : base;
         const leave = e.weapon === LEAVE_WEAPON;
         hud.addKill({
           killer: e.killer && !leave ? feedName(e.killer) : null,
@@ -1089,7 +1114,9 @@ function sendInput(g: GameState): void {
   net.send({ t: 'input', seq, mx, mz, yaw: aim.yaw, pitch: aim.pitch, fire: input.fire, sprint: input.sprint, ...(act.length ? { act } : {}), ...(input.pose ? { pose: input.pose } : {}), ...(g.snaps.length ? { vt: Math.round(renderTime(g) * 1000) / 1000 } : {}) });
   if (act.includes('attack')) predictSwing(g);
   if (b && (b.life === 'ground' || b.life === 'air')) {
-    const p: Pending = { seq, mx, mz, sprint: input.sprint, healing: (g.me?.heal ?? 0) > 0, jump, pose, yaw: aim.yaw, picking: (g.me?.pick ?? 0) > 0 };
+    const held = g.me && g.me.slot !== 2 ? g.me.weapons[g.me.slot] : null;
+    const speedMul = effectsOf(DATA.gear, held?.trait).holdSpeedMul;
+    const p: Pending = { seq, mx, mz, sprint: input.sprint, healing: (g.me?.heal ?? 0) > 0, jump, pose, yaw: aim.yaw, picking: (g.me?.pick ?? 0) > 0, ...(speedMul !== 1 ? { speedMul } : {}) };
     g.prevPos = { x: b.x, z: b.z, alt: b.alt };
     stepBody(b, p, g.map, DATA.match.player, dt);
     g.pending.push(p);
@@ -1299,7 +1326,7 @@ function frame(now: number): void {
     }
     if (best) prompt = isTouch ? `${itemName(best)} — 줍기 버튼` : `[F] ${itemName(best)} 줍기`;
     const wpn = me.slot < 2 ? me.weapons[me.slot] : null;
-    if (me.reload > 0 && wpn) progress = { label: '장전 중', k: 1 - me.reload / DATA.items.weapons[wpn.id]!.reload };
+    if (me.reload > 0 && wpn) progress = { label: '장전 중', k: 1 - me.reload / (DATA.items.weapons[wpn.id]!.reload * effectsOf(DATA.gear, wpn.trait).reloadMul) };
     if (me.heal > 0) progress = { label: '회복 중', k: 0.5 };
     if ((me.pick ?? 0) > 0) progress = { label: '줍는 중', k: Math.max(0, 1 - me.pick / (DATA.match.player.pickupSec ?? 1)) };
   }
@@ -1314,7 +1341,14 @@ function frame(now: number): void {
     { hp: myHp, me, alive: latest?.alive ?? 0, aliveHumans, zoneStage: zone.stage, zoneTimer: zone.timer, outside, centerMsg, prompt, progress },
     dt,
   );
-  if (view) hud.drawMaps({ px: view.x, pz: view.z, yaw: view.yaw, zone, plane: { x0, z0, x1, z1, t: latest?.plane.t ?? 0 } }, g.items.values());
+  const nowMs = performance.now();
+  const marks: { x: number; z: number }[] = [];
+  for (const [id, until] of revealed) {
+    const rp = lastInterp.get(id);
+    if (until < nowMs) revealed.delete(id);
+    else if (rp) marks.push({ x: rp.x, z: rp.z });
+  }
+  if (view) hud.drawMaps({ px: view.x, pz: view.z, yaw: view.yaw, zone, plane: { x0, z0, x1, z1, t: latest?.plane.t ?? 0 }, marks }, g.items.values());
   hud.setLockHint(!isTouch && !input.locked && !g.ended && g.you !== null && myLife !== 'dead' && !leaveConfirmOpen);
   hud.setLeaveButton(!input.locked && !g.ended && !leaveConfirmOpen, fsOffered);
 }

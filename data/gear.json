@@ -1,5 +1,5 @@
 {
-  "_note": "병맛 장비 (gear_design.md §1·§4). 특성 = 장비 하나하나의 정체. B 단계(RC-062)는 구조·뽑기·공개 규칙만, 효과(effects)는 C 단계부터 적용. 무게는 같은 장비 종류 안에서 상대값",
+  "_note": "병맛 장비 (gear_design.md §1·§4). 특성 = 장비 하나하나의 정체. 효과(effects)는 §4.4 효과 부품의 조합 — RC-064 부터 적용(src/core/gear.ts effectsOf · match.ts). 무게는 같은 장비 종류 안에서 상대값",
   "rarities": {
     "normal": {
       "name": "정상",

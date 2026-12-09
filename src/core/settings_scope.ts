@@ -52,6 +52,8 @@ export function scopeOf(file: SettingFile, path: readonly string[]): Scope {
       if (a === 'loot' || a === 'limits') return 'live';
       if (a !== 'traits') return 'deploy';
       if (path.length < 3) return 'deploy';
+      // 효과 중 화면 예측·표시가 읽는 것(형님 이동 배율·온김에 맞고감 표시·장전 배율 막대)은 deploy (admin A4)
+      if (path[2] === 'effects' && ['holdSpeedMul', 'revealOnHitSec', 'reloadMul'].includes(path[3] ?? '')) return 'deploy';
       return path[2] === 'weight' || path[2] === 'effects' ? 'live' : 'deploy';
     case 'economy':
       // 보상·가입 코인은 서버가 지급. 스킨 목록·가격·화폐 이름은 상점 화면도 씀

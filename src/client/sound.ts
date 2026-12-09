@@ -8,7 +8,9 @@ export type Sfx =
   | 'shot-pistol' | 'shot-smg' | 'shot-rifle' | 'shot-shotgun' | 'shot-sniper'
   | 'hit' | 'hit-head' | 'hurt' | 'kill' | 'pickup' | 'reload' | 'jump' | 'land' | 'warn' | 'win' | 'click' | 'heal'
   | 'swing' | 'punch' | 'clang' | 'shell' | 'dry' | 'chute' | 'step-grass' | 'step-sand' | 'step-hard'
-  | 'hover';
+  | 'hover'
+  /** 병맛 장비 (RC-064): 뿅망치 · 애원 · 탄 걸림 철컥 · 순간이동 */
+  | 'boing' | 'plead' | 'jam' | 'teleport';
 
 /** 듣는 위치 기준 소리 자리: 거리(m)·좌우(−1 왼쪽 ~ 1 오른쪽) */
 export interface SoundPos {
@@ -258,6 +260,10 @@ export class Sound {
       case 'shell': tone('triangle', 5200, 4800, 0.04, 0.06, 0.28); tone('triangle', 4700, 4400, 0.03, 0.04, 0.4); break;
       // 빈 탄창 '딸깍'
       case 'dry': burst(4000, 6, 0.03, 0.4); tone('square', 1200, 900, 0.02, 0.12); break;
+      case 'boing': tone('sine', 300, 900, 0.12, 0.35); tone('sine', 900, 500, 0.15, 0.25, 0.1); break;
+      case 'plead': tone('triangle', 700, 520, 0.16, 0.22); tone('triangle', 640, 460, 0.2, 0.2, 0.18); break;
+      case 'jam': burst(3500, 5, 0.04, 0.45); tone('square', 520, 380, 0.05, 0.25, 0.02); burst(2500, 4, 0.05, 0.35, 0.22); break;
+      case 'teleport': tone('sine', 400, 1600, 0.35, 0.3); tone('sine', 800, 2400, 0.3, 0.15, 0.08); break;
       // 낙하산 펴는 '펄럭'
       case 'chute': burst(700, 0.4, 0.5, 0.7); burst(300, 0.5, 0.35, 0.5, 0.1); break;
       // 발소리: 풀(부드러운 바스락) · 모래(서걱) · 단단한 바닥(톡)

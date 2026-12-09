@@ -77,6 +77,8 @@ interface MapDraw {
   yaw: number;
   zone: { x: number; z: number; r: number; toX: number; toZ: number; toR: number };
   plane: { x0: number; z0: number; x1: number; z1: number; t: number } | null;
+  /** 미니맵에 잠깐 보이는 적 (온김에 맞고감으로 맞힌 상대, RC-064) */
+  marks?: { x: number; z: number }[];
 }
 
 export class Hud {
@@ -458,6 +460,15 @@ export class Hud {
     g.scale(s, s);
     this.drawCircles(g, d, P, 1);
     g.setTransform(1, 0, 0, 1, 0, 0);
+    for (const mk of d.marks ?? []) {
+      g.fillStyle = '#ff3b3b';
+      g.strokeStyle = 'rgba(0,0,0,0.7)';
+      g.lineWidth = 1.5 * dpr;
+      g.beginPath();
+      g.arc(W / 2 + (mk.x - d.px) * s, W / 2 + (mk.z - d.pz) * s, 4 * dpr, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
     if (d.plane && d.plane.t < 1) {
       g.strokeStyle = 'rgba(255,255,255,0.7)';
       g.setLineDash([4, 4]);

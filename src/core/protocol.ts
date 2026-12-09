@@ -8,7 +8,7 @@ import type { LifeState } from './movement.ts';
 import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -175,7 +175,8 @@ export function buildSnapshot(m: Match, events: GameEvent[]): Omit<Snapshot, 'me
 export function selfState(p: Player, ack: number): SelfState {
   return {
     ack,
-    weapons: p.weapons.map((w) => (w ? { ...w } : null)),
+    // 효과용 상태(탄 걸림 남은 발 수·고장 탄창 등)는 보내지 않는다 — 정체만
+    weapons: p.weapons.map((w) => (w ? { id: w.id, mag: w.mag, ...(w.trait ? { trait: w.trait } : {}) } : null)),
     melee: p.melee,
     ...(p.meleeTrait ? { meleeTrait: p.meleeTrait } : {}),
     ...(p.fistTrait ? { fistTrait: p.fistTrait } : {}),

@@ -152,3 +152,81 @@ export function validateGear(g: GearConfig | undefined, refsBySlot: Record<GearS
   if (!l.perPlayer || !(l.perPlayer.weapon >= 0 && l.perPlayer.heal >= 0 && l.perPlayer.armor >= 0)) e.push('gear.loot.perPlayer: 0 이상');
   return e;
 }
+
+/** 효과를 바로 쓸 수 있게 기본값을 채운 모양 (C 단계, RC-064 — §4.4) */
+export interface GearEffects {
+  damageMul: number;
+  /** 피해를 이 값으로 고정 (부위 배율·조끼 무시). null = 안 씀 */
+  fixedDamage: number | null;
+  /** 매 발(매 번) 피해 배율 [최소, 최대] */
+  randomDamage: [number, number] | null;
+  firstMagDamageMul: number;
+  afterFirstMagDamageMul: number;
+  intervalMul: number;
+  magMul: number;
+  reloadMul: number;
+  spreadMul: number;
+  rangeMul: number;
+  /** 연사할수록 탄 퍼짐이 이만큼씩 커짐 (쉬면 줄어듦) */
+  bloomPerShot: number;
+  infiniteAmmo: boolean;
+  /** [최소, 최대] 발마다 탄 걸림 */
+  jamEvery: [number, number] | null;
+  jamFixSec: number;
+  /** [최소, 최대] 탄창을 쓰면 고장 */
+  breakAfterMags: [number, number] | null;
+  breakAfterHits: number;
+  useDelaySec: number;
+  magDrainPerSec: number;
+  refillOnKill: boolean;
+  revealOnHitSec: number;
+  loudMul: number;
+  holdSpeedMul: number;
+  knockbackM: number;
+  swapOnHitChance: number;
+  headAlways: boolean;
+  cannotFire: boolean;
+  reverseFire: boolean;
+  /** 주운 뒤 이 초가 지나면 자기장 안 안전한 땅으로 순간이동 (0 = 안 함) */
+  teleportOnPickup: number;
+  soundOverride: string | null;
+}
+
+export const NO_EFFECTS: Readonly<GearEffects> = Object.freeze({
+  damageMul: 1, fixedDamage: null, randomDamage: null, firstMagDamageMul: 1, afterFirstMagDamageMul: 1, intervalMul: 1, magMul: 1, reloadMul: 1,
+  spreadMul: 1, rangeMul: 1, bloomPerShot: 0, infiniteAmmo: false, jamEvery: null, jamFixSec: 0, breakAfterMags: null, breakAfterHits: 0,
+  useDelaySec: 0, magDrainPerSec: 0, refillOnKill: false, revealOnHitSec: 0, loudMul: 1, holdSpeedMul: 1, knockbackM: 0, swapOnHitChance: 0,
+  headAlways: false, cannotFire: false, reverseFire: false, teleportOnPickup: 0, soundOverride: null,
+});
+
+const cache = new WeakMap<GearConfig, Map<string, GearEffects>>();
+
+/** 특성의 효과 (특성이 없거나 모르면 효과 없음). 같은 설정이면 결과를 기억해 둔다 */
+export function effectsOf(g: GearConfig | undefined, traitId: string | null | undefined): Readonly<GearEffects> {
+  if (!g || !traitId) return NO_EFFECTS;
+  let m = cache.get(g);
+  if (!m) cache.set(g, (m = new Map()));
+  const hit = m.get(traitId);
+  if (hit) return hit;
+  const raw = g.traits[traitId]?.effects ?? {};
+  const e: GearEffects = { ...NO_EFFECTS };
+  const num = (k: keyof GearEffects): void => {
+    const v = raw[k as EffectPart];
+    if (typeof v === 'number') (e as unknown as Record<string, unknown>)[k] = v;
+  };
+  const range = (v: unknown): [number, number] | null => (Array.isArray(v) && v.length === 2 ? [Number(v[0]), Number(v[1])] : typeof v === 'number' ? [v, v] : null);
+  for (const k of ['damageMul', 'firstMagDamageMul', 'afterFirstMagDamageMul', 'intervalMul', 'magMul', 'reloadMul', 'spreadMul', 'rangeMul', 'bloomPerShot', 'jamFixSec', 'breakAfterHits', 'useDelaySec', 'magDrainPerSec', 'revealOnHitSec', 'loudMul', 'holdSpeedMul', 'knockbackM', 'swapOnHitChance', 'teleportOnPickup'] as const) num(k);
+  if (typeof raw.fixedDamage === 'number') e.fixedDamage = raw.fixedDamage;
+  e.randomDamage = range(raw.randomDamage);
+  e.jamEvery = range(raw.jamEvery);
+  e.breakAfterMags = range(raw.breakAfterMags);
+  for (const k of ['infiniteAmmo', 'refillOnKill', 'headAlways', 'cannotFire', 'reverseFire'] as const) e[k] = raw[k] === true;
+  if (typeof raw.soundOverride === 'string') e.soundOverride = raw.soundOverride;
+  m.set(traitId, e);
+  return e;
+}
+
+/** 특성을 반영한 탄창 크기 (최소 1) */
+export function magSizeOf(g: GearConfig | undefined, baseMag: number, traitId: string | null | undefined): number {
+  return Math.max(1, Math.round(baseMag * effectsOf(g, traitId).magMul));
+}

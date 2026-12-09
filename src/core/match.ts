@@ -11,7 +11,7 @@ import { poseChangeSec, poseDims, posturesOn, resolvePose, POSE_STAND, type Pose
 import { createRng, weightedPick, type Rng } from './rng.ts';
 import { createZone, isOutsideZone, stepZone, type ZoneState } from './zone.ts';
 import { createBrain, thinkBot, type BotBrain } from './bots.ts';
-import { GEAR_RNG_SALT, gearSlotOf, normalTrait, pickTrait } from './gear.ts';
+import { effectsOf, GEAR_RNG_SALT, gearSlotOf, magSizeOf, normalTrait, pickTrait, type GearEffects } from './gear.ts';
 
 export type { LifeState } from './movement.ts';
 
@@ -41,6 +41,13 @@ export interface WeaponSlot {
   mag: number;
   /** 병맛 장비 특성 (RC-062, 장비 스위치가 꺼져 있으면 없음) */
   trait?: string;
+  /** 특성 효과용 상태 (C 단계, RC-064 — 서버만, 통신에 안 나감): 다 쓴 탄창 수·다음 탄 걸림까지 발 수·고장 나는 탄창·연사 퍼짐·사용 가능 시각·새는 탄 */
+  magsUsed?: number;
+  jamIn?: number;
+  breakAt?: number;
+  bloom?: number;
+  lockUntil?: number;
+  drain?: number;
 }
 
 export interface Item {
@@ -83,6 +90,10 @@ export interface Player {
   /** 근접 무기·주먹의 특성 (RC-062). 주먹 특성은 경기 시작 때 정해지고 모두에게 공개(§4.5 Q3) */
   meleeTrait: string | null;
   fistTrait: string | null;
+  /** 근접 무기로 맞힌 횟수 (반품 들어온 — breakAfterHits) */
+  meleeHits: number;
+  /** 이 시각에 자기장 안 안전한 땅으로 순간이동 (자기장 안내견 — 0 = 없음) */
+  teleportAt: number;
   /** 0·1 = 총 칸, 2 = 근접 칸 */
   slot: 0 | 1 | 2;
   ammo: Record<AmmoType, number>;
@@ -117,10 +128,12 @@ export interface Player {
 
 export type GameEvent =
   /** part = 맞은 부위 (0 머리 · 1 몸통 · 2 팔 · 3 다리, RC-056), 빗나가면 −1 */
-  | { e: 'shot'; id: number; w: string; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; hit: boolean; head: boolean; part: number }
-  | { e: 'melee'; id: number; w: string; hit: boolean }
+  | { e: 'shot'; id: number; w: string; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; hit: boolean; head: boolean; part: number; fx?: string }
+  /** 병맛 장비 연출 (RC-064, 모두에게): dry 안 나감 · jam 탄 걸림 · break 고장 · teleport 순간이동 */
+  | { e: 'gearFx'; id: number; fx: 'dry' | 'jam' | 'break' | 'teleport' }
+  | { e: 'melee'; id: number; w: string; hit: boolean; fx?: string }
   | { e: 'hit'; id: number; by: number; dmg: number }
-  | { e: 'kill'; victim: number; killer: number | null; weapon: string | null; head?: boolean }
+  | { e: 'kill'; victim: number; killer: number | null; weapon: string | null; head?: boolean; trait?: string }
   | { e: 'itemAdd'; item: Item }
   | { e: 'itemDel'; id: number }
   | { e: 'jump'; id: number }
@@ -163,6 +176,8 @@ export interface Match {
   traits: Map<number, string>;
   /** 특성·꾸러미 전용 난수 — m.rng 순서를 바꾸지 않는다 (§1.5) */
   gearRng: Rng;
+  /** 떨어진 총의 효과 상태 (아이템 id → 칸 상태, 서버만 — RC-064). 다시 주우면 이어 간다 */
+  gunStates: Map<number, WeaponSlot>;
   /** 주운 사람에게만 보낼 장비 정체 (서버 room 이 꺼내 보낸다, 사람만) */
   gearReveals: GearReveal[];
   events: GameEvent[];
@@ -218,6 +233,7 @@ function removeItem(m: Match, id: number): void {
   if (i >= 0) {
     m.items.splice(i, 1);
     m.traits.delete(id);
+    m.gunStates.delete(id);
     m.events.push({ e: 'itemDel', id });
   }
 }
@@ -250,7 +266,9 @@ function spawnLoot(m: Match): void {
   const places = new Map<number, Item[]>();
   for (const p of m.map.lootPoints) {
     const [kind, ref] = weightedPick(m.rng, it.spawnWeights).split(':') as [ItemKind, string];
-    const main = addItem(m, kind, ref, defaultAmount(m, kind, ref), p.x, p.z, p.y, false, rollTrait(m, kind, ref));
+    const trait = rollTrait(m, kind, ref);
+    const amount = kind === 'weapon' && trait ? magSizeOf(m.data.gear, it.weapons[ref]!.mag, trait) : defaultAmount(m, kind, ref);
+    const main = addItem(m, kind, ref, amount, p.x, p.z, p.y, false, trait);
     if (kind === 'weapon') {
       const ammo = it.weapons[ref]!.ammo;
       for (let i = 0; i < it.ammoWithWeapon; i++) {
@@ -292,7 +310,9 @@ function enforceGearRules(m: Match, places: Map<number, Item[]>): void {
   const lim = m.data.gear.limits;
   const toNormal = (item: Item): void => {
     const n = normalTrait(m.data.gear, 'gun', item.ref);
-    if (n) m.traits.set(item.id, n);
+    if (!n) return;
+    m.traits.set(item.id, n);
+    item.amount = magSizeOf(m.data.gear, m.data.items.weapons[item.ref]!.mag, n); // 탄창도 정상 크기로
   };
   for (const guns of places.values()) if (!guns.some((x) => rarityOf(m, m.traits.get(x.id)) === 'normal')) toNormal(guns[0]!);
   const guns = m.items.filter((x) => x.kind === 'weapon' && m.traits.has(x.id));
@@ -381,6 +401,7 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
     traits: new Map(),
     gearRng: createRng(seed ^ GEAR_RNG_SALT),
     gearReveals: [],
+    gunStates: new Map(),
     events: [],
     winner: null,
     endReason: null,
@@ -409,6 +430,8 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
       melee: null,
       meleeTrait: null,
       fistTrait: gearOn(m) ? pickTrait(m.gearRng, data.gear, 'fist', FISTS) : null,
+      meleeHits: 0,
+      teleportAt: 0,
       slot: 0,
       ammo: { light: 0, heavy: 0, shell: 0 },
       heals,
@@ -466,17 +489,23 @@ export function nearestItem(m: Match, p: Player, range: number, filter?: (it: It
 }
 
 /** 떨어뜨리기. trait = 장비의 특성(따라간다), reveal = 죽어서 떨어뜨린 장비라 특성을 모두에게 공개 (§9 Q2) */
-function dropNear(m: Match, p: Player, kind: ItemKind, ref: string, amount: number, trait?: string | null, reveal = false): void {
+function dropNear(m: Match, p: Player, kind: ItemKind, ref: string, amount: number, trait?: string | null, reveal = false): Item {
   const s = m.data.match.player.dropScatter;
   for (let attempt = 0; attempt < 6; attempt++) {
     const x = p.x + m.rng.range(-s, s);
     const z = p.z + m.rng.range(-s, s);
     if (!isBlocked(m.map, x, z, 0.3, p.alt) || attempt === 5) {
       const y = attempt === 5 ? p.alt : groundHeight(m.map, x, z, 0.2, p.alt, 0.3);
-      addItem(m, kind, ref, amount, attempt === 5 ? p.x : x, attempt === 5 ? p.z : z, y, true, trait ?? undefined, reveal);
-      return;
+      return addItem(m, kind, ref, amount, attempt === 5 ? p.x : x, attempt === 5 ? p.z : z, y, true, trait ?? undefined, reveal);
     }
   }
+  throw new Error('unreachable');
+}
+
+/** 총을 떨어뜨린다 — 특성이 있으면 효과 상태도 아이템에 맡겨 둔다 (RC-064) */
+function dropGun(m: Match, p: Player, w: WeaponSlot, reveal: boolean): void {
+  const it = dropNear(m, p, 'weapon', w.id, w.mag, w.trait, reveal);
+  if (w.trait) m.gunStates.set(it.id, { ...w });
 }
 
 /**
@@ -526,8 +555,8 @@ function takeItem(m: Match, p: Player, it: Item): void {
       const cur = p.slot === 2 ? null : p.slot;
       const slotIdx: 0 | 1 = cur !== null && !p.weapons[cur] ? cur : !p.weapons[0] ? 0 : !p.weapons[1] ? 1 : (cur ?? 0);
       const old = p.weapons[slotIdx];
-      if (old) dropNear(m, p, 'weapon', old.id, old.mag, old.trait); // 바꾸며 내려놓은 장비는 계속 숨김
-      p.weapons[slotIdx] = trait ? { id: it.ref, mag: it.amount, trait } : { id: it.ref, mag: it.amount };
+      if (old) dropGun(m, p, old, false); // 바꾸며 내려놓은 장비는 계속 숨김
+      p.weapons[slotIdx] = trait ? initGunState(m, p, { id: it.ref, mag: it.amount, trait }, it.id) : { id: it.ref, mag: it.amount };
       p.slot = slotIdx;
       p.reloadLeft = 0;
       if (gearOn(m)) takeNearbyAmmo(m, p, it);
@@ -550,6 +579,7 @@ function takeItem(m: Match, p: Player, it: Item): void {
       if (p.melee) dropNear(m, p, 'melee', p.melee, 1, p.meleeTrait);
       p.melee = it.ref;
       p.meleeTrait = trait ?? null;
+      p.meleeHits = 0;
       p.slot = 2;
       p.reloadLeft = 0;
       break;
@@ -559,6 +589,28 @@ function takeItem(m: Match, p: Player, it: Item): void {
   // 정체는 주운 사람에게만 (봇은 받을 화면이 없다 — 봇 판단에도 쓰지 않음)
   if (trait && !p.bot) m.gearReveals.push({ to: p.id, kind: it.kind, ref: it.ref, trait });
 }
+
+/** 주운 총의 특성 상태 준비 (C 단계): 탄 걸림 간격·고장 탄창·통관 대기·자기장 안내견 */
+function initGunState(m: Match, p: Player, w: WeaponSlot, itemId: number): WeaponSlot {
+  // 떨어뜨렸다 다시 주우면 이어서 (반품·무료체험·탄 걸림 상태를 버렸다 줍기로 되돌리지 못하게, 안내견은 처음 한 번만)
+  const saved = m.gunStates.get(itemId);
+  if (saved) {
+    m.gunStates.delete(itemId);
+    return { ...saved, id: w.id, mag: w.mag, trait: w.trait! };
+  }
+  const e = effectsOf(m.data.gear, w.trait);
+  if (e.jamEvery) w.jamIn = m.gearRng.int(e.jamEvery[0], e.jamEvery[1] + 1);
+  if (e.breakAfterMags) w.breakAt = m.gearRng.int(e.breakAfterMags[0], e.breakAfterMags[1] + 1);
+  if (e.useDelaySec > 0) w.lockUntil = m.time + e.useDelaySec;
+  if (e.teleportOnPickup > 0) p.teleportAt = m.time + e.teleportOnPickup;
+  return w;
+}
+
+/** 지금 든 총·근접 무기·주먹의 효과 */
+const gunFx = (m: Match, w: WeaponSlot | null): Readonly<GearEffects> => effectsOf(m.data.gear, w?.trait);
+const meleeFx = (m: Match, p: Player, id: string): Readonly<GearEffects> => effectsOf(m.data.gear, id === FISTS ? p.fistTrait : p.meleeTrait);
+/** 들고만 있어도 바뀌는 이동 속도 배율 (형님 — 화면 예측도 같은 값을 쓴다) */
+export const holdSpeedMul = (m: Pick<Match, 'data'>, p: Pick<Player, 'slot' | 'weapons'>): number => effectsOf(m.data.gear, currentWeapon(p as Player)?.trait).holdSpeedMul;
 
 /** 총을 주우면 가까운 맞는 탄약도 같이 줍는다 (§1.8 제안 A, 가방 한도는 아직 없음) */
 function takeNearbyAmmo(m: Match, p: Player, gun: Item): void {
@@ -583,8 +635,15 @@ function startReload(m: Match, p: Player): void {
   const w = currentWeapon(p);
   if (!w || p.reloadLeft > 0 || p.healLeft > 0) return;
   const def = m.data.items.weapons[w.id]!;
-  if (w.mag >= def.mag || p.ammo[def.ammo] <= 0) return;
-  p.reloadLeft = def.reload;
+  const e = gunFx(m, w);
+  if (e.infiniteAmmo || w.mag >= magSizeOf(m.data.gear, def.mag, w.trait) || p.ammo[def.ammo] <= 0) return;
+  // 반품 들어온: 정해진 수만큼 장전하면(탄창을 갈면) 그 장전 때 고장 나 사라진다 — 남은 탄이 있어도 (미리 장전해서 피하지 못하게)
+  if (w.breakAt !== undefined && (w.magsUsed ?? 0) + 1 >= w.breakAt) {
+    p.weapons[p.slot as 0 | 1] = null;
+    m.events.push({ e: 'gearFx', id: p.id, fx: 'break' });
+    return;
+  }
+  p.reloadLeft = def.reload * e.reloadMul;
   m.events.push({ e: 'reload', id: p.id });
 }
 
@@ -632,10 +691,17 @@ function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: str
   victim.pickItem = -1;
   victim.reloadLeft = 0;
   if (killer && killer !== victim) killer.kills++;
-  m.events.push({ e: 'kill', victim: victim.id, killer: killer?.id ?? null, weapon, ...(head ? { head: true } : {}) });
+  // 처치 때는 무기 이름(특성)을 모두에게 (§1.6 Q3)
+  // 지금 든 총이 먼저 (같은 종류 총이 두 자루면 쓰지 않은 총의 정체가 나가면 안 됨)
+  const held = killer ? currentWeapon(killer) : null;
+  const kw = killer && weapon ? (held?.id === weapon ? held : (killer.weapons.find((x) => x?.id === weapon) ?? null)) : null;
+  const ktrait = killer && weapon ? (weapon === FISTS ? killer.fistTrait : kw ? kw.trait : killer.melee === weapon ? killer.meleeTrait : null) : null;
+  m.events.push({ e: 'kill', victim: victim.id, killer: killer?.id ?? null, weapon, ...(head ? { head: true } : {}), ...(ktrait ? { trait: ktrait } : {}) });
+  // 킬하면 장전끝
+  if (kw && killer !== victim && gunFx(m, kw).refillOnKill) kw.mag = magSizeOf(m.data.gear, m.data.items.weapons[kw.id]!.mag, kw.trait);
   // 소지품을 그 자리에 떨어뜨린다
   // 죽어서 떨어진 장비는 특성 공개 (§9 Q2)
-  for (const w of victim.weapons) if (w) dropNear(m, victim, 'weapon', w.id, w.mag, w.trait, true);
+  for (const w of victim.weapons) if (w) dropGun(m, victim, w, true);
   for (const [ammo, n] of Object.entries(victim.ammo)) if (n > 0) dropNear(m, victim, 'ammo', ammo, n);
   for (const [ref, n] of Object.entries(victim.heals)) if (n > 0) dropNear(m, victim, 'heal', ref, n);
   if (victim.armor) dropNear(m, victim, 'armor', victim.armor, 1);
@@ -643,6 +709,7 @@ function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: str
   victim.weapons = [null, null];
   victim.melee = null;
   victim.meleeTrait = null;
+  victim.teleportAt = 0;
   victim.armor = null;
 }
 
@@ -775,7 +842,12 @@ const CAPS: Capsule[] = [];
 /**
  * 부위별 피해 (RC-056, gear_design §2.2): 머리 피해 × 부위 배율 → (머리 한 방 처치면 끝) → 방어구(조끼 = 몸통만, 헬멧 = 머리만 — 헬멧은 D 단계) → 체력
  */
-function hitPart(m: Match, victim: Player, headDamage: number, headshotKill: boolean, part: Part, by: Player, weapon: string): void {
+function hitPart(m: Match, victim: Player, headDamage: number, headshotKill: boolean, part: Part, by: Player, weapon: string, fixed: number | null = null): void {
+  if (fixed !== null) {
+    // 피해 고정(킹받는 1·스티로폼 0): 부위 배율·조끼·한 방 없이 그대로
+    applyDamage(m, victim, fixed, by, weapon, false, part === PART_HEAD);
+    return;
+  }
   const zones = hitboxConfig(m.data.match.player).zones;
   const raw = headDamage * zones[PART_KEYS[part]];
   const helmet = false; // 헬멧은 D 단계(§6)에서 — 쓰고 있으면 한 방 처치 없이 보통 계산
@@ -789,25 +861,47 @@ function hitPart(m: Match, victim: Player, headDamage: number, headshotKill: boo
 function fire(m: Match, p: Player): void {
   const w = currentWeapon(p)!;
   const def = m.data.items.weapons[w.id]!;
-  w.mag--;
-  p.cooldown = def.interval;
+  const e = gunFx(m, w);
+  // 전시용·통관 대기 중: 방아쇠만 철컥
+  if (e.cannotFire || m.time < (w.lockUntil ?? 0)) {
+    p.cooldown = 0.35;
+    m.events.push({ e: 'gearFx', id: p.id, fx: 'dry' });
+    return;
+  }
+  // 방산비리: 몇 발마다 탄 걸림 → 해결하는 동안 못 쏨
+  if (w.jamIn !== undefined && e.jamEvery && --w.jamIn <= 0) {
+    w.jamIn = m.gearRng.int(e.jamEvery[0], e.jamEvery[1] + 1);
+    p.cooldown = e.jamFixSec;
+    m.events.push({ e: 'gearFx', id: p.id, fx: 'jam' });
+    return;
+  }
+  if (!e.infiniteAmmo) w.mag--;
+  p.cooldown = def.interval * e.intervalMul;
   const cfg = m.data.match.player;
   const ox = p.x;
   const myPose = poseDims(cfg, p.pose);
   const oy = p.alt + myPose.eye;
   const oz = p.z;
-  const spread = def.spread * myPose.spreadMul; // 앉으면 ×0.8, 엎드리면 ×0.6 (RC-054)
+  const spread = def.spread * myPose.spreadMul * e.spreadMul * (1 + (w.bloom ?? 0)); // 앉으면 ×0.8, 엎드리면 ×0.6 (RC-054)
+  if (e.bloomPerShot > 0) w.bloom = Math.min(3, (w.bloom ?? 0) + e.bloomPerShot);
   const hb = hitboxConfig(cfg);
   const rewind = rewindFor(m, p);
+  const range = def.range * e.rangeMul;
+  // 거꾸로 조립된: 총알이 뒤로
+  const baseYaw = e.reverseFire ? p.yaw + Math.PI : p.yaw;
+  const basePitch = e.reverseFire ? -p.pitch : p.pitch;
+  const magMul = (w.magsUsed ?? 0) === 0 ? e.firstMagDamageMul : e.afterFirstMagDamageMul;
+  const fx = e.soundOverride ?? (e.loudMul > 1 ? 'loud' : undefined);
+  let firstHit: Player | null = null;
   for (let k = 0; k < def.pellets; k++) {
-    const yaw = p.yaw + (m.rng.next() * 2 - 1) * spread;
-    const pitch = p.pitch + (m.rng.next() * 2 - 1) * spread * 0.6;
+    const yaw = baseYaw + (m.rng.next() * 2 - 1) * spread;
+    const pitch = basePitch + (m.rng.next() * 2 - 1) * spread * 0.6;
     const cp = Math.cos(pitch);
     const dx = Math.sin(yaw) * cp;
     const dy = Math.sin(pitch);
     const dz = Math.cos(yaw) * cp;
     // 벽·건물이 먼저면 피해 없음. 사람은 부위 캡슐(hitbox.ts)로 — 넓은 원기둥으로 먼저 거른 뒤 정밀하게 (RC-056)
-    let best = raycast(m.map, ox, oy, oz, dx, dy, dz, def.range);
+    let best = raycast(m.map, ox, oy, oz, dx, dy, dz, range);
     let target: Player | null = null;
     let part: Part = PART_TORSO;
     for (const o of m.players) {
@@ -825,16 +919,67 @@ function fire(m: Match, p: Player): void {
     }
     const hy = oy + dy * best;
     const head = !!target && part === PART_HEAD;
-    m.events.push({ e: 'shot', id: p.id, w: w.id, x0: ox, y0: oy, z0: oz, x1: ox + dx * best, y1: hy, z1: oz + dz * best, hit: !!target, head, part: target ? part : -1 });
-    if (target) hitPart(m, target, def.headDamage, def.headshotKill === true, part, p, w.id);
+    const hitHead = !!target && (part === PART_HEAD || e.headAlways); // 알잘딱깔센: 어디를 맞혀도 머리
+    m.events.push({ e: 'shot', id: p.id, w: w.id, x0: ox, y0: oy, z0: oz, x1: ox + dx * best, y1: hy, z1: oz + dz * best, hit: !!target, head: hitHead || head, part: target ? (hitHead ? PART_HEAD : part) : -1, ...(fx ? { fx } : {}) });
+    if (target) {
+      const rnd = e.randomDamage ? m.gearRng.range(e.randomDamage[0], e.randomDamage[1]) : 1;
+      hitPart(m, target, def.headDamage * e.damageMul * magMul * rnd, def.headshotKill === true, hitHead ? PART_HEAD : part, p, w.id, e.fixedDamage);
+      firstHit ??= target;
+    }
+  }
+  // 밀어내기·자리 바꾸기는 사격 한 번에 한 번 (산탄 알갱이마다가 아니라)
+  if (firstHit) afterHit(m, p, firstHit, e);
+}
+
+/** 맞힌 뒤 효과: 밀어내기(물렁·온김에 맞고감) · 자리 바꾸기(자리바꿔줄게) */
+function afterHit(m: Match, p: Player, target: Player, e: Readonly<GearEffects>): void {
+  if (target.life !== 'ground') return;
+  if (e.knockbackM > 0) {
+    const d = Math.hypot(target.x - p.x, target.z - p.z) || 1;
+    const ux = (target.x - p.x) / d;
+    const uz = (target.z - p.z) / d;
+    const r = m.data.match.player.radius;
+    // 0.25m 씩 밀다가 막히면 멈춤 (벽을 뚫지 않게)
+    for (let s = 0.25; s <= e.knockbackM + 1e-9; s += 0.25) {
+      const nx = target.x + ux * 0.25;
+      const nz = target.z + uz * 0.25;
+      if (isBlocked(m.map, nx, nz, r, target.alt)) break;
+      target.x = nx;
+      target.z = nz;
+    }
+  }
+  if (e.swapOnHitChance > 0 && p.life === 'ground' && m.gearRng.next() < e.swapOnHitChance) {
+    [p.x, target.x] = [target.x, p.x];
+    [p.z, target.z] = [target.z, p.z];
+    [p.alt, target.alt] = [target.alt, p.alt];
+  }
+}
+
+/** 자기장 안내견: 자기장 안의 안전한 빈 땅으로 (§1.3 — 안쪽 안전한 땅만, 못 찾으면 그대로) */
+function teleportSafe(m: Match, p: Player): void {
+  const z = m.zone;
+  const r = m.data.match.player.radius;
+  for (let i = 0; i < 40; i++) {
+    const a = m.gearRng.range(0, Math.PI * 2);
+    const d = Math.sqrt(m.gearRng.next()) * z.r * 0.8;
+    const x = z.x + Math.cos(a) * d;
+    const zz = z.z + Math.sin(a) * d;
+    if (Math.abs(x) > m.map.half - 5 || Math.abs(zz) > m.map.half - 5 || isBlocked(m.map, x, zz, r * 2, 0)) continue;
+    p.x = x;
+    p.z = zz;
+    p.alt = groundHeight(m.map, x, zz, 0.2, 0, r);
+    p.vy = 0;
+    m.events.push({ e: 'gearFx', id: p.id, fx: 'teleport' });
+    return;
   }
 }
 
 /** 근접 공격: 정면 부채꼴(arc) 안, 사거리 안에서 가장 가까운 적 하나. 벽 너머는 못 친다 */
 function swing(m: Match, p: Player, id: string): void {
   const def = m.data.items.melee[id]!;
-  p.cooldown = def.interval;
-  const reach = def.range + m.data.match.player.radius;
+  const e = meleeFx(m, p, id);
+  p.cooldown = def.interval * e.intervalMul;
+  const reach = def.range * e.rangeMul + m.data.match.player.radius;
   let target: Player | null = null;
   let best = reach;
   for (const o of m.players) {
@@ -852,8 +997,18 @@ function swing(m: Match, p: Player, id: string): void {
     target = o;
     best = d;
   }
-  m.events.push({ e: 'melee', id: p.id, w: id, hit: !!target });
-  if (target) applyDamage(m, target, def.damage, p, id, true);
+  m.events.push({ e: 'melee', id: p.id, w: id, hit: !!target, ...(e.soundOverride ? { fx: e.soundOverride } : {}) });
+  if (!target) return;
+  const rnd = e.randomDamage ? m.gearRng.range(e.randomDamage[0], e.randomDamage[1]) : 1;
+  applyDamage(m, target, e.fixedDamage ?? def.damage * e.damageMul * rnd, p, id, e.fixedDamage === null);
+  afterHit(m, p, target, e);
+  // 반품 들어온 근접 무기: 정해진 만큼 맞히면 부러짐 → 주먹
+  if (id !== FISTS && e.breakAfterHits > 0 && ++p.meleeHits >= e.breakAfterHits) {
+    p.melee = null;
+    p.meleeTrait = null;
+    p.meleeHits = 0;
+    m.events.push({ e: 'gearFx', id: p.id, fx: 'break' });
+  }
 }
 
 function stepPlayer(m: Match, p: Player, dt: number): void {
@@ -887,7 +1042,8 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
     p.pose = pose;
   }
   const jump = jumpKey && pose === POSE_STAND && !wasDown;
-  const landed = stepBody(p, { mx: inp.mx, mz: inp.mz, sprint: inp.sprint, healing, jump, pose, yaw: inp.yaw, picking: p.pickLeft > 0 }, m.map, cfg, dt);
+  const speedMul = holdSpeedMul(m, p);
+  const landed = stepBody(p, { mx: inp.mx, mz: inp.mz, sprint: inp.sprint, healing, jump, pose, yaw: inp.yaw, picking: p.pickLeft > 0, ...(speedMul !== 1 ? { speedMul } : {}) }, m.map, cfg, dt);
   if (landed) m.events.push({ e: 'land', id: p.id });
   if (p.life !== 'ground') return;
 
@@ -906,6 +1062,25 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
   }
 
   stepPickup(m, p, dt);
+  // 병맛 장비 (C 단계): 자기장 안내견 순간이동 · 1초당 -1발 · 연사 퍼짐이 쉬면 줄어듦
+  if (p.teleportAt > 0 && m.time >= p.teleportAt) {
+    p.teleportAt = 0;
+    // 그 사이 버렸으면 끝 (§1.3 — 버리면 효과 없음)
+    const still = p.weapons.some((x) => x && gunFx(m, x).teleportOnPickup > 0);
+    if (still && p.life === 'ground') teleportSafe(m, p);
+  }
+  const heldGun = currentWeapon(p);
+  if (heldGun?.trait) {
+    const ge = gunFx(m, heldGun);
+    if (ge.magDrainPerSec > 0 && p.life === 'ground' && heldGun.mag > 0) {
+      heldGun.drain = (heldGun.drain ?? 0) + ge.magDrainPerSec * dt;
+      while (heldGun.drain >= 1 && heldGun.mag > 0) {
+        heldGun.drain -= 1;
+        heldGun.mag--;
+      }
+    }
+    if (heldGun.bloom && !inp.fire) heldGun.bloom = Math.max(0, heldGun.bloom - dt * 1.5);
+  }
   // 꺼내는 시간 (RC-058): 손에 든 총이 바뀌면(줍기·칸 바꾸기) 그 총의 drawSec 동안 못 쏜다
   const gunNow = currentWeapon(p)?.id ?? null;
   if (gunNow !== p.drawnId) {
@@ -931,10 +1106,11 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
     p.reloadLeft -= dt;
     if (p.reloadLeft <= 0) {
       const def = items.weapons[w.id]!;
-      const n = Math.min(def.mag - w.mag, p.ammo[def.ammo]);
+      const n = Math.min(magSizeOf(m.data.gear, def.mag, w.trait) - w.mag, p.ammo[def.ammo]);
       w.mag += n;
       p.ammo[def.ammo] -= n;
       p.reloadLeft = 0;
+      if (w.trait) w.magsUsed = (w.magsUsed ?? 0) + 1;
     }
   }
   const melee = heldMelee(p);
@@ -949,10 +1125,11 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
       swing(m, p, melee);
       // 연타 중이면 앞 간격에서 이어서 잰다(남은 자투리를 한 틱까지만 넘김) → 0.15초는 4·5틱이 섞여 평균 0.15초
       const base = p.tapReadyAt > m.time - dt ? p.tapReadyAt : m.time; // 쉬다가 처음 누른 것이면 지금부터
-      const next = base + (mdef.tapInterval ?? mdef.interval);
+      const mfx = meleeFx(m, p, melee);
+      const next = base + (mdef.tapInterval ?? mdef.interval) * mfx.intervalMul;
       p.tapReadyAt = next;
       p.cooldown = Math.max(0, next - m.time);
-      p.holdWait = mdef.interval;
+      p.holdWait = mdef.interval * mfx.intervalMul;
       pending--;
     }
     p.tapPending = Math.min(1, pending);
