@@ -9,6 +9,7 @@
  *  4. 꽉 찼으면 곧 끝날 방(결과 화면 → 가장 오래 진행된 경기)의 대기실에서 다음 판을 기다림 (관전 가능)
  * 친구 방 (RC-067): hello.join 이 create 면 6자리 코드가 붙은 새 방(방 수 한도 안에서), code 면 그 코드의 방.
  *   친구 방은 빠른 매칭에 나오지 않는다. 한도에 친구 방도 센다(서버 부담은 같다).
+ * 어드민이 재배포 설정을 저장하면 새 경기 시작을 멈춘다(holdStarts, RC-068) — 진행 중인 경기가 모두 끝나야 커밋·재시작하므로.
  * 사람이 모두 나간 방은 닫는다. 어드민·/api/status 에는 모든 방을 합친 통계를 준다 (AdminRoomView).
  */
 import { randomInt } from 'node:crypto';
@@ -16,7 +17,7 @@ import type { WebSocket } from 'ws';
 import { DATA } from '../src/core/data.ts';
 import { parseClientMsg, PROTOCOL_VERSION, ROOM_CODE_CHARS, ROOM_CODE_LEN, type ClientMsg } from '../src/core/protocol.ts';
 import type { AuthService } from './auth/service.ts';
-import { Room, type RoomStats, type SettingsSource } from './room.ts';
+import { Room, type RoomStats, type RoomSummary, type SettingsSource } from './room.ts';
 
 /** match.maxRooms 가 없을 때 기본값 (Render 무료 서버 기준) */
 export const DEFAULT_MAX_ROOMS = 3;
@@ -69,6 +70,8 @@ export class RoomManager {
   private nextClientId = 1;
   private readonly matchEndListeners: (() => void)[] = [];
   private lastSamples: number[][] = [];
+  /** 새 경기 시작을 멈춘 이유 (null = 시작 가능) */
+  private hold: string | null = null;
 
   private readonly auth: AuthService | null;
   private readonly settings: SettingsSource;
@@ -140,6 +143,7 @@ export class RoomManager {
       for (const fn of this.matchEndListeners) fn();
     });
     room.onEmpty = () => this.close(room);
+    room.holdReason = () => this.hold;
     this.rooms.push(room);
     console.log(`[rooms] 방 ${id} 열림${friend ? ` (친구 방 ${friend.code}, 봇 ${friend.bots ? '채움' : '없음'})` : ''} — 열린 방 ${this.rooms.length}/${this.maxRooms}`);
     return room;
@@ -159,6 +163,19 @@ export class RoomManager {
   /** 어느 방이든 경기 중이면 true (재배포 커밋은 모든 방이 경기 중이 아닐 때) */
   get matchRunning(): boolean {
     return this.rooms.some((r) => r.matchRunning);
+  }
+
+  /** 새 경기 시작을 멈추거나(이유) 다시 연다(null) — 대기실 사람들에게 바로 알린다 (RC-068) */
+  holdStarts(reason: string | null): void {
+    if (this.hold === reason) return;
+    this.hold = reason;
+    console.log(reason ? `[rooms] 새 경기 시작 멈춤: ${reason}` : '[rooms] 새 경기 시작 다시 허용');
+    for (const r of this.rooms) r.refreshLobby();
+  }
+
+  /** 어드민 방별 현황 (RC-068) */
+  roomList(): RoomSummary[] {
+    return this.rooms.map((r) => r.summary()).sort((a, b) => a.id - b.id);
   }
 
   /** 어느 방의 경기가 끝날 때마다 */

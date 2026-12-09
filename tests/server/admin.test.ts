@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { AdminAuth, adminCredentialsFromEnv } from '../../server/admin/auth.ts';
 import { GitHubClient, githubConfigFromEnv } from '../../server/admin/github.ts';
-import { AdminService, type AdminRoomView } from '../../server/admin/service.ts';
+import { AdminService, HOLD_RESTART, HOLD_WAIT, type AdminRoomView } from '../../server/admin/service.ts';
 import { SettingsStore } from '../../server/admin/settings.ts';
 import type { RoomStats } from '../../server/room.ts';
 import { FILE_KEYS, scopeOf, SETTING_FILES, type Json, type SettingsFiles } from '../../src/core/settings_scope.ts';
@@ -101,6 +101,11 @@ describe('설정 저장소', () => {
 /** 테스트용 방: 경기 중 여부와 경기 끝 알림만 */
 class FakeRoom implements AdminRoomView {
   matchRunning = false;
+  /** 새 경기 시작 멈춤 기록 (RC-068) */
+  holds: (string | null)[] = [];
+  holdStarts(reason: string | null): void {
+    this.holds.push(reason);
+  }
   private fns: (() => void)[] = [];
   onMatchEnd(fn: () => void): void {
     this.fns.push(fn);
@@ -189,6 +194,24 @@ describe('어드민 저장', () => {
     expect(gh.commits).toHaveLength(1);
     expect(gh.commits[0]!.message).not.toContain('[skip render]');
     expect(JSON.parse(gh.commits[0]!.files[0]!.content).weapons.rifle.name).toBe('새 소총');
+    // 기다리는 동안 새 경기 시작을 멈추고, 커밋 뒤엔 재시작 안내로 (RC-068)
+    expect(room.holds).toEqual([HOLD_WAIT, HOLD_RESTART]);
+  });
+
+  it('경기 중엔 보통 커밋은 막히고, 강제 커밋은 된다 (RC-068)', async () => {
+    const gh = new FakeGitHub();
+    const { admin, room } = setup(gh);
+    const items = structuredClone(files().items);
+    obj(items).weapons!.rifle!.name = '급한 소총';
+    room.matchRunning = true;
+    await admin.save({ items }, true);
+    expect((await admin.flushPending()).ok).toBe(false);
+    expect(gh.commits).toHaveLength(0);
+    const forced = await admin.flushPending(true);
+    expect(forced.ok).toBe(true);
+    expect(gh.commits).toHaveLength(1);
+    expect(gh.commits[0]!.message).not.toContain('[skip render]');
+    expect(admin.overview().pendingDeploy).toBeNull();
   });
 
   it('GitHub 없는 배포 서버는 재배포 값을 저장하지 않고, 다음 경기 값은 메모리에만', async () => {

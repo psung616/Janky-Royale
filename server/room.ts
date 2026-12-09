@@ -72,6 +72,26 @@ export interface RoomStats {
   rooms?: number;
 }
 
+/** 어드민 방별 현황 한 줄 (RC-068) — 사람 이름은 관리자 화면에만 */
+export interface RoomSummary {
+  id: number;
+  /** 친구 방 코드 (빠른 매칭 방은 null) */
+  code: string | null;
+  state: 'lobby' | 'match' | 'post';
+  humans: number;
+  names: string[];
+  host: string | null;
+  /** 대기실 카운트다운(초, 없으면 null) */
+  countdown: number | null;
+  matchTime: number | null;
+  aliveHumans: number;
+  aliveBots: number;
+  /** 수송기 이어 타기가 열려 있나 */
+  planeOpen: boolean;
+  /** 친구 방: 빈 자리 봇 채우기 */
+  bots: boolean;
+}
+
 /** 방이 쓰는 설정 공급자 (어드민이 바꾸면 다음 경기부터 새 값) */
 export interface SettingsSource {
   current(): GameData;
@@ -116,6 +136,8 @@ export class Room {
   private readonly timers: ReturnType<typeof setInterval>[] = [];
   /** 마지막 사람이 나가 방이 비었을 때 (RoomManager 가 방을 닫는다) */
   onEmpty: (() => void) | null = null;
+  /** 새 경기를 지금 시작해도 되나. 아니면 그 이유 (RC-068: 어드민 재배포 커밋 대기 — RoomManager 가 넣는다) */
+  holdReason: () => string | null = () => null;
 
   constructor(auth: AuthService | null = null, settings: SettingsSource = { current: () => DATA }, id = 1, friend: { code: string; bots: boolean } | null = null) {
     this.auth = auth;
@@ -146,6 +168,33 @@ export class Room {
   /** 진행 중인 경기 시간(초). 경기가 없으면 null */
   get matchTime(): number | null {
     return this.match ? this.match.time : null;
+  }
+
+  /** 대기실 정보를 지금 다시 보낸다 (RC-068: 경기 시작 멈춤/풀림을 바로 알림) */
+  refreshLobby(): void {
+    this.broadcastLobby();
+  }
+
+  /** 어드민 방별 현황 (RC-068) */
+  summary(): RoomSummary {
+    const m = this.match;
+    const alive = m ? m.players.filter((p) => p.life !== 'dead') : [];
+    const aliveHumans = alive.filter((p) => !p.bot).length;
+    const humans = this.humans();
+    return {
+      id: this.id,
+      code: this.code,
+      state: this.state,
+      humans: humans.length,
+      names: humans.map((c) => c.name!),
+      host: this.code ? (humans.find((c) => c.id === this.hostId)?.name ?? null) : null,
+      countdown: this.countdown === null ? null : Math.max(0, Math.ceil(this.countdown)),
+      matchTime: m ? Math.floor(m.time) : null,
+      aliveHumans,
+      aliveBots: alive.length - aliveHumans,
+      planeOpen: this.planeSeatOpen(),
+      bots: this.fillBots,
+    };
   }
 
   /** 친구 방인가 (빠른 매칭에서 빼고, 코드로만 들어온다) */
@@ -438,6 +487,7 @@ export class Room {
       matchRunning: this.state !== 'lobby',
       room: this.id,
       ...(this.code ? { friend: { code: this.code, hostId: this.hostId, bots: this.fillBots } } : {}),
+      ...(this.state === 'lobby' && this.holdReason() ? { hold: this.holdReason()! } : {}),
       maxPlayers: this.data.match.maxPlayers,
       match,
     };
@@ -575,8 +625,9 @@ export class Room {
 
     if (this.state === 'lobby') {
       if (this.countdown !== null) {
-        this.countdown -= elapsed;
-        if (this.countdown <= 0) this.startMatch();
+        this.countdown = Math.max(0, this.countdown - elapsed);
+        // 서버 업데이트를 기다리는 중이면 0 에서 멈춘다 (RC-068) — 풀리면 바로 시작
+        if (this.countdown <= 0 && !this.holdReason()) this.startMatch();
         else if (now - this.lobbySent > 1000) {
           this.lobbySent = now;
           this.broadcastLobby();

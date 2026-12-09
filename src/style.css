@@ -770,3 +770,4 @@ button.primary.loading:disabled { opacity: .85; }
 .fb-code b { font-size: 26px; letter-spacing: .22em; color: #ffd166; font-family: var(--logo-font, sans-serif); }
 .fb-host { display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap; }
 .friend-box .sub { margin: 0; }
+.lobby-status.hold b { color: #ffb347; }

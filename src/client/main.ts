@@ -637,7 +637,7 @@ function renderLobby(): void {
   $('lobby-tip').hidden = !!fr;
   if (fr) {
     $('fb-code').textContent = fr.code;
-    const lobbyIdle = !l?.matchRunning && l?.countdown == null;
+    const lobbyIdle = !l?.matchRunning && l?.countdown == null && !l?.hold;
     $('fb-host').hidden = !amHost || !lobbyIdle;
     $('fb-wait').hidden = amHost || !lobbyIdle;
     ($('fb-bots') as HTMLInputElement).checked = fr.bots;
@@ -655,6 +655,9 @@ function renderLobby(): void {
         <b>${m.ended ? '경기 종료 · 결과 발표 중' : `경기 진행 중 ${fmtTime(m.time)}`}</b>
         <span>생존: 사람 ${m.aliveHumans} · 봇 ${m.aliveBots}</span>
       </div>`;
+  } else if (l?.hold) {
+    // 서버 업데이트를 기다리는 중 (RC-068): 카운트다운이 0 에서 멈춰 있다
+    status = `<div class="lobby-status hold"><b>잠시 기다려 주세요</b><span>${escapeHtml(l.hold)}</span></div>`;
   } else if (l?.countdown != null) {
     status = `<div class="lobby-status"><b class="countdown">${l.countdown}초 뒤 시작</b><span>모두 준비하면 바로 시작합니다</span></div>`;
   }

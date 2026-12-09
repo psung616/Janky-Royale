@@ -9,7 +9,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { BRAIN_ACTIONS, BRAIN_INPUTS, loadNet, paramCount, PERSONA_EFFECTS, validateNet, type BotType, type BrainNet } from '../../src/core/bot_brain.ts';
 import { FILE_KEYS, serialize, SETTING_FILES, type Change, type Json, type SettingFile, type SettingsFiles } from '../../src/core/settings_scope.ts';
-import type { RoomStats } from '../room.ts';
+import type { RoomStats, RoomSummary } from '../room.ts';
 import type { AuthService } from '../auth/service.ts';
 import type { CommitInfo, GitHubClient, WorkflowRun } from './github.ts';
 import type { SettingsStore } from './settings.ts';
@@ -52,7 +52,19 @@ export interface AdminRoomView {
   onMatchEnd(fn: () => void): void;
   stats(): RoomStats;
   brainSamples(): number[][];
+  /** 방별 현황 (RC-068, 방이 여러 개일 때) */
+  roomList?(): RoomSummary[];
+  /** 동시 방 수 최대 */
+  readonly maxRooms?: number;
+  /** 새 경기 시작 멈춤/풀기 (RC-068: 재배포 커밋을 기다릴 때) */
+  holdStarts?(reason: string | null): void;
 }
+
+/** 재배포 커밋을 기다리는 동안 대기실에 보이는 말 (RC-068) */
+export const HOLD_WAIT = '서버 업데이트가 예약됐어요. 진행 중인 경기가 끝나면 서버가 1~2분 다시 켜진 뒤 새 경기가 시작됩니다';
+export const HOLD_RESTART = '서버를 업데이트하는 중이에요. 1~2분 뒤 다시 켜지면 새로고침해 주세요';
+/** 커밋했는데 재배포가 오지 않으면(실패 등) 이 시간 뒤 새 경기를 다시 허용 */
+export const HOLD_RELEASE_MS = 8 * 60_000;
 
 export interface SaveRecord {
   at: string;
@@ -129,6 +141,8 @@ export class AdminService {
       github: this.github ? { repo: this.github.repo, branch: this.github.branch } : null,
       remoteLoaded: this.remoteLoaded,
       room: this.room.stats(),
+      rooms: this.room.roomList?.() ?? [],
+      maxRooms: this.room.maxRooms ?? null,
       pendingDeploy: this.pendingDeploy?.map((c) => ({ path: pathText(c), to: c.to })) ?? null,
       awaitingDeploy: this.settings.awaitingDeploy().map((c) => ({ path: pathText(c), from: c.from, to: c.to })),
       lastError: this.lastError,
@@ -183,11 +197,14 @@ export class AdminService {
         message += ' · GitHub 저장(재배포 없음)';
       } else if (this.room.matchRunning) {
         this.pendingDeploy = [...(this.pendingDeploy ?? []), ...p.changes];
+        // 방이 여럿이면 번갈아 경기해 '모두 쉬는 때'가 안 올 수 있다 → 새 경기 시작을 멈춘다 (RC-068, admin A20)
+        this.room.holdStarts?.(HOLD_WAIT);
         record.result = '경기 끝나면 커밋';
-        return { ok: true, changes: p.changes, message: message + ' · 진행 중인 경기가 끝나면 GitHub 에 커밋 → 재배포(서버 1~2분 재시작)', queued: true };
+        return { ok: true, changes: p.changes, message: message + ' · 새 경기 시작을 멈추고, 진행 중인 경기가 모두 끝나면 GitHub 에 커밋 → 재배포(서버 1~2분 재시작)', queued: true };
       } else {
         const commit = await this.commit(p.changes, `RC-037 어드민: ${what} — ${summary}`);
         record.commit = commit;
+        this.holdUntilRestart();
         message += ' · GitHub 저장 → 곧 재배포(서버 1~2분 재시작)';
       }
       record.result = message;
@@ -202,23 +219,36 @@ export class AdminService {
     }
   }
 
-  /** 경기가 끝나 미뤄 둔 재배포 커밋을 보낸다 (화면의 '지금 커밋' 버튼도) */
-  async flushPending(): Promise<SaveResult> {
+  /**
+   * 경기가 끝나 미뤄 둔 재배포 커밋을 보낸다 (화면의 '지금 커밋' 버튼도).
+   * force = 진행 중인 경기가 있어도 지금 (재배포로 서버가 다시 켜지며 그 경기들은 끊긴다 — RC-068)
+   */
+  async flushPending(force = false): Promise<SaveResult> {
     const pending = this.pendingDeploy;
     if (!pending) return { ok: false, error: '기다리는 커밋이 없습니다' };
-    if (this.room.matchRunning) return { ok: false, error: '경기가 진행 중입니다. 끝나면 자동으로 커밋합니다' };
+    if (this.room.matchRunning && !force) return { ok: false, error: '경기가 진행 중입니다. 끝나면 자동으로 커밋합니다 (급하면 강제 커밋)' };
     this.pendingDeploy = null;
     try {
       const summary = pending.slice(0, 3).map(pathText).join(', ') + (pending.length > 3 ? ` 외 ${pending.length - 3}개` : '');
       const commit = await this.commit(pending, `RC-037 어드민: 재배포 설정 — ${summary}`);
-      this.history.push({ at: new Date().toISOString(), changes: [], result: `미뤄 둔 재배포 커밋 완료 (${pending.length}개)`, commit });
+      this.history.push({ at: new Date().toISOString(), changes: [], result: `${force ? '강제' : '미뤄 둔'} 재배포 커밋 완료 (${pending.length}개)`, commit });
       this.lastError = null;
+      this.holdUntilRestart();
       return { ok: true, changes: pending, message: 'GitHub 저장 → 곧 재배포', commit };
     } catch (e) {
       this.pendingDeploy = pending;
       this.lastError = `재배포 커밋 실패: ${(e as Error).message}`;
       return { ok: false, error: this.lastError };
     }
+  }
+
+  /** 재배포 커밋 뒤: 서버가 다시 켜질 때까지 새 경기를 멈춤. 재배포가 안 오면(실패 등) 잠시 뒤 다시 허용 (RC-068) */
+  private holdUntilRestart(): void {
+    if (!this.room.holdStarts) return;
+    this.room.holdStarts(HOLD_RESTART);
+    setTimeout(() => {
+      if (!this.pendingDeploy) this.room.holdStarts?.(null);
+    }, HOLD_RELEASE_MS).unref?.();
   }
 
   private changedFiles(changes: Change[]): SettingFile[] {

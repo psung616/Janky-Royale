@@ -237,4 +237,36 @@ describe('방 여러 개 (RC-066)', () => {
     expect(ws[0]!.last('start')!.roster.length).toBe(2);
     expect(room.planeSeatOpen()).toBe(false); // 이어받을 봇이 없다
   });
+
+  it('새 경기 시작 멈춤: 카운트다운이 0 에서 멈추고 대기실에 이유를 보낸다, 풀면 시작 (RC-068)', async () => {
+    const mgr = new RoomManager();
+    const a = new FakeWs();
+    mgr.connect(asWs(a));
+    a.hello('가');
+    const room = (mgr as unknown as { rooms: Room[] }).rooms[0]!;
+    mgr.holdStarts('업데이트 대기');
+    expect(a.last('lobby')!.hold).toBe('업데이트 대기');
+    (room as unknown as { countdown: number }).countdown = 0.01;
+    await new Promise((r) => setTimeout(r, 120));
+    expect(room.phase).toBe('lobby');
+    expect(a.last('start')).toBeUndefined();
+    expect(mgr.roomList()[0]).toMatchObject({ id: 1, code: null, state: 'lobby', humans: 1, names: ['가'], countdown: 0 });
+    mgr.holdStarts(null);
+    await new Promise((r) => setTimeout(r, 120));
+    expect(room.phase).toBe('match');
+    expect(a.last('start')?.you).toBe(1);
+    expect(mgr.roomList()[0]).toMatchObject({ state: 'match', aliveHumans: 1 });
+    a.close();
+  });
+
+  it('방별 현황: 친구 방 코드·방장 (RC-068)', () => {
+    const mgr = new RoomManager();
+    const h1 = new FakeWs();
+    mgr.connect(asWs(h1));
+    h1.emit('message', Buffer.from(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, name: '왕', client: { kind: 'web', device: 'pc' }, join: { mode: 'create', bots: false } })));
+    const s = mgr.roomList()[0]!;
+    expect(s.code).toMatch(/^[A-Z2-9]{6}$/);
+    expect(s).toMatchObject({ host: '왕', bots: false, humans: 1, matchTime: null });
+    h1.close();
+  });
 });

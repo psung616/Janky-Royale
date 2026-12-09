@@ -153,7 +153,8 @@ export async function handleAdminRequest(auth: AdminAuth, admin: AdminService, r
     return true;
   }
   if (action === 'commit-pending') {
-    const out = await admin.flushPending();
+    const body = await readJson(req);
+    const out = await admin.flushPending(body?.force === true);
     send(res, out.ok ? 200 : 400, out);
     return true;
   }

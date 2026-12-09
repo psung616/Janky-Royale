@@ -294,3 +294,10 @@ table.recent { margin-top: 10px; }
 .music-list { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .music-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: var(--radius-s); }
 .music-item p { margin: 2px 0 0; font-size: 13px; }
+
+/* 방별 현황 (RC-068) */
+.room-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 4px 0 6px; }
+.room-table th, .room-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+.room-table th { font-weight: 700; opacity: .75; }
+.room-table td.names { max-width: 320px; }
+.room-table code { font-size: 13px; font-weight: 700; letter-spacing: .08em; }

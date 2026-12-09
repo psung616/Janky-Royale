@@ -9,7 +9,7 @@ import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 import { effectsOf } from './gear.ts';
 
-export const PROTOCOL_VERSION = 19;
+export const PROTOCOL_VERSION = 20;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -87,6 +87,8 @@ export interface LobbyInfo {
   room: number;
   /** 친구 방이면 (RC-067): 코드 · 방장 접속 번호 · 빈 자리 봇 채우기 */
   friend?: { code: string; hostId: number | null; bots: boolean };
+  /** 새 경기 시작을 잠시 멈춘 이유 (RC-068 — 서버 업데이트를 기다리는 중). 있으면 카운트다운이 0 에서 멈춰 있다 */
+  hold?: string;
   /** 진행 중인 경기 요약 (경기가 없으면 null) */
   match: { time: number; aliveHumans: number; aliveBots: number; ended: boolean } | null;
 }

@@ -6,7 +6,10 @@ interface Overview {
   saveMode: 'github' | 'local' | 'memory';
   github: { repo: string; branch: string } | null;
   remoteLoaded: string;
-  room: { state: string; humans: number; matchTime: number | null; alive: number; brainBots: number; ruleBots: number };
+  room: { state: string; humans: number; matchTime: number | null; alive: number; brainBots: number; ruleBots: number; rooms?: number };
+  /** 방별 현황 (RC-068) */
+  rooms: { id: number; code: string | null; state: string; humans: number; names: string[]; host: string | null; countdown: number | null; matchTime: number | null; aliveHumans: number; aliveBots: number; planeOpen: boolean; bots: boolean }[];
+  maxRooms: number | null;
   pendingDeploy: { path: string; to: unknown }[] | null;
   awaitingDeploy: { path: string; from: unknown; to: unknown }[];
   lastError: string | null;
@@ -14,6 +17,7 @@ interface Overview {
 }
 
 const STATE_TEXT: Record<string, string> = { lobby: '대기실', match: '경기 중', post: '결과 화면' };
+const mmss = (s: number) => `${Math.floor(s / 60)}분 ${s % 60}초`;
 const MODE_TEXT = {
   github: (o: Overview) => `GitHub ${o.github!.repo} (${o.github!.branch}) 에 커밋합니다. 화면에 영향 없는 값은 재배포 없이, 화면 값은 경기가 끝난 뒤 커밋해 재배포합니다.`,
   local: () => '개발 모드: 이 PC 의 data/*.json 에 바로 씁니다. 커밋은 직접 하세요.',
@@ -26,10 +30,29 @@ export function renderOverview(): { el: HTMLElement; dispose: () => void } {
 
   const draw = (o: Overview) => {
     const r = o.room;
+    // 방별 표 (RC-068): 종류(빠른 매칭/친구 방 코드) · 상태 · 사람 · 생존 · 시간 · 사람 이름
+    const roomRows = o.rooms.map((x) =>
+      h(
+        'tr',
+        {},
+        h('td', {}, `방 ${x.id}`),
+        h('td', {}, x.code ? h('span', {}, '친구 ', h('code', {}, x.code), x.bots ? '' : ' · 봇 없음') : '빠른 매칭'),
+        h('td', {}, STATE_TEXT[x.state] ?? x.state, x.state === 'lobby' && x.countdown !== null ? ` · ${x.countdown}초` : '', x.planeOpen ? ' · 수송기 합류 가능' : ''),
+        h('td', {}, `${x.humans}명`),
+        h('td', {}, x.matchTime !== null ? `사람 ${x.aliveHumans} · 봇 ${x.aliveBots}` : '—'),
+        h('td', {}, x.matchTime !== null ? mmss(x.matchTime) : '—'),
+        h('td', { class: 'names' }, x.names.map((n) => (n === x.host ? `👑 ${n}` : n)).join(', ')),
+      ),
+    );
+    const roomTable = o.rooms.length
+      ? h('table', { class: 'room-table' }, h('thead', {}, h('tr', {}, ...['방', '종류', '상태', '사람', '생존', '경기 시간', '접속한 사람'].map((t) => h('th', {}, t)))), h('tbody', {}, ...roomRows))
+      : h('p', { class: 'empty' }, '열린 방이 없습니다 (사람이 접속하면 생깁니다)');
     const roomCard = h(
       'section',
       { class: 'card room' },
-      h('h2', {}, '지금 방'),
+      h('h2', {}, `지금 방 — 열린 방 ${o.rooms.length}${o.maxRooms ? ` / 최대 ${o.maxRooms}` : ''}`),
+      roomTable,
+      h('h3', {}, '모든 방 합계'),
       h(
         'div',
         { class: 'stat-row' },
@@ -59,16 +82,27 @@ export function renderOverview(): { el: HTMLElement; dispose: () => void } {
       deployCard.append(
         h('p', {}, `경기가 끝나면 GitHub 에 커밋하고 재배포합니다 (${o.pendingDeploy.length}개).`),
         h('ul', { class: 'plain' }, ...o.pendingDeploy.map((c) => h('li', {}, h('code', {}, c.path), ' → ', fmt(c.to)))),
-        h('div', { class: 'actions' }, h('button', {
-          class: 'btn warn',
-          disabled: r.state === 'match',
-          title: r.state === 'match' ? '경기 중에는 커밋하지 않습니다' : '',
-          onclick: async () => {
-            const out = await api('commit-pending', {});
-            toast(out.ok ? '커밋했습니다. 곧 재배포됩니다' : String(out.error), out.ok ? 'ok' : 'err');
-            void refresh();
-          },
-        }, '지금 커밋')),
+        h('p', { class: 'note' }, '그동안 새 경기는 시작하지 않습니다(대기실에 안내가 뜸). 방이 여러 개라도 진행 중인 경기가 모두 끝나면 바로 커밋합니다.'),
+        h('div', { class: 'actions' }, r.state === 'match'
+          ? h('button', {
+              class: 'btn warn',
+              title: '진행 중인 경기가 끊깁니다',
+              onclick: async () => {
+                const n = o.rooms.filter((x) => x.state === 'match').length;
+                if (!confirm(`지금 커밋하면 재배포로 서버가 다시 켜지면서 진행 중인 경기 ${n}판이 끊깁니다. 계속할까요?`)) return;
+                const out = await api('commit-pending', { force: true });
+                toast(out.ok ? '커밋했습니다. 곧 재배포됩니다' : String(out.error), out.ok ? 'ok' : 'err');
+                void refresh();
+              },
+            }, '강제 커밋 (경기 끊김)')
+          : h('button', {
+              class: 'btn warn',
+              onclick: async () => {
+                const out = await api('commit-pending', {});
+                toast(out.ok ? '커밋했습니다. 곧 재배포됩니다' : String(out.error), out.ok ? 'ok' : 'err');
+                void refresh();
+              },
+            }, '지금 커밋')),
       );
     }
     if (o.awaitingDeploy.length) {
