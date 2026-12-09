@@ -129,6 +129,19 @@ export class Fx {
     }
   }
 
+  /** 장비 연출 한 점 (RC-065): 무지개 꼬리·반짝임 — 그 자리에 잠깐 떠 있다 사라짐 */
+  trail(x: number, y: number, z: number, color: number, size = 0.35): void {
+    const p = this.puffs[this.nextPuff]!;
+    this.nextPuff = (this.nextPuff + 1) % DUST_MAX;
+    p.vx = 0;
+    p.vz = 0;
+    p.life = DUST_LIFE * 0.6;
+    p.s.position.set(x, y, z);
+    p.s.material.color.set(color);
+    p.s.scale.setScalar(size);
+    p.s.visible = true;
+  }
+
   /** 탄착점에 조각 튀기기: 사람이면 어두운 붉은색, 바닥·벽이면 회갈색 */
   impact(x: number, y: number, z: number, onPlayer: boolean, count = 6): void {
     this.c.set(onPlayer ? 0x7a1414 : 0x8a8172);

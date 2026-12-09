@@ -17,7 +17,15 @@ export interface Body {
   alt: number;
   /** 땅 상태의 세로 속도 (0 = 바닥에 서 있음) */
   vy?: number;
+  /** 신발 효과 상태 (RC-065): 퇴근 5분 전 남은 시간·재충전, 미끄러질 때의 실제 속도(m/s) */
+  burstLeft?: number;
+  burstCd?: number;
+  mvx?: number;
+  mvz?: number;
 }
+
+/** 한 번에 이만큼(m)보다 멀리 가면 나눠서 충돌 검사 — 빠른 신발이 얇은 벽을 뚫지 않게 (§5.2) */
+export const MAX_SUBSTEP_M = 0.4;
 
 export interface MoveIntent {
   mx: number;
@@ -35,6 +43,10 @@ export interface MoveIntent {
   picking?: boolean;
   /** 들고 있는 장비의 이동 배율 (형님 0.95 — RC-064). 서버와 화면 예측이 같은 값을 넘긴다 */
   speedMul?: number;
+  /** 신발 (RC-065, gear.ts moveMods): 점프 높이 배율 · 달리기 폭주 · 미끄러짐 */
+  jumpMul?: number;
+  burst?: { mul: number; sec: number; cooldownSec: number; turnRate: number } | null;
+  slideRate?: number;
 }
 
 /**
@@ -89,9 +101,42 @@ export function stepBody(b: Body, intent: MoveIntent, map: MapData, cfg: MatchCo
   speed *= dir.mul;
   if (intent.picking) speed *= cfg.pickupMoveMul ?? 1;
   if (intent.speedMul !== undefined) speed *= intent.speedMul;
-  const p = resolveCollision(map, b.x + mx * speed * dt, b.z + mz * speed * dt, b.alt, dims);
-  b.x = p.x;
-  b.z = p.z;
+  // 퇴근 5분 전: 달리기를 시작하면 burstSec 동안 ×mul, 끝나고 cooldownSec 재충전 (방향 전환이 둔해짐)
+  let turnRate = intent.slideRate ?? 0;
+  const bu = intent.burst;
+  if (bu) {
+    b.burstLeft = Math.max(0, (b.burstLeft ?? 0) - dt);
+    b.burstCd = Math.max(0, (b.burstCd ?? 0) - dt);
+    // 서서 실제로 달릴 때만 시작 (가만히 Shift·회복 중엔 안 걸림), 배율도 달리기 속도에만
+    const running = sprint && pose === POSE_STAND && !intent.healing && len > 0.1;
+    if (running && b.burstLeft <= 0 && b.burstCd <= 0) {
+      b.burstLeft = bu.sec;
+      b.burstCd = bu.sec + bu.cooldownSec;
+    }
+    if (b.burstLeft > 0 && running) {
+      speed *= bu.mul;
+      if (bu.turnRate > 0) turnRate = turnRate > 0 ? Math.min(turnRate, bu.turnRate) : bu.turnRate;
+    }
+  }
+  let vx = mx * speed;
+  let vz = mz * speed;
+  if (turnRate > 0) {
+    // 미끄러짐·둔한 방향 전환: 실제 속도가 원하는 속도를 천천히 따라감
+    const k = Math.min(1, turnRate * dt);
+    vx = (b.mvx ?? 0) + (vx - (b.mvx ?? 0)) * k;
+    vz = (b.mvz ?? 0) + (vz - (b.mvz ?? 0)) * k;
+  }
+  if (turnRate > 0 || b.mvx !== undefined) {
+    b.mvx = vx;
+    b.mvz = vz;
+  }
+  const dist = Math.hypot(vx, vz) * dt;
+  const n = Math.max(1, Math.ceil(dist / MAX_SUBSTEP_M));
+  for (let i = 0; i < n; i++) {
+    const p = resolveCollision(map, b.x + (vx * dt) / n, b.z + (vz * dt) / n, b.alt, dims);
+    b.x = p.x;
+    b.z = p.z;
+  }
   let vy = b.vy ?? 0;
   if (vy === 0) {
     // 서 있음: 계단 높이 안이면 오르내리며 붙어 간다
@@ -99,7 +144,8 @@ export function stepBody(b: Body, intent: MoveIntent, map: MapData, cfg: MatchCo
     if (floor >= b.alt - cfg.stepHeight) {
       b.alt = floor;
       if (!intent.jump || pose !== POSE_STAND) return false;
-      vy = cfg.jumpSpeed;
+      // 점프 높이 ×jumpMul (중력 구독 해지 5·날개 2) → 속도는 √배
+      vy = cfg.jumpSpeed * Math.sqrt(intent.jumpMul ?? 1);
     }
   }
   // 점프·낙하

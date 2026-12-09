@@ -152,11 +152,17 @@ function wantsItem(m: Match, p: Player, it: Item): boolean {
     case 'ammo':
       return p.weapons.some((w) => w && items.weapons[w.id]!.ammo === it.ref && p.ammo[it.ref as AmmoType] < items.weapons[w.id]!.mag * 3);
     case 'armor':
+      if (m.data.match.features?.gear) return !p.armor; // 장비 스위치를 켜면 정체를 모르므로 빈 칸일 때만
       return (items.armor[it.ref]?.level ?? 0) > (p.armor ? items.armor[p.armor]!.level : 0);
     case 'heal':
       return (p.heals[it.ref] ?? 0) < 3;
     case 'melee':
       return !p.melee;
+    // 장비 스위치를 켰을 때만 나온다 — 정체는 모르니 빈 칸이면 줍는다 (판단은 H 단계)
+    case 'helmet':
+      return !p.helmet;
+    case 'shoes':
+      return !p.shoes;
   }
 }
 

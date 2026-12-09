@@ -221,7 +221,12 @@ export class Hud {
           return `<div class="slot${i === me.slot ? ' on' : ''}"><b>${i + 1}</b><span style="color:${this.gearColor(w.trait, def.color)}">${escapeHtml(traitDisplayName(this.data.gear, w.trait, def.name))}</span><em>${w.mag}<small> / ${me.ammo[def.ammo]}</small></em></div>`;
         })
         .join('') + this.meleeSlot(me));
-      const armor = me.armor ? items.armor[me.armor]!.name : '방어구 없음';
+      // 조끼·헬멧·신발 (RC-065): 특성 이름, 정상이 아니면 등급 색
+      const wear = (base: string | undefined, trait: string | undefined, color: string) => (base ? `<b style="color:${this.gearColor(trait, color)}">${escapeHtml(traitDisplayName(this.data.gear, trait, base))}</b>` : '');
+      const vest = me.armor ? wear(items.armor[me.armor]!.name, me.armorTrait, '#e8e8e8') : '';
+      const helmet = me.helmet ? wear(this.data.gear.helmets[me.helmet]?.name, me.helmetTrait, '#e8e8e8') : '';
+      const shoes = me.shoes ? wear(this.data.gear.shoes[me.shoes]?.name, me.shoesTrait, '#e8e8e8') : '';
+      const armor = [helmet, vest, shoes].filter(Boolean).join(' · ') || '방어구 없음';
       const heals = Object.entries(items.heals)
         .map(([ref, h]) => `${h.name} ${me.heals[ref] ?? 0}`)
         .join(' · ');

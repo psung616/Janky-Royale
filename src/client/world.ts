@@ -46,6 +46,8 @@ export interface RenderPlayer {
   /** 자세 (RC-054): 0 서기 · 1 앉기 · 2 엎드리기 */
   pose: number;
   color: number;
+  /** 병맛 장비 연출 비트 (RC-065): 1 무지개 꼬리 · 2 반짝임(멀리서도 보임) · 4 조용한 발 · 8 큰 발소리 */
+  fx?: number;
 }
 
 const ITEM_HEIGHT = 0.35;
@@ -116,12 +118,17 @@ export class World {
   private zoneWall: THREE.Mesh | null = null;
   private mapHalf = Infinity;
   private nextRing: THREE.Mesh | null = null;
+  /** 장비 연출 시계 (무지개 색·반짝임 간격) */
+  private fxClock = 0;
   private readonly itemGeo = {
     weapon: new THREE.BoxGeometry(0.9, 0.18, 0.25),
     ammo: new THREE.BoxGeometry(0.35, 0.3, 0.25),
     armor: new THREE.BoxGeometry(0.55, 0.6, 0.2),
     heal: new THREE.BoxGeometry(0.4, 0.3, 0.4),
     melee: new THREE.BoxGeometry(0.08, 0.08, 0.9),
+    // 병맛 장비 D 단계 (RC-065)
+    helmet: new THREE.SphereGeometry(0.22, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+    shoes: new THREE.BoxGeometry(0.32, 0.14, 0.18),
   };
   private readonly ringGeo = new THREE.RingGeometry(0.45, 0.6, 20);
   private readonly ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
@@ -370,7 +377,11 @@ export class World {
             ? def.armor[it.ref]?.color
             : it.kind === 'melee'
               ? def.melee[it.ref]?.color
-              : def.heals[it.ref]?.color;
+              : it.kind === 'helmet'
+                ? this.data.gear.helmets[it.ref]?.color
+                : it.kind === 'shoes'
+                  ? this.data.gear.shoes[it.ref]?.color
+                  : def.heals[it.ref]?.color;
     const g = new THREE.Group();
     const mesh = new THREE.Mesh(this.itemGeo[it.kind], new THREE.MeshLambertMaterial({ color: color ?? '#ffffff', emissive: color ?? '#ffffff', emissiveIntensity: 0.25 }));
     mesh.position.y = ITEM_HEIGHT;
@@ -456,6 +467,12 @@ export class World {
       else if (d2 < near2 * near2) near.push({ pm, d2 });
       else hu.setLod(1);
       g.position.set(rp.x, rp.alt, rp.z);
+      // 병맛 장비 연출 (RC-065): 효과가 발동 중이면 무지개 꼬리, 반짝 신발·형광 안전모는 반짝임
+      if (rp.fx && life === 2) {
+        this.fxClock += dt;
+        if (rp.fx & 1 && moved > 0.01) this.fx.trail(rp.x, rp.alt + 0.5, rp.z, new THREE.Color().setHSL((this.fxClock * 1.5) % 1, 0.9, 0.6).getHex());
+        if (rp.fx & 2 && Math.floor(this.fxClock * 6) !== Math.floor((this.fxClock - dt) * 6)) this.fx.trail(rp.x, rp.alt + (rp.pose === 2 ? 0.4 : 1.9), rp.z, 0xfff27a, 0.25);
+      }
       // 달릴 때는 몸이 달리는 방향을 본다 (RC-058 — 조준 방향과 최대 45° 차이, 서버 판정은 그대로 조준 방향)
       const v = dt > 0 ? moved / dt : 0;
       // 조준 방향은 그대로 바로 따르고, 달릴 때 더하는 각도(움직이는 방향 − 조준 방향)만 부드럽게 — 몸이 판정 캡슐보다 늦게 돌지 않게

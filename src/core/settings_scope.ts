@@ -53,7 +53,8 @@ export function scopeOf(file: SettingFile, path: readonly string[]): Scope {
       if (a !== 'traits') return 'deploy';
       if (path.length < 3) return 'deploy';
       // 효과 중 화면 예측·표시가 읽는 것(형님 이동 배율·온김에 맞고감 표시·장전 배율 막대)은 deploy (admin A4)
-      if (path[2] === 'effects' && ['holdSpeedMul', 'revealOnHitSec', 'reloadMul'].includes(path[3] ?? '')) return 'deploy';
+      // RC-065: 이동(moveMul·jumpMul·폭주·미끄러짐·즉흥형 범위)·헤드셋 듣기·발소리는 화면 예측·소리도 읽음
+      if (path[2] === 'effects' && ['holdSpeedMul', 'revealOnHitSec', 'reloadMul', 'moveMul', 'jumpMul', 'burstMul', 'burstSec', 'burstCooldownSec', 'burstTurnRate', 'slideRate', 'randomSpeed', 'hearMul'].includes(path[3] ?? '')) return 'deploy';
       return path[2] === 'weight' || path[2] === 'effects' ? 'live' : 'deploy';
     case 'economy':
       // 보상·가입 코인은 서버가 지급. 스킨 목록·가격·화폐 이름은 상점 화면도 씀

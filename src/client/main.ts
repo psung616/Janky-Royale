@@ -10,7 +10,7 @@
 import '../style.css';
 import * as THREE from 'three';
 import { DATA } from '../core/data.ts';
-import { effectsOf, traitDisplayName } from '../core/gear.ts';
+import { effectsOf, moveMods, traitDisplayName } from '../core/gear.ts';
 import { generateMap, hasLineOfSight, raycast, rayCylinder, type MapData } from '../core/map.ts';
 import { LEAVE_WEAPON, type EndReason, type Item } from '../core/match.ts';
 import { stepBody, type Body } from '../core/movement.ts';
@@ -86,6 +86,10 @@ interface Pending {
   picking: boolean;
   /** 들고 있는 장비의 이동 배율 (형님, RC-064) — 서버와 같은 값 */
   speedMul?: number;
+  /** 신발 (RC-065) — 서버와 같은 값 */
+  jumpMul?: number;
+  burst?: { mul: number; sec: number; cooldownSec: number; turnRate: number } | null;
+  slideRate?: number;
 }
 
 interface GameState {
@@ -624,8 +628,8 @@ function showResults(winner: number | null, rows: ResultRow[], reason: EndReason
 function parseSnap(s: Snapshot): ParsedSnap {
   const players: ParsedSnap['players'] = new Map();
   for (let i = 0; i + PLAYER_FIELDS <= s.p.length; i += PLAYER_FIELDS) {
-    const [id, x, z, alt, yaw, hp, life, weapon, armor, pitch, pose] = s.p.slice(i, i + PLAYER_FIELDS) as number[] as [number, number, number, number, number, number, number, number, number, number, number];
-    players.set(id, { id, x, z, alt, yaw, hp, life, weapon, armor, pitch, pose });
+    const [id, x, z, alt, yaw, hp, life, weapon, armor, pitch, pose, fx] = s.p.slice(i, i + PLAYER_FIELDS) as number[] as [number, number, number, number, number, number, number, number, number, number, number, number];
+    players.set(id, { id, x, z, alt, yaw, hp, life, weapon, armor, pitch, pose, ...(fx ? { fx } : {}) });
   }
   const zz = s.zone;
   return {
@@ -750,8 +754,10 @@ function handleSnap(s: Snapshot): void {
       case 'gearFx': {
         const sp = g.snaps.at(-1)?.players.get(e.id);
         const at = e.id === g.you ? 0 : sp ? soundAt(sp.x, sp.z) : 60;
-        sound.play(e.fx === 'jam' ? 'jam' : e.fx === 'break' ? 'clang' : e.fx === 'teleport' ? 'teleport' : 'dry', at);
-        if (e.id === g.you && e.fx !== 'dry') showToast(e.fx === 'jam' ? '탄 걸림! 고치는 중…' : e.fx === 'break' ? '고장! 무기가 망가졌어요' : '자기장 안내견이 안전한 곳으로 모셔다 드렸어요');
+        const sfx: Record<typeof e.fx, Sfx> = { dry: 'dry', jam: 'jam', break: 'clang', teleport: 'teleport', ding: 'ding', party: 'party', ouch: 'ouch', pop: 'pop', tear: 'tear' };
+        sound.play(sfx[e.fx], at);
+        const msg: Partial<Record<typeof e.fx, string>> = { jam: '탄 걸림! 고치는 중…', break: '고장! 장비가 망가졌어요', teleport: '자기장 안내견이 안전한 곳으로 모셔다 드렸어요', tear: '조끼가 찢어졌어요' };
+        if (e.id === g.you && msg[e.fx]) showToast(msg[e.fx]!);
         break;
       }
       case 'melee': {
@@ -851,6 +857,9 @@ function handleSnap(s: Snapshot): void {
       const life = LIFE_CODES[sp.life] ?? 'dead';
       const prev = g.body;
       const body: Body = { life, x: sp.x, z: sp.z, alt: sp.alt, vy: s.me.vy };
+      // 신발 상태 (RC-065): 폭주 남은 시간·재충전·미끄러지는 속도도 서버 값에서 다시 예측
+      if (s.me.burst) [body.burstLeft, body.burstCd] = s.me.burst;
+      if (s.me.mv) [body.mvx, body.mvz] = s.me.mv;
       g.pending = g.pending.filter((p) => p.seq > s.me!.ack);
       // 자세 보정 (RC-054): 확인 안 된 입력이 없으면 서버 자세, 있으면 그 마지막 예측 자세
       myPose = g.pending.at(-1)?.pose ?? s.me.pose ?? 0;
@@ -1114,9 +1123,17 @@ function sendInput(g: GameState): void {
   net.send({ t: 'input', seq, mx, mz, yaw: aim.yaw, pitch: aim.pitch, fire: input.fire, sprint: input.sprint, ...(act.length ? { act } : {}), ...(input.pose ? { pose: input.pose } : {}), ...(g.snaps.length ? { vt: Math.round(renderTime(g) * 1000) / 1000 } : {}) });
   if (act.includes('attack')) predictSwing(g);
   if (b && (b.life === 'ground' || b.life === 'air')) {
-    const held = g.me && g.me.slot !== 2 ? g.me.weapons[g.me.slot] : null;
-    const speedMul = effectsOf(DATA.gear, held?.trait).holdSpeedMul;
-    const p: Pending = { seq, mx, mz, sprint: input.sprint, healing: (g.me?.heal ?? 0) > 0, jump, pose, yaw: aim.yaw, picking: (g.me?.pick ?? 0) > 0, ...(speedMul !== 1 ? { speedMul } : {}) };
+    // 들고 있는 총·헬멧·조끼·신발의 이동 효과 — 서버 playerMoveMods 와 같은 moveMods (RC-064·065)
+    const me = g.me;
+    const held = me && me.slot !== 2 ? me.weapons[me.slot] : null;
+    const mods = moveMods(DATA.gear, { heldTrait: held?.trait, helmetTrait: me?.helmetTrait, armorTrait: me?.armorTrait, shoesTrait: me?.shoesTrait, shoeRoll: me?.shoeRoll });
+    const p: Pending = {
+      seq, mx, mz, sprint: input.sprint, healing: (me?.heal ?? 0) > 0, jump, pose, yaw: aim.yaw, picking: (me?.pick ?? 0) > 0,
+      ...(mods.speedMul !== 1 ? { speedMul: mods.speedMul } : {}),
+      ...(mods.jumpMul !== 1 ? { jumpMul: mods.jumpMul } : {}),
+      ...(mods.burst ? { burst: mods.burst } : {}),
+      ...(mods.slideRate > 0 ? { slideRate: mods.slideRate } : {}),
+    };
     g.prevPos = { x: b.x, z: b.z, alt: b.alt };
     stepBody(b, p, g.map, DATA.match.player, dt);
     g.pending.push(p);
@@ -1210,8 +1227,12 @@ function playFootsteps(g: GameState, list: RenderPlayer[], dt: number): void {
     if (st.acc >= len) {
       st.acc = 0;
       // 앉으면 작게, 엎드리면 거의 안 들린다 (RC-054)
-      const gain = poseDims(DATA.match.player, p.pose).footstepMul;
-      sound.play(`step-${surfaceAt(g.map, p.x, p.z, p.alt)}` as Sfx, p.id === g.you ? 0 : soundAt(p.x, p.z), gain);
+      // 병맛 신발 (RC-065): 층간소음 슬리퍼는 거의 안 들리고 퇴근 5분 전은 크게, 내 헤드셋이면 남의 발소리를 더 멀리서
+      const gearGain = p.fx && p.fx & 4 ? 0.1 : p.fx && p.fx & 8 ? 3 : 1;
+      const gain = poseDims(DATA.match.player, p.pose).footstepMul * gearGain;
+      const at = p.id === g.you ? 0 : soundAt(p.x, p.z);
+      if (typeof at !== 'number') at.dist /= effectsOf(DATA.gear, g.me?.helmetTrait).hearMul;
+      sound.play(`step-${surfaceAt(g.map, p.x, p.z, p.alt)}` as Sfx, at, gain);
     }
     stepAcc.set(p.id, st);
   }
@@ -1386,8 +1407,11 @@ function itemName(it: Item): string {
   const d = DATA.items;
   if (it.kind === 'weapon') return d.weapons[it.ref]?.name ?? it.ref;
   if (it.kind === 'ammo') return `${d.ammo[it.ref as 'light']?.name ?? it.ref} ${it.amount}발`;
-  if (it.kind === 'armor') return d.armor[it.ref]?.name ?? it.ref;
+  // 장비 스위치를 켜면 바닥 조끼는 '조끼'로만 (§6 — 정체를 줍기 전엔 모름), 죽어서 떨어진 것은 공개된 이름
+  if (it.kind === 'armor') return DATA.match.features?.gear ? (it.trait ? traitDisplayName(DATA.gear, it.trait, d.armor[it.ref]?.name ?? '조끼') : '조끼') : (d.armor[it.ref]?.name ?? it.ref);
   if (it.kind === 'melee') return d.melee[it.ref]?.name ?? it.ref;
+  if (it.kind === 'helmet') return DATA.gear.helmets[it.ref]?.name ?? it.ref;
+  if (it.kind === 'shoes') return DATA.gear.shoes[it.ref]?.name ?? it.ref;
   return `${d.heals[it.ref]?.name ?? it.ref}${it.amount > 1 ? ` ${it.amount}개` : ''}`;
 }
 

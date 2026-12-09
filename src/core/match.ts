@@ -11,11 +11,12 @@ import { poseChangeSec, poseDims, posturesOn, resolvePose, POSE_STAND, type Pose
 import { createRng, weightedPick, type Rng } from './rng.ts';
 import { createZone, isOutsideZone, stepZone, type ZoneState } from './zone.ts';
 import { createBrain, thinkBot, type BotBrain } from './bots.ts';
-import { effectsOf, GEAR_RNG_SALT, gearSlotOf, magSizeOf, normalTrait, pickTrait, type GearEffects } from './gear.ts';
+import { effectsOf, GEAR_RNG_SALT, gearSlotOf, magSizeOf, moveMods, normalTrait, pickTrait, type GearEffects } from './gear.ts';
 
 export type { LifeState } from './movement.ts';
 
-export type ItemKind = 'weapon' | 'ammo' | 'armor' | 'heal' | 'melee';
+/** helmet·shoes = 병맛 장비 D 단계(RC-065) — 장비 스위치가 켜졌을 때만 바닥에 나온다 */
+export type ItemKind = 'weapon' | 'ammo' | 'armor' | 'heal' | 'melee' | 'helmet' | 'shoes';
 /** attack = 클릭 한 번 (RC-055: 근접·주먹은 클릭마다 한 번씩 휘두른다 — 30Hz 입력 사이의 짧은 클릭도 놓치지 않게 행동으로 보냄) */
 export type Action = 'jump' | 'pickup' | 'reload' | 'heal' | 'slot1' | 'slot2' | 'slot3' | 'attack';
 export const ACTIONS: readonly Action[] = ['jump', 'pickup', 'reload', 'heal', 'slot1', 'slot2', 'slot3', 'attack'];
@@ -82,6 +83,21 @@ export interface Player {
   pitch: number;
   hp: number;
   armor: string | null;
+  /** 병맛 장비 D 단계 (RC-065): 조끼 특성·헬멧·신발, 조끼 맞은 횟수(택배 상자)·남은 무효(뽁뽁이)·만보기 거리·즉흥형 속도 */
+  armorTrait: string | null;
+  helmet: string | null;
+  helmetTrait: string | null;
+  shoes: string | null;
+  shoesTrait: string | null;
+  shoeRoll: number;
+  armorHits: number;
+  negateLeft: number;
+  walkAcc: number;
+  burstLeft: number;
+  burstCd: number;
+  /** 미끄러지는 신발의 실제 속도 (stepBody 가 씀, 없으면 바로 멈춤) */
+  mvx?: number;
+  mvz?: number;
   /** 지금 자세 (RC-054): 0 서기 · 1 앉기 · 2 엎드리기 */
   pose: Pose;
   weapons: [WeaponSlot | null, WeaponSlot | null];
@@ -126,11 +142,14 @@ export interface Player {
   brain: BotBrain | null;
 }
 
+/** 병맛 장비 연출: dry 안 나감 · jam 탄 걸림 · break 고장 · teleport 순간이동 · (D) ding 냄비 · party 고깔 · ouch 엄살 · pop 뽁뽁이 · tear 조끼 찢어짐 */
+export type GearFxKind = 'dry' | 'jam' | 'break' | 'teleport' | 'ding' | 'party' | 'ouch' | 'pop' | 'tear';
+
 export type GameEvent =
   /** part = 맞은 부위 (0 머리 · 1 몸통 · 2 팔 · 3 다리, RC-056), 빗나가면 −1 */
   | { e: 'shot'; id: number; w: string; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; hit: boolean; head: boolean; part: number; fx?: string }
   /** 병맛 장비 연출 (RC-064, 모두에게): dry 안 나감 · jam 탄 걸림 · break 고장 · teleport 순간이동 */
-  | { e: 'gearFx'; id: number; fx: 'dry' | 'jam' | 'break' | 'teleport' }
+  | { e: 'gearFx'; id: number; fx: GearFxKind }
   | { e: 'melee'; id: number; w: string; hit: boolean; fx?: string }
   | { e: 'hit'; id: number; by: number; dmg: number }
   | { e: 'kill'; victim: number; killer: number | null; weapon: string | null; head?: boolean; trait?: string }
@@ -178,6 +197,8 @@ export interface Match {
   gearRng: Rng;
   /** 떨어진 총의 효과 상태 (아이템 id → 칸 상태, 서버만 — RC-064). 다시 주우면 이어 간다 */
   gunStates: Map<number, WeaponSlot>;
+  /** 떨어진 조끼·신발의 효과 상태 (RC-065) */
+  wearStates: Map<number, { hits?: number; negate?: number; roll?: number }>;
   /** 주운 사람에게만 보낼 장비 정체 (서버 room 이 꺼내 보낸다, 사람만) */
   gearReveals: GearReveal[];
   events: GameEvent[];
@@ -234,6 +255,7 @@ function removeItem(m: Match, id: number): void {
     m.items.splice(i, 1);
     m.traits.delete(id);
     m.gunStates.delete(id);
+    m.wearStates.delete(id);
     m.events.push({ e: 'itemDel', id });
   }
 }
@@ -333,7 +355,7 @@ export interface LootReport {
   guns: number;
   normalShare: number;
   dudShare: number;
-  perPlayer: { weapon: number; heal: number; armor: number };
+  perPlayer: { weapon: number; heal: number; armor: number; helmet: number; shoes: number };
   /** 옆(ammoNearM 안)에 맞는 탄약이 없는 총 */
   gunsWithoutAmmo: number;
   /** 규칙을 어긴 것 (빈 배열 = 정상) */
@@ -352,11 +374,11 @@ export function lootReport(m: Match): LootReport {
     const a = m.data.items.weapons[w.ref]?.ammo;
     return !m.items.some((x) => x.kind === 'ammo' && x.ref === a && x.y === w.y && (x.x - w.x) ** 2 + (x.z - w.z) ** 2 <= near * near);
   }).length;
-  const r: LootReport = { guns: guns.length, normalShare: share('normal'), dudShare: share('dud'), perPlayer: { weapon: per('weapon'), heal: per('heal'), armor: per('armor') }, gunsWithoutAmmo, problems: [] };
+  const r: LootReport = { guns: guns.length, normalShare: share('normal'), dudShare: share('dud'), perPlayer: { weapon: per('weapon'), heal: per('heal'), armor: per('armor'), helmet: per('helmet'), shoes: per('shoes') }, gunsWithoutAmmo, problems: [] };
   if (gearOn(m)) {
     if (r.normalShare < gear.limits.minNormalShare) r.problems.push(`정상 총 ${(r.normalShare * 100).toFixed(1)}%`);
     if (r.dudShare >= gear.limits.maxDudShare) r.problems.push(`꽝 총 ${(r.dudShare * 100).toFixed(2)}%`);
-    for (const k of ['weapon', 'heal', 'armor'] as const) if (r.perPlayer[k] < gear.loot.perPlayer[k]) r.problems.push(`1인당 ${k} ${r.perPlayer[k].toFixed(1)} < ${gear.loot.perPlayer[k]}`);
+    for (const k of ['weapon', 'heal', 'armor', 'helmet', 'shoes'] as const) if (r.perPlayer[k] < (gear.loot.perPlayer[k] ?? 0)) r.problems.push(`1인당 ${k} ${r.perPlayer[k].toFixed(1)} < ${gear.loot.perPlayer[k]}`);
   }
   if (gunsWithoutAmmo > 0) r.problems.push(`탄약 없는 총 ${gunsWithoutAmmo}`);
   return r;
@@ -402,6 +424,7 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
     gearRng: createRng(seed ^ GEAR_RNG_SALT),
     gearReveals: [],
     gunStates: new Map(),
+    wearStates: new Map(),
     events: [],
     winner: null,
     endReason: null,
@@ -425,6 +448,17 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
       pitch: 0,
       hp: data.match.player.maxHp,
       armor: null,
+      armorTrait: null,
+      helmet: null,
+      helmetTrait: null,
+      shoes: null,
+      shoesTrait: null,
+      shoeRoll: 1,
+      armorHits: 0,
+      negateLeft: 0,
+      walkAcc: 0,
+      burstLeft: 0,
+      burstCd: 0,
       pose: POSE_STAND,
       weapons: [null, null],
       melee: null,
@@ -502,6 +536,33 @@ function dropNear(m: Match, p: Player, kind: ItemKind, ref: string, amount: numb
   throw new Error('unreachable');
 }
 
+/** 입을 것(조끼·헬멧·신발)을 떨어뜨린다 — 효과 상태(택배 상자 맞은 횟수·뽁뽁이·즉흥형 속도)도 아이템에 맡겨 둔다 (RC-065) */
+function dropWear(m: Match, p: Player, kind: 'armor' | 'helmet' | 'shoes', ref: string, trait: string | null, reveal: boolean): void {
+  const it = dropNear(m, p, kind, ref, 1, trait, reveal);
+  if (!trait) return;
+  if (kind === 'armor') m.wearStates.set(it.id, { hits: p.armorHits, negate: p.negateLeft });
+  if (kind === 'shoes') m.wearStates.set(it.id, { roll: p.shoeRoll });
+}
+
+/** 입을 때: 맡겨 둔 상태가 있으면 이어서, 없으면 처음 상태 */
+function wearOn(m: Match, p: Player, kind: 'armor' | 'shoes', itemId: number): void {
+  const saved = m.wearStates.get(itemId);
+  m.wearStates.delete(itemId);
+  if (kind === 'armor') {
+    p.armorHits = saved?.hits ?? 0;
+    p.negateLeft = saved?.negate ?? effectsOf(m.data.gear, p.armorTrait).negateHits;
+  } else {
+    const r = effectsOf(m.data.gear, p.shoesTrait).randomSpeed;
+    p.shoeRoll = saved?.roll ?? (r ? m.gearRng.range(r[0], r[1]) : 1);
+    p.burstLeft = 0;
+  }
+}
+
+/** 이동에 영향을 주는 내 장비 (화면 예측도 SelfState 로 같은 값을 만든다) */
+export function playerMoveMods(m: Pick<Match, 'data'>, p: Player): ReturnType<typeof moveMods> {
+  return moveMods(m.data.gear, { heldTrait: currentWeapon(p)?.trait, helmetTrait: p.helmetTrait, armorTrait: p.armorTrait, shoesTrait: p.shoesTrait, shoeRoll: p.shoeRoll });
+}
+
 /** 총을 떨어뜨린다 — 특성이 있으면 효과 상태도 아이템에 맡겨 둔다 (RC-064) */
 function dropGun(m: Match, p: Player, w: WeaponSlot, reveal: boolean): void {
   const it = dropNear(m, p, 'weapon', w.id, w.mag, w.trait, reveal);
@@ -516,7 +577,8 @@ function startPickup(m: Match, p: Player): void {
   if (p.pickLeft > 0) return;
   const it = nearestItem(m, p, m.data.match.player.pickupRange);
   if (!it) return;
-  if (it.kind === 'armor') {
+  if (it.kind === 'armor' && !gearOn(m)) {
+    // 장비 스위치를 켜면 정체를 모르니 '더 좋은 것만'이 아니라 F 로 바꿔 입기 (§6.4 Q2)
     const cur = p.armor ? m.data.items.armor[p.armor]!.level : 0;
     if ((m.data.items.armor[it.ref]?.level ?? 0) <= cur) return;
   }
@@ -566,12 +628,30 @@ function takeItem(m: Match, p: Player, it: Item): void {
       p.ammo[it.ref as AmmoType] += it.amount;
       break;
     case 'armor': {
+      if (gearOn(m)) {
+        if (p.armor) dropWear(m, p, 'armor', p.armor, p.armorTrait, false);
+        p.armor = it.ref;
+        p.armorTrait = trait ?? null;
+        wearOn(m, p, 'armor', it.id);
+        break;
+      }
       const cur = p.armor ? items.armor[p.armor]!.level : 0;
       if ((items.armor[it.ref]?.level ?? 0) <= cur) return;
       if (p.armor) dropNear(m, p, 'armor', p.armor, 1);
       p.armor = it.ref;
       break;
     }
+    case 'helmet':
+      if (p.helmet) dropWear(m, p, 'helmet', p.helmet, p.helmetTrait, false);
+      p.helmet = it.ref;
+      p.helmetTrait = trait ?? null;
+      break;
+    case 'shoes':
+      if (p.shoes) dropWear(m, p, 'shoes', p.shoes, p.shoesTrait, false);
+      p.shoes = it.ref;
+      p.shoesTrait = trait ?? null;
+      wearOn(m, p, 'shoes', it.id);
+      break;
     case 'heal':
       p.heals[it.ref] = (p.heals[it.ref] ?? 0) + it.amount;
       break;
@@ -609,8 +689,6 @@ function initGunState(m: Match, p: Player, w: WeaponSlot, itemId: number): Weapo
 /** 지금 든 총·근접 무기·주먹의 효과 */
 const gunFx = (m: Match, w: WeaponSlot | null): Readonly<GearEffects> => effectsOf(m.data.gear, w?.trait);
 const meleeFx = (m: Match, p: Player, id: string): Readonly<GearEffects> => effectsOf(m.data.gear, id === FISTS ? p.fistTrait : p.meleeTrait);
-/** 들고만 있어도 바뀌는 이동 속도 배율 (형님 — 화면 예측도 같은 값을 쓴다) */
-export const holdSpeedMul = (m: Pick<Match, 'data'>, p: Pick<Player, 'slot' | 'weapons'>): number => effectsOf(m.data.gear, currentWeapon(p as Player)?.trait).holdSpeedMul;
 
 /** 총을 주우면 가까운 맞는 탄약도 같이 줍는다 (§1.8 제안 A, 가방 한도는 아직 없음) */
 function takeNearbyAmmo(m: Match, p: Player, gun: Item): void {
@@ -704,13 +782,20 @@ function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: str
   for (const w of victim.weapons) if (w) dropGun(m, victim, w, true);
   for (const [ammo, n] of Object.entries(victim.ammo)) if (n > 0) dropNear(m, victim, 'ammo', ammo, n);
   for (const [ref, n] of Object.entries(victim.heals)) if (n > 0) dropNear(m, victim, 'heal', ref, n);
-  if (victim.armor) dropNear(m, victim, 'armor', victim.armor, 1);
+  if (victim.armor) dropWear(m, victim, 'armor', victim.armor, victim.armorTrait, true);
+  if (victim.helmet) dropWear(m, victim, 'helmet', victim.helmet, victim.helmetTrait, true);
+  if (victim.shoes) dropWear(m, victim, 'shoes', victim.shoes, victim.shoesTrait, true);
   if (victim.melee) dropNear(m, victim, 'melee', victim.melee, 1, victim.meleeTrait, true);
   victim.weapons = [null, null];
   victim.melee = null;
   victim.meleeTrait = null;
   victim.teleportAt = 0;
   victim.armor = null;
+  victim.armorTrait = null;
+  victim.helmet = null;
+  victim.helmetTrait = null;
+  victim.shoes = null;
+  victim.shoesTrait = null;
 }
 
 /** armorApplies = 조끼가 막는 피격인가 (몸통·근접). head = 머리 명중(처치되면 킬로그에 표시) */
@@ -850,12 +935,59 @@ function hitPart(m: Match, victim: Player, headDamage: number, headshotKill: boo
   }
   const zones = hitboxConfig(m.data.match.player).zones;
   const raw = headDamage * zones[PART_KEYS[part]];
-  const helmet = false; // 헬멧은 D 단계(§6)에서 — 쓰고 있으면 한 방 처치 없이 보통 계산
+  // 저격 머리 한 방은 보호가 있는 헬멧이면 막는다 (§6.4 Q3 — 헤드셋·고깔모자는 못 막음)
+  const helmet = gearOn(m) && effectsOf(m.data.gear, victim.helmetTrait).headReduction > 0;
   if (part === PART_HEAD && headshotKill && !helmet) {
     applyDamage(m, victim, Math.max(raw, victim.hp), by, weapon, false, true);
     return;
   }
+  if (gearOn(m)) {
+    applyDamage(m, victim, wearAdjust(m, victim, raw, part), by, weapon, false, part === PART_HEAD);
+    return;
+  }
   applyDamage(m, victim, raw, by, weapon, part === PART_TORSO, part === PART_HEAD);
+}
+
+/**
+ * 방어구 계산 (장비 스위치 켬, §6): 머리 = 헬멧, 몸통 = 조끼(뽁뽁이 무효·택배 상자 찢어짐), 팔·다리 = 방어구 없음(온몸으로 막음 +20%),
+ * 신발의 받는 피해 배율은 모든 부위. 맞을 때 소리 나는 장비는 모두에게 연출
+ */
+function wearAdjust(m: Match, victim: Player, raw: number, part: Part): number {
+  const g = m.data.gear;
+  const h = effectsOf(g, victim.helmetTrait);
+  const v = effectsOf(g, victim.armorTrait);
+  const s = effectsOf(g, victim.shoesTrait);
+  let dmg = raw * s.damageTakenMul;
+  if (part === PART_HEAD) {
+    dmg *= 1 - h.headReduction;
+    if (victim.helmet && h.hitSound) m.events.push({ e: 'gearFx', id: victim.id, fx: h.hitSound as GearFxKind });
+  } else if (part === PART_TORSO) {
+    dmg *= h.torsoTakenMul;
+    if (victim.armor) {
+      if (victim.negateLeft > 0) {
+        // 뽁뽁이: 처음 몇 발은 완전히 무효, 다 쓰면 사라짐
+        victim.negateLeft--;
+        m.events.push({ e: 'gearFx', id: victim.id, fx: 'pop' });
+        if (victim.negateLeft <= 0) tearVest(m, victim);
+        return 0;
+      }
+      const red = victim.armorTrait ? v.torsoReduction : (m.data.items.armor[victim.armor]?.reduction ?? 0);
+      dmg *= 1 - red;
+      if (v.hitSound) m.events.push({ e: 'gearFx', id: victim.id, fx: v.hitSound as GearFxKind });
+      if (v.armorBreakAfterHits > 0 && ++victim.armorHits >= v.armorBreakAfterHits) tearVest(m, victim);
+    }
+  } else {
+    dmg *= v.limbTakenMul;
+  }
+  return dmg;
+}
+
+function tearVest(m: Match, p: Player): void {
+  p.armor = null;
+  p.armorTrait = null;
+  p.armorHits = 0;
+  p.negateLeft = 0;
+  m.events.push({ e: 'gearFx', id: p.id, fx: 'tear' });
 }
 
 function fire(m: Match, p: Player): void {
@@ -1000,7 +1132,10 @@ function swing(m: Match, p: Player, id: string): void {
   m.events.push({ e: 'melee', id: p.id, w: id, hit: !!target, ...(e.soundOverride ? { fx: e.soundOverride } : {}) });
   if (!target) return;
   const rnd = e.randomDamage ? m.gearRng.range(e.randomDamage[0], e.randomDamage[1]) : 1;
-  applyDamage(m, target, e.fixedDamage ?? def.damage * e.damageMul * rnd, p, id, e.fixedDamage === null);
+  const mdmg = e.fixedDamage ?? def.damage * e.damageMul * rnd;
+  // 근접은 몸통으로 친다 — 장비 스위치를 켜면 방어구 계산도 몸통 규칙(§6)
+  if (gearOn(m) && e.fixedDamage === null) applyDamage(m, target, wearAdjust(m, target, mdmg, PART_TORSO), p, id, false);
+  else applyDamage(m, target, mdmg, p, id, e.fixedDamage === null);
   afterHit(m, p, target, e);
   // 반품 들어온 근접 무기: 정해진 만큼 맞히면 부러짐 → 주먹
   if (id !== FISTS && e.breakAfterHits > 0 && ++p.meleeHits >= e.breakAfterHits) {
@@ -1042,8 +1177,30 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
     p.pose = pose;
   }
   const jump = jumpKey && pose === POSE_STAND && !wasDown;
-  const speedMul = holdSpeedMul(m, p);
-  const landed = stepBody(p, { mx: inp.mx, mz: inp.mz, sprint: inp.sprint, healing, jump, pose, yaw: inp.yaw, picking: p.pickLeft > 0, ...(speedMul !== 1 ? { speedMul } : {}) }, m.map, cfg, dt);
+  // 들고 있는 총·헬멧·조끼·신발의 이동 효과 (화면 예측도 같은 moveMods)
+  const mods = playerMoveMods(m, p);
+  const bx = p.x;
+  const bz = p.z;
+  const landed = stepBody(
+    p,
+    {
+      mx: inp.mx, mz: inp.mz, sprint: inp.sprint, healing, jump, pose, yaw: inp.yaw, picking: p.pickLeft > 0,
+      ...(mods.speedMul !== 1 ? { speedMul: mods.speedMul } : {}),
+      ...(mods.jumpMul !== 1 ? { jumpMul: mods.jumpMul } : {}),
+      ...(mods.burst ? { burst: mods.burst } : {}),
+      ...(mods.slideRate > 0 ? { slideRate: mods.slideRate } : {}),
+    },
+    m.map, cfg, dt,
+  );
+  // 만보기 신발: 땅에서 100m 걸을 때마다 체력 +healPer100m
+  const heal100 = p.shoesTrait ? effectsOf(m.data.gear, p.shoesTrait).healPer100m : 0;
+  if (heal100 > 0 && p.life === 'ground') {
+    p.walkAcc += Math.hypot(p.x - bx, p.z - bz);
+    while (p.walkAcc >= 100) {
+      p.walkAcc -= 100;
+      p.hp = Math.min(cfg.maxHp, p.hp + heal100);
+    }
+  }
   if (landed) m.events.push({ e: 'land', id: p.id });
   if (p.life !== 'ground') return;
 
@@ -1135,7 +1292,8 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
     p.tapPending = Math.min(1, pending);
     if (inp.fire && taps === 0 && p.tapPending === 0 && p.cooldown <= 0 && p.holdWait <= 0) swing(m, p, melee);
   }
-  if (inp.fire && w && p.healLeft <= 0 && p.reloadLeft <= 0) {
+  // 퇴근 5분 전 폭주 중 달리면 사격 불가 (§5.1)
+  if (inp.fire && w && p.healLeft <= 0 && p.reloadLeft <= 0 && !(p.burstLeft > 0 && inp.sprint && (inp.mx !== 0 || inp.mz !== 0))) {
     const def = items.weapons[w.id]!;
     const trigger = def.auto || !p.prevFire;
     if (w.mag <= 0) {

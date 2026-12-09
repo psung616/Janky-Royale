@@ -10,7 +10,9 @@ export type Sfx =
   | 'swing' | 'punch' | 'clang' | 'shell' | 'dry' | 'chute' | 'step-grass' | 'step-sand' | 'step-hard'
   | 'hover'
   /** 병맛 장비 (RC-064): 뿅망치 · 애원 · 탄 걸림 철컥 · 순간이동 */
-  | 'boing' | 'plead' | 'jam' | 'teleport';
+  | 'boing' | 'plead' | 'jam' | 'teleport'
+  /** 병맛 방어구 (RC-065): 냄비 땡 · 고깔 빰빠레 · 엄살 아야 · 뽁뽁이 · 찢어짐 */
+  | 'ding' | 'party' | 'ouch' | 'pop' | 'tear';
 
 /** 듣는 위치 기준 소리 자리: 거리(m)·좌우(−1 왼쪽 ~ 1 오른쪽) */
 export interface SoundPos {
@@ -263,6 +265,11 @@ export class Sound {
       case 'boing': tone('sine', 300, 900, 0.12, 0.35); tone('sine', 900, 500, 0.15, 0.25, 0.1); break;
       case 'plead': tone('triangle', 700, 520, 0.16, 0.22); tone('triangle', 640, 460, 0.2, 0.2, 0.18); break;
       case 'jam': burst(3500, 5, 0.04, 0.45); tone('square', 520, 380, 0.05, 0.25, 0.02); burst(2500, 4, 0.05, 0.35, 0.22); break;
+      case 'ding': tone('triangle', 1800, 1750, 0.6, 0.4); tone('sine', 3600, 3500, 0.4, 0.15); break;
+      case 'party': [392, 523, 659, 784].forEach((f, i) => tone('square', f, f, 0.1, 0.18, i * 0.08)); break;
+      case 'ouch': tone('triangle', 900, 500, 0.18, 0.3); tone('triangle', 700, 380, 0.2, 0.25, 0.12); break;
+      case 'pop': burst(2500, 3, 0.04, 0.6); tone('sine', 1200, 300, 0.05, 0.3); break;
+      case 'tear': burst(1800, 1.2, 0.35, 0.6); burst(3500, 2, 0.2, 0.3, 0.1); break;
       case 'teleport': tone('sine', 400, 1600, 0.35, 0.3); tone('sine', 800, 2400, 0.3, 0.15, 0.08); break;
       // 낙하산 펴는 '펄럭'
       case 'chute': burst(700, 0.4, 0.5, 0.7); burst(300, 0.5, 0.35, 0.5, 0.1); break;

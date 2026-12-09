@@ -1,5 +1,5 @@
 {
-  "_note": "병맛 장비 (gear_design.md §1·§4). 특성 = 장비 하나하나의 정체. 효과(effects)는 §4.4 효과 부품의 조합 — RC-064 부터 적용(src/core/gear.ts effectsOf · match.ts). 무게는 같은 장비 종류 안에서 상대값",
+  "_note": "병맛 장비 (gear_design.md §1·§4). 특성 = 장비 하나하나의 정체. 헬멧·조끼·신발은 D 단계(RC-065). 효과(effects)는 §4.4 효과 부품의 조합 — RC-064 부터 적용(src/core/gear.ts effectsOf · match.ts). 무게는 같은 장비 종류 안에서 상대값",
   "rarities": {
     "normal": {
       "name": "정상",
@@ -35,7 +35,9 @@
       "heal:bandage": 6,
       "heal:medkit": 2,
       "armor:vest1": 2,
-      "armor:vest2": 1
+      "armor:vest2": 1,
+      "helmet:helmet": 7,
+      "shoes:shoes": 8
     },
     "bundleScatter": 0.45,
     "ammoWithWeapon": [
@@ -47,7 +49,9 @@
     "perPlayer": {
       "weapon": 8,
       "heal": 6,
-      "armor": 2
+      "armor": 2,
+      "helmet": 2,
+      "shoes": 2
     }
   },
   "traits": {
@@ -513,6 +517,345 @@
         "fixedDamage": 1
       },
       "desc": "꽝! 전치 3주"
+    },
+    "helmet.normal": {
+      "name": "",
+      "rarity": "normal",
+      "on": "helmet",
+      "weight": 47.2,
+      "effects": {
+        "headReduction": 0.3
+      },
+      "desc": ""
+    },
+    "helmet.bulletproof": {
+      "name": "방탄 헬멧",
+      "rarity": "normal",
+      "on": "helmet",
+      "weight": 15,
+      "effects": {
+        "headReduction": 0.45
+      },
+      "desc": ""
+    },
+    "helmet.kickboard": {
+      "name": "킥보드 헬멧",
+      "rarity": "silly",
+      "on": "helmet",
+      "weight": 7,
+      "effects": {
+        "headReduction": 0.2,
+        "moveMul": 1.05
+      },
+      "desc": "법은 지킵니다"
+    },
+    "helmet.pot": {
+      "name": "엄마 몰래 가져온 냄비",
+      "rarity": "silly",
+      "on": "helmet",
+      "weight": 7,
+      "effects": {
+        "headReduction": 0.4,
+        "hitSound": "ding"
+      },
+      "desc": "오늘 저녁 라면은 없다"
+    },
+    "helmet.headset": {
+      "name": "노이즈캔슬링 헤드셋",
+      "rarity": "silly",
+      "on": "helmet",
+      "weight": 7,
+      "effects": {
+        "hearMul": 2
+      },
+      "desc": "세상 소리는 끄고 발소리만 켰다"
+    },
+    "helmet.not_the_face": {
+      "name": "머리만은제발",
+      "rarity": "silly",
+      "on": "helmet",
+      "weight": 6,
+      "effects": {
+        "headReduction": 0.6,
+        "torsoTakenMul": 1.15
+      },
+      "desc": "얼굴은 안 돼요"
+    },
+    "helmet.safety": {
+      "name": "형광 안전모",
+      "rarity": "silly",
+      "on": "helmet",
+      "weight": 6,
+      "effects": {
+        "headReduction": 0.4,
+        "glow": true
+      },
+      "desc": "안전제일"
+    },
+    "helmet.golden": {
+      "name": "★골든 헬멧★",
+      "rarity": "rare",
+      "on": "helmet",
+      "weight": 4,
+      "effects": {
+        "headReduction": 0.55
+      },
+      "desc": "머리가 빛난다"
+    },
+    "helmet.party_hat": {
+      "name": "종이 고깔모자",
+      "rarity": "dud",
+      "on": "helmet",
+      "weight": 0.8,
+      "effects": {
+        "hitSound": "party"
+      },
+      "desc": "꽝! 생일 축하합니다"
+    },
+    "vest.normal": {
+      "name": "",
+      "rarity": "normal",
+      "on": "vest",
+      "weight": 62.2,
+      "effects": {
+        "torsoReduction": 0.3
+      },
+      "desc": "",
+      "refs": [
+        "vest1"
+      ]
+    },
+    "vest.normal_heavy": {
+      "name": "",
+      "rarity": "normal",
+      "on": "vest",
+      "weight": 62.2,
+      "effects": {
+        "torsoReduction": 0.45
+      },
+      "desc": "",
+      "refs": [
+        "vest2"
+      ]
+    },
+    "vest.box": {
+      "name": "택배 상자 갑옷",
+      "rarity": "silly",
+      "on": "vest",
+      "weight": 7,
+      "effects": {
+        "torsoReduction": 0.5,
+        "armorBreakAfterHits": 3
+      },
+      "desc": "취급주의, 파손 시 보상 불가"
+    },
+    "vest.padding": {
+      "name": "수능날 롱패딩",
+      "rarity": "silly",
+      "on": "vest",
+      "weight": 7,
+      "effects": {
+        "torsoReduction": 0.4,
+        "moveMul": 0.9
+      },
+      "desc": "무릎까지 따뜻함"
+    },
+    "vest.bubble": {
+      "name": "뽁뽁이 조끼",
+      "rarity": "silly",
+      "on": "vest",
+      "weight": 7,
+      "effects": {
+        "negateHits": 2,
+        "hitSound": "pop"
+      },
+      "desc": "톡톡 터뜨리는 재미"
+    },
+    "vest.whiny": {
+      "name": "킹받는 조끼",
+      "rarity": "silly",
+      "on": "vest",
+      "weight": 6,
+      "effects": {
+        "torsoReduction": 0.45,
+        "hitSound": "ouch"
+      },
+      "desc": "엄살이 좀 심함"
+    },
+    "vest.all_in": {
+      "name": "온몸으로 막음",
+      "rarity": "silly",
+      "on": "vest",
+      "weight": 6,
+      "effects": {
+        "torsoReduction": 0.6,
+        "limbTakenMul": 1.2
+      },
+      "desc": "몸통만 지키면 된다"
+    },
+    "vest.full_set": {
+      "name": "★방탄 풀세트★",
+      "rarity": "rare",
+      "on": "vest",
+      "weight": 4,
+      "effects": {
+        "torsoReduction": 0.55
+      },
+      "desc": "이게 진짜 방탄이지"
+    },
+    "vest.mesh": {
+      "name": "망사 조끼",
+      "rarity": "dud",
+      "on": "vest",
+      "weight": 0.8,
+      "effects": {},
+      "desc": "꽝! 통풍은 잘 됩니다"
+    },
+    "shoes.normal": {
+      "name": "그냥 운동화",
+      "rarity": "normal",
+      "on": "shoes",
+      "weight": 51.2,
+      "effects": {
+        "moveMul": 1.1
+      },
+      "desc": ""
+    },
+    "shoes.quitting_time": {
+      "name": "퇴근 5분 전",
+      "rarity": "silly",
+      "on": "shoes",
+      "weight": 6,
+      "effects": {
+        "burstMul": 5,
+        "burstSec": 10,
+        "burstCooldownSec": 30,
+        "burstTurnRate": 4,
+        "footstepMul": 3
+      },
+      "desc": "오늘만큼은 아무도 날 못 잡는다"
+    },
+    "shoes.no_gravity": {
+      "name": "중력 구독 해지",
+      "rarity": "silly",
+      "on": "shoes",
+      "weight": 6,
+      "effects": {
+        "jumpMul": 5
+      },
+      "desc": "다음 달부터 중력이 청구되지 않습니다"
+    },
+    "shoes.slippers": {
+      "name": "층간소음 방지 슬리퍼",
+      "rarity": "silly",
+      "on": "shoes",
+      "weight": 6,
+      "effects": {
+        "footstepMul": 0.1,
+        "moveMul": 0.9
+      },
+      "desc": "아랫집이 고마워합니다"
+    },
+    "shoes.mood": {
+      "name": "즉흥형(P) 운동화",
+      "rarity": "silly",
+      "on": "shoes",
+      "weight": 6,
+      "effects": {
+        "randomSpeed": [
+          0.8,
+          1.2
+        ]
+      },
+      "desc": "오늘 속도는 기분 따라"
+    },
+    "shoes.wet_socks": {
+      "name": "물걸레 직후 양말",
+      "rarity": "silly",
+      "on": "shoes",
+      "weight": 6,
+      "effects": {
+        "moveMul": 1.3,
+        "slideRate": 2.5
+      },
+      "desc": "조심하세요, 방금 닦았어요"
+    },
+    "shoes.sparkly": {
+      "name": "반짝반짝 운동화",
+      "rarity": "silly",
+      "on": "shoes",
+      "weight": 4,
+      "effects": {
+        "moveMul": 1.25,
+        "glow": true
+      },
+      "desc": "밤에도 안전하게"
+    },
+    "shoes.pedometer": {
+      "name": "만보기 신발",
+      "rarity": "silly",
+      "on": "shoes",
+      "weight": 4,
+      "effects": {
+        "healPer100m": 5,
+        "moveMul": 0.95
+      },
+      "desc": "오늘도 만 보 달성"
+    },
+    "shoes.big_bro": {
+      "name": "형님 구두",
+      "rarity": "silly",
+      "on": "shoes",
+      "weight": 3,
+      "effects": {
+        "damageTakenMul": 0.9,
+        "moveMul": 0.9
+      },
+      "desc": "형님은 뛰지 않는다"
+    },
+    "shoes.little_bro": {
+      "name": "동생 슬리퍼",
+      "rarity": "silly",
+      "on": "shoes",
+      "weight": 3,
+      "effects": {
+        "moveMul": 1.15,
+        "damageTakenMul": 1.05
+      },
+      "desc": "형 신발 몰래 신고 나옴"
+    },
+    "shoes.wings": {
+      "name": "★날개★ 운동화",
+      "rarity": "rare",
+      "on": "shoes",
+      "weight": 4,
+      "effects": {
+        "moveMul": 1.2,
+        "jumpMul": 2
+      },
+      "desc": "신발에 날개가 달렸다"
+    },
+    "shoes.mismatched": {
+      "name": "짝짝이",
+      "rarity": "dud",
+      "on": "shoes",
+      "weight": 0.8,
+      "effects": {
+        "moveMul": 0.85
+      },
+      "desc": "꽝! 왼쪽만 두 짝"
+    }
+  },
+  "helmets": {
+    "helmet": {
+      "name": "헬멧",
+      "color": "#7d8a6a"
+    }
+  },
+  "shoes": {
+    "shoes": {
+      "name": "신발",
+      "color": "#c99a5b"
     }
   }
 }

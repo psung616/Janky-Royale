@@ -25,7 +25,7 @@ describe('gear.json (RC-062)', () => {
   });
 
   it('잘못된 정의는 검사가 잡는다', () => {
-    const refs = { gun: Object.keys(DATA.items.weapons), melee: ['pipe', 'bat', 'machete'], fist: [FISTS] };
+    const refs = { gun: Object.keys(DATA.items.weapons), melee: ['pipe', 'bat', 'machete'], fist: [FISTS], vest: ['vest1', 'vest2'], helmet: ['helmet'], shoes: ['shoes'] };
     const kinds = { weapon: DATA.items.weapons, ammo: DATA.items.ammo, armor: DATA.items.armor, heal: DATA.items.heals, melee: DATA.items.melee } as Record<string, Record<string, unknown>>;
     const bad = structuredClone(DATA.gear);
     bad.traits['gun.normal']!.weight = 1; // 정상이 거의 없음

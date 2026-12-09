@@ -7,8 +7,9 @@ import { ACTIONS, aliveCount, heldId } from './match.ts';
 import type { LifeState } from './movement.ts';
 import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
+import { effectsOf } from './gear.ts';
 
-export const PROTOCOL_VERSION = 16;
+export const PROTOCOL_VERSION = 17;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -75,6 +76,15 @@ export interface SelfState {
   melee: string | null;
   meleeTrait?: string;
   fistTrait?: string;
+  /** 병맛 장비 D 단계 (RC-065): 조끼 특성·헬멧·신발, 신발 상태(폭주 남은 시간·재충전, 미끄러지는 속도) — 예측 보정용 */
+  armorTrait?: string;
+  helmet?: string;
+  helmetTrait?: string;
+  shoes?: string;
+  shoesTrait?: string;
+  shoeRoll?: number;
+  burst?: [number, number];
+  mv?: [number, number];
   slot: number;
   ammo: Record<AmmoType, number>;
   heals: Record<string, number>;
@@ -127,7 +137,7 @@ export type ServerMsg =
   /** 방금 주운 장비의 정체 (RC-062, 주운 사람에게만) */
   | { t: 'gear'; kind: ItemKind; ref: string; trait: string };
 
-export const PLAYER_FIELDS = 11;
+export const PLAYER_FIELDS = 12;
 export const LIFE_CODES: readonly LifeState[] = ['plane', 'air', 'ground', 'dead'];
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -135,6 +145,25 @@ const r2 = (v: number) => Math.round(v * 100) / 100;
 /** 스냅숏의 '든 것' 번호표: 총 id 들 다음에 근접 무기 id 들 */
 export function weaponIndex(m: Pick<Match, 'data'>): string[] {
   return [...Object.keys(m.data.items.weapons), ...Object.keys(m.data.items.melee)];
+}
+
+/**
+ * 병맛 장비 연출 비트 (RC-065, 모두에게 — '쓸 때 연출' §1.6): 1 무지개 꼬리(퇴근 5분 전 폭주·점프 신발로 공중) · 2 반짝임 · 4 조용한 발 · 8 큰 발소리.
+ * 장비 정체(특성 id)는 보내지 않는다
+ */
+export function gearFxBits(m: Match, pl: Player): number {
+  if (!m.data.match.features?.gear || pl.life !== 'ground') return 0;
+  const s = effectsOf(m.data.gear, pl.shoesTrait);
+  const h = effectsOf(m.data.gear, pl.helmetTrait);
+  let b = 0;
+  const moving = pl.input.mx !== 0 || pl.input.mz !== 0;
+  // 무지개: 폭주 중 달리는 동안 · 점프 신발로 올라가는 동안만 (§5.3 Q4 '발동 중일 때만')
+  if ((pl.burstLeft > 0 && pl.input.sprint && moving) || ((pl.vy ?? 0) > 0 && s.jumpMul > 1)) b |= 1;
+  if (s.glow || h.glow) b |= 2; // 반짝임은 '멀리서도 보임'이 약점이라 늘
+  // 발소리는 걸을 때만 (서 있을 때 신발 정체가 드러나지 않게)
+  if (moving && s.footstepMul < 0.5) b |= 4;
+  if (moving && s.footstepMul > 1.5) b |= 8;
+  return b;
 }
 
 export function buildSnapshot(m: Match, events: GameEvent[]): Omit<Snapshot, 'me'> {
@@ -158,6 +187,7 @@ export function buildSnapshot(m: Match, events: GameEvent[]): Omit<Snapshot, 'me
       pl.armor ? m.data.items.armor[pl.armor]!.level : 0,
       r2(pl.pitch),
       pl.pose,
+      gearFxBits(m, pl),
     );
   }
   return {
@@ -180,6 +210,13 @@ export function selfState(p: Player, ack: number): SelfState {
     melee: p.melee,
     ...(p.meleeTrait ? { meleeTrait: p.meleeTrait } : {}),
     ...(p.fistTrait ? { fistTrait: p.fistTrait } : {}),
+    // 헬멧·조끼·신발 (RC-065) — 예측에 필요한 신발 상태 포함
+    ...(p.armorTrait ? { armorTrait: p.armorTrait } : {}),
+    ...(p.helmet ? { helmet: p.helmet, ...(p.helmetTrait ? { helmetTrait: p.helmetTrait } : {}) } : {}),
+    ...(p.shoes ? { shoes: p.shoes, ...(p.shoesTrait ? { shoesTrait: p.shoesTrait } : {}), shoeRoll: p.shoeRoll } : {}),
+    // 폭주 타이머는 반올림하지 않는다 — 끝나는 틱이 한 틱만 달라도 ×5 속도라 예측이 1m 넘게 어긋남
+    ...(p.burstLeft > 0 || p.burstCd > 0 ? { burst: [p.burstLeft, p.burstCd] as [number, number] } : {}),
+    ...(p.mvx !== undefined ? { mv: [r2(p.mvx), r2(p.mvz ?? 0)] as [number, number] } : {}),
     slot: p.slot,
     ammo: { ...p.ammo },
     heals: { ...p.heals },

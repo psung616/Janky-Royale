@@ -7,8 +7,8 @@
  */
 import { weightedPick, type Rng } from './rng.ts';
 
-/** 특성이 붙는 장비 종류. 헬멧·조끼·신발·회복·탄약은 D·E 단계에서 더한다 */
-export const GEAR_SLOTS = ['gun', 'melee', 'fist'] as const;
+/** 특성이 붙는 장비 종류 (헬멧·조끼·신발은 D 단계 RC-065, 회복·탄약은 E 단계에서 더한다) */
+export const GEAR_SLOTS = ['gun', 'melee', 'fist', 'helmet', 'vest', 'shoes'] as const;
 export type GearSlot = (typeof GEAR_SLOTS)[number];
 
 export const RARITIES = ['normal', 'silly', 'rare', 'dud'] as const;
@@ -20,6 +20,10 @@ export const EFFECT_PARTS = [
   'spreadMul', 'rangeMul', 'bloomPerShot', 'infiniteAmmo', 'jamEvery', 'jamFixSec', 'breakAfterMags', 'breakAfterHits', 'useDelaySec',
   'magDrainPerSec', 'refillOnKill', 'revealOnHitSec', 'loudMul', 'holdSpeedMul', 'knockbackM', 'swapOnHitChance', 'headAlways',
   'cannotFire', 'reverseFire', 'teleportOnPickup', 'soundOverride',
+  // D 단계 (헬멧·조끼·신발, §5·§6)
+  'headReduction', 'torsoReduction', 'armorBreakAfterHits', 'negateHits', 'torsoTakenMul', 'limbTakenMul', 'damageTakenMul', 'hitSound',
+  'hearMul', 'glow', 'moveMul', 'jumpMul', 'burstMul', 'burstSec', 'burstCooldownSec', 'slideRate', 'burstTurnRate', 'footstepMul',
+  'randomSpeed', 'healPer100m',
 ] as const;
 export type EffectPart = (typeof EFFECT_PARTS)[number];
 
@@ -59,9 +63,12 @@ export interface GearConfig {
     /** 총을 주우면 이 거리 안의 맞는 탄약도 같이 (m, §1.8 제안 A) */
     autoAmmoRange: number;
     /** 1인당 목표 (생성 직후 검사 — 어기면 서버 경고) */
-    perPlayer: { weapon: number; heal: number; armor: number };
+    perPlayer: { weapon: number; heal: number; armor: number; helmet?: number; shoes?: number };
   };
   traits: Record<string, TraitDef>;
+  /** 바닥 표시용 기본 장비 (헬멧·신발 — 조끼는 items.armor) */
+  helmets: Record<string, { name: string; color: string }>;
+  shoes: Record<string, { name: string; color: string }>;
 }
 
 /** 특성 뽑기 난수의 소금 — 매치 난수(m.rng)와 따로 둬서 아이템 위치·종류·봇 난수 순서를 바꾸지 않는다 (§1.5, bots B8) */
@@ -71,6 +78,9 @@ export const GEAR_RNG_SALT = 0x6ea7_5eed;
 export function gearSlotOf(kind: string, ref: string, fistsId: string): GearSlot | null {
   if (kind === 'weapon') return 'gun';
   if (kind === 'melee') return ref === fistsId ? 'fist' : 'melee';
+  if (kind === 'armor') return 'vest';
+  if (kind === 'helmet') return 'helmet';
+  if (kind === 'shoes') return 'shoes';
   return null;
 }
 
@@ -95,7 +105,8 @@ export function pickTrait(rng: Rng, g: GearConfig, slot: GearSlot, ref: string):
 export function traitDisplayName(g: GearConfig, traitId: string | null | undefined, baseName: string): string {
   const t = traitId ? g.traits[traitId] : undefined;
   if (!t || !t.name) return baseName;
-  return t.on === 'fist' ? t.name : `${t.name} ${baseName}`;
+  // 총·근접은 접두사 + 원래 이름, 주먹·헬멧·조끼·신발은 이름이 완성형
+  return t.on === 'gun' || t.on === 'melee' ? `${t.name} ${baseName}` : t.name;
 }
 
 /** 장비 종류·id 마다 [정상 비율, 꽝 비율] */
@@ -126,6 +137,8 @@ export function validateGear(g: GearConfig | undefined, refsBySlot: Record<GearS
     for (const [k, v] of Object.entries(t.effects ?? {})) {
       if (!(EFFECT_PARTS as readonly string[]).includes(k)) e.push(`${where}: 효과 부품 ${k} 모름`);
       else if (typeof v === 'number' && (!Number.isFinite(v) || v < 0)) e.push(`${where}: 효과 ${k} 는 0 이상`);
+      else if ((k === 'headReduction' || k === 'torsoReduction') && typeof v === 'number' && v > 1) e.push(`${where}: 효과 ${k} 는 0~1`);
+      else if (k === 'hitSound' && !['ding', 'party', 'ouch', 'pop'].includes(String(v))) e.push(`${where}: hitSound 는 ding·party·ouch·pop`);
       else if (Array.isArray(v) && !(v.length === 2 && v.every((x) => typeof x === 'number' && x >= 0) && v[0]! <= v[1]!)) e.push(`${where}: 효과 ${k} 는 [최소, 최대]`);
     }
   }
@@ -139,12 +152,13 @@ export function validateGear(g: GearConfig | undefined, refsBySlot: Record<GearS
     if (s.normal < lim.minNormalShare) e.push(`gear: ${slot} ${ref} 정상 비율 ${(s.normal * 100).toFixed(1)}% < ${lim.minNormalShare * 100}%`);
     if (s.dud >= lim.maxDudShare) e.push(`gear: ${slot} ${ref} 꽝 비율 ${(s.dud * 100).toFixed(2)}% ≥ ${lim.maxDudShare * 100}%`);
   }
+  for (const [k, list] of [['helmets', g.helmets], ['shoes', g.shoes]] as const) for (const [id, it] of Object.entries(list ?? {})) if (!it.name || !/^#[0-9a-f]{6}$/i.test(it.color)) e.push(`gear.${k}.${id}: 이름·색(#rrggbb) 필요`);
   const l = g.loot;
   if (!l) return [...e, 'gear.loot 없음'];
   if (!(l.bundleCountWeights?.length >= 1) || l.bundleCountWeights.some((w) => !(w >= 0)) || !l.bundleCountWeights.some((w) => w > 0)) e.push('gear.loot.bundleCountWeights: 0 이상, 하나는 양수');
   for (const key of Object.keys(l.bundleWeights ?? {})) {
     const [kind, ref] = key.split(':');
-    if (!kind || !ref || !kinds[kind]?.[ref] || kind === 'weapon') e.push(`gear.loot.bundleWeights: ${key} 는 덤이 될 수 없음(총 제외, 있는 아이템만)`);
+    if (!kind || !ref || !(kinds[kind]?.[ref] || (kind === 'helmet' && g.helmets?.[ref]) || (kind === 'shoes' && g.shoes?.[ref])) || kind === 'weapon') e.push(`gear.loot.bundleWeights: ${key} 는 덤이 될 수 없음(총 제외, 있는 아이템만)`);
   }
   const [a0, a1] = l.ammoWithWeapon ?? [];
   if (!(Number.isInteger(a0) && Number.isInteger(a1) && a0! >= 1 && a1! >= a0!)) e.push('gear.loot.ammoWithWeapon: [최소 1 이상, 최대] 정수');
@@ -190,6 +204,27 @@ export interface GearEffects {
   /** 주운 뒤 이 초가 지나면 자기장 안 안전한 땅으로 순간이동 (0 = 안 함) */
   teleportOnPickup: number;
   soundOverride: string | null;
+  // D 단계
+  headReduction: number;
+  torsoReduction: number;
+  armorBreakAfterHits: number;
+  negateHits: number;
+  torsoTakenMul: number;
+  limbTakenMul: number;
+  damageTakenMul: number;
+  hitSound: string | null;
+  hearMul: number;
+  glow: boolean;
+  moveMul: number;
+  jumpMul: number;
+  burstMul: number;
+  burstSec: number;
+  burstCooldownSec: number;
+  slideRate: number;
+  burstTurnRate: number;
+  footstepMul: number;
+  randomSpeed: [number, number] | null;
+  healPer100m: number;
 }
 
 export const NO_EFFECTS: Readonly<GearEffects> = Object.freeze({
@@ -197,6 +232,9 @@ export const NO_EFFECTS: Readonly<GearEffects> = Object.freeze({
   spreadMul: 1, rangeMul: 1, bloomPerShot: 0, infiniteAmmo: false, jamEvery: null, jamFixSec: 0, breakAfterMags: null, breakAfterHits: 0,
   useDelaySec: 0, magDrainPerSec: 0, refillOnKill: false, revealOnHitSec: 0, loudMul: 1, holdSpeedMul: 1, knockbackM: 0, swapOnHitChance: 0,
   headAlways: false, cannotFire: false, reverseFire: false, teleportOnPickup: 0, soundOverride: null,
+  headReduction: 0, torsoReduction: 0, armorBreakAfterHits: 0, negateHits: 0, torsoTakenMul: 1, limbTakenMul: 1, damageTakenMul: 1, hitSound: null,
+  hearMul: 1, glow: false, moveMul: 1, jumpMul: 1, burstMul: 1, burstSec: 0, burstCooldownSec: 0, slideRate: 0, burstTurnRate: 0, footstepMul: 1,
+  randomSpeed: null, healPer100m: 0,
 });
 
 const cache = new WeakMap<GearConfig, Map<string, GearEffects>>();
@@ -215,7 +253,12 @@ export function effectsOf(g: GearConfig | undefined, traitId: string | null | un
     if (typeof v === 'number') (e as unknown as Record<string, unknown>)[k] = v;
   };
   const range = (v: unknown): [number, number] | null => (Array.isArray(v) && v.length === 2 ? [Number(v[0]), Number(v[1])] : typeof v === 'number' ? [v, v] : null);
-  for (const k of ['damageMul', 'firstMagDamageMul', 'afterFirstMagDamageMul', 'intervalMul', 'magMul', 'reloadMul', 'spreadMul', 'rangeMul', 'bloomPerShot', 'jamFixSec', 'breakAfterHits', 'useDelaySec', 'magDrainPerSec', 'revealOnHitSec', 'loudMul', 'holdSpeedMul', 'knockbackM', 'swapOnHitChance', 'teleportOnPickup'] as const) num(k);
+  for (const k of ['damageMul', 'firstMagDamageMul', 'afterFirstMagDamageMul', 'intervalMul', 'magMul', 'reloadMul', 'spreadMul', 'rangeMul', 'bloomPerShot', 'jamFixSec', 'breakAfterHits', 'useDelaySec', 'magDrainPerSec', 'revealOnHitSec', 'loudMul', 'holdSpeedMul', 'knockbackM', 'swapOnHitChance', 'teleportOnPickup',
+    'headReduction', 'torsoReduction', 'armorBreakAfterHits', 'negateHits', 'torsoTakenMul', 'limbTakenMul', 'damageTakenMul', 'hearMul', 'moveMul', 'jumpMul',
+    'burstMul', 'burstSec', 'burstCooldownSec', 'slideRate', 'burstTurnRate', 'footstepMul', 'healPer100m'] as const) num(k);
+  e.randomSpeed = range(raw.randomSpeed);
+  if (typeof raw.hitSound === 'string') e.hitSound = raw.hitSound;
+  e.glow = raw.glow === true;
   if (typeof raw.fixedDamage === 'number') e.fixedDamage = raw.fixedDamage;
   e.randomDamage = range(raw.randomDamage);
   e.jamEvery = range(raw.jamEvery);
@@ -229,4 +272,35 @@ export function effectsOf(g: GearConfig | undefined, traitId: string | null | un
 /** 특성을 반영한 탄창 크기 (최소 1) */
 export function magSizeOf(g: GearConfig | undefined, baseMag: number, traitId: string | null | undefined): number {
   return Math.max(1, Math.round(baseMag * effectsOf(g, traitId).magMul));
+}
+
+/** 이동에 영향을 주는 장비 (서버 stepPlayer 와 화면 예측이 같은 값을 쓴다, RC-065) */
+export interface WornTraits {
+  heldTrait?: string | null;
+  helmetTrait?: string | null;
+  armorTrait?: string | null;
+  shoesTrait?: string | null;
+  /** 즉흥형(P) 운동화: 주울 때 정해진 속도 배율 */
+  shoeRoll?: number;
+}
+
+export interface MoveMods {
+  speedMul: number;
+  jumpMul: number;
+  burst: { mul: number; sec: number; cooldownSec: number; turnRate: number } | null;
+  /** 미끄러짐: 원하는 속도로 1초에 이만큼 따라감 (0 = 바로) */
+  slideRate: number;
+}
+
+export function moveMods(g: GearConfig | undefined, w: WornTraits): MoveMods {
+  const held = effectsOf(g, w.heldTrait);
+  const h = effectsOf(g, w.helmetTrait);
+  const v = effectsOf(g, w.armorTrait);
+  const s = effectsOf(g, w.shoesTrait);
+  return {
+    speedMul: held.holdSpeedMul * h.moveMul * v.moveMul * s.moveMul * (s.randomSpeed ? (w.shoeRoll ?? 1) : 1),
+    jumpMul: s.jumpMul,
+    burst: s.burstMul > 1 && s.burstSec > 0 ? { mul: s.burstMul, sec: s.burstSec, cooldownSec: s.burstCooldownSec, turnRate: s.burstTurnRate } : null,
+    slideRate: s.slideRate,
+  };
 }
