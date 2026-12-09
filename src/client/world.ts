@@ -414,7 +414,7 @@ export class World {
   }
 
   /** 총알 궤적. 판정 광선은 눈에서 나가지만, 쏜 사람의 총이 보이면 총구에서 그린다(보이기만) */
-  addTracer(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, shooter?: number, weapon?: string): void {
+  addTracer(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, shooter?: number, weapon?: string, style?: string): void {
     const start = new THREE.Vector3(x0, y0 - 0.3, z0);
     const pm = shooter !== undefined ? this.players.get(shooter) : undefined;
     const big = weapon === 'shotgun' || weapon === 'sniper';
@@ -437,9 +437,13 @@ export class World {
     }
     if ((x1 - this.camera.position.x) ** 2 + (z1 - this.camera.position.z) ** 2 < 120 * 120) this.fx.impact(x1, y1, z1, onPlayer);
     const geo = new THREE.BufferGeometry().setFromPoints([start, new THREE.Vector3(x1, y1, z1)]);
-    const line = new THREE.Line(geo, this.tracerMat.clone());
+    const mat = this.tracerMat.clone();
+    // 병맛 탄약 (E 단계): 예광탄 = 밝고 오래 남는 궤적, 폭죽탄 = 맞은 곳에 색종이
+    if (style === 'tracer') mat.color.setHex(0xff5a3c);
+    if (style === 'confetti' && onPlayer) for (let i = 0; i < 8; i++) this.fx.trail(x1 + (Math.random() - 0.5) * 0.8, y1 + Math.random() * 0.6, z1 + (Math.random() - 0.5) * 0.8, new THREE.Color().setHSL(Math.random(), 0.9, 0.6).getHex(), 0.2);
+    const line = new THREE.Line(geo, mat);
     this.root.add(line);
-    this.tracers.push({ line, life: 0.09 });
+    this.tracers.push({ line, life: style === 'tracer' ? 0.4 : 0.09 });
   }
 
   updatePlayers(dt: number, list: RenderPlayer[], localId: number | null, held: HeldInfo[], firstPerson: boolean): void {

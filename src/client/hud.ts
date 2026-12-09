@@ -218,7 +218,10 @@ export class Hud {
         .map((w, i) => {
           if (!w) return `<div class="slot${i === me.slot ? ' on' : ''}"><b>${i + 1}</b><span class="empty">빈 칸</span></div>`;
           const def = items.weapons[w.id]!;
-          return `<div class="slot${i === me.slot ? ' on' : ''}"><b>${i + 1}</b><span style="color:${this.gearColor(w.trait, def.color)}">${escapeHtml(traitDisplayName(this.data.gear, w.trait, def.name))}</span><em>${w.mag}<small> / ${me.ammo[def.ammo]}</small></em></div>`;
+          // 병맛 탄약이 든 탄창(E 단계)은 탄 수 옆에 탄약 이름, 줄에 남은 병맛 탄약 수는 +n
+          const q = me.ammoQ?.[def.ammo]?.length ?? 0;
+          const mt = w.magTrait ? `<i style="color:${this.gearColor(w.magTrait, '#e8e8e8')}">${escapeHtml(traitDisplayName(this.data.gear, w.magTrait, ''))}</i>` : '';
+          return `<div class="slot${i === me.slot ? ' on' : ''}"><b>${i + 1}</b><span style="color:${this.gearColor(w.trait, def.color)}">${escapeHtml(traitDisplayName(this.data.gear, w.trait, def.name))}</span><em>${mt}${w.mag}<small> / ${me.ammo[def.ammo]}${q ? ` +${q}` : ''}</small></em></div>`;
         })
         .join('') + this.meleeSlot(me));
       // 조끼·헬멧·신발 (RC-065): 특성 이름, 정상이 아니면 등급 색
@@ -227,9 +230,13 @@ export class Hud {
       const helmet = me.helmet ? wear(this.data.gear.helmets[me.helmet]?.name, me.helmetTrait, '#e8e8e8') : '';
       const shoes = me.shoes ? wear(this.data.gear.shoes[me.shoes]?.name, me.shoesTrait, '#e8e8e8') : '';
       const armor = [helmet, vest, shoes].filter(Boolean).join(' · ') || '방어구 없음';
-      const heals = Object.entries(items.heals)
-        .map(([ref, h]) => `${h.name} ${me.heals[ref] ?? 0}`)
-        .join(' · ');
+      // 정상 회복은 늘 보이고, 병맛 회복(특성 id 키, E 단계)은 가진 것만 등급 색으로
+      const heals = [
+        ...Object.entries(items.heals).map(([ref, h]) => `${h.name} ${me.heals[ref] ?? 0}`),
+        ...Object.entries(me.heals)
+          .filter(([k, n]) => n > 0 && !items.heals[k])
+          .map(([k, n]) => `<b style="color:${this.gearColor(k, '#e8e8e8')}">${escapeHtml(traitDisplayName(this.data.gear, k, k))}</b> ${n}`),
+      ].join(' · ');
       const ammo = Object.entries(items.ammo)
         .map(([ref, a]) => `${a.name} ${me.ammo[ref as 'light']}`)
         .join(' · ');

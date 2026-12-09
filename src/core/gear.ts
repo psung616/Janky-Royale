@@ -7,8 +7,8 @@
  */
 import { weightedPick, type Rng } from './rng.ts';
 
-/** 특성이 붙는 장비 종류 (헬멧·조끼·신발은 D 단계 RC-065, 회복·탄약은 E 단계에서 더한다) */
-export const GEAR_SLOTS = ['gun', 'melee', 'fist', 'helmet', 'vest', 'shoes'] as const;
+/** 특성이 붙는 장비 종류 (헬멧·조끼·신발은 D 단계 RC-065, 회복·탄약은 E 단계 RC-069) */
+export const GEAR_SLOTS = ['gun', 'melee', 'fist', 'helmet', 'vest', 'shoes', 'heal', 'ammo'] as const;
 export type GearSlot = (typeof GEAR_SLOTS)[number];
 
 export const RARITIES = ['normal', 'silly', 'rare', 'dud'] as const;
@@ -24,6 +24,9 @@ export const EFFECT_PARTS = [
   'headReduction', 'torsoReduction', 'armorBreakAfterHits', 'negateHits', 'torsoTakenMul', 'limbTakenMul', 'damageTakenMul', 'hitSound',
   'hearMul', 'glow', 'moveMul', 'jumpMul', 'burstMul', 'burstSec', 'burstCooldownSec', 'slideRate', 'burstTurnRate', 'footstepMul',
   'randomSpeed', 'healPer100m',
+  // E 단계 (회복·탄약, §7 — RC-069)
+  'healAmount', 'healMaxHp', 'useSec', 'buffMoveMul', 'buffSec', 'afterMoveMul', 'afterSec', 'stillOnly', 'tintScreen', 'hotPerSec', 'hotSec',
+  'onlyBelowHp', 'misfireChance', 'tracer', 'ammoAmountMul', 'shotsPerFire', 'confetti', 'armorPierce',
 ] as const;
 export type EffectPart = (typeof EFFECT_PARTS)[number];
 
@@ -81,6 +84,8 @@ export function gearSlotOf(kind: string, ref: string, fistsId: string): GearSlot
   if (kind === 'armor') return 'vest';
   if (kind === 'helmet') return 'helmet';
   if (kind === 'shoes') return 'shoes';
+  if (kind === 'heal') return 'heal';
+  if (kind === 'ammo') return 'ammo';
   return null;
 }
 
@@ -225,6 +230,26 @@ export interface GearEffects {
   footstepMul: number;
   randomSpeed: [number, number] | null;
   healPer100m: number;
+  // E 단계 (RC-069): 회복 — 회복량·최대 체력·쓰는 시간, 이동 버프(끝나면 반동), 가만히 있어야 함, 초록 화면, 시간당 회복, 체력 n 이하에서만
+  healAmount: number;
+  healMaxHp: number;
+  useSec: number;
+  buffMoveMul: number;
+  buffSec: number;
+  afterMoveMul: number;
+  afterSec: number;
+  stillOnly: boolean;
+  tintScreen: boolean;
+  hotPerSec: number;
+  hotSec: number;
+  onlyBelowHp: number;
+  // 탄약 (다음 장전 탄창 1개에 붙음): 불발 확률·예광·묶음 탄 수 배율·한 번에 나가는 발 수·색종이·방어구 무시
+  misfireChance: number;
+  tracer: boolean;
+  ammoAmountMul: number;
+  shotsPerFire: number;
+  confetti: boolean;
+  armorPierce: boolean;
 }
 
 export const NO_EFFECTS: Readonly<GearEffects> = Object.freeze({
@@ -235,6 +260,8 @@ export const NO_EFFECTS: Readonly<GearEffects> = Object.freeze({
   headReduction: 0, torsoReduction: 0, armorBreakAfterHits: 0, negateHits: 0, torsoTakenMul: 1, limbTakenMul: 1, damageTakenMul: 1, hitSound: null,
   hearMul: 1, glow: false, moveMul: 1, jumpMul: 1, burstMul: 1, burstSec: 0, burstCooldownSec: 0, slideRate: 0, burstTurnRate: 0, footstepMul: 1,
   randomSpeed: null, healPer100m: 0,
+  healAmount: 0, healMaxHp: 100, useSec: 1, buffMoveMul: 1, buffSec: 0, afterMoveMul: 1, afterSec: 0, stillOnly: false, tintScreen: false,
+  hotPerSec: 0, hotSec: 0, onlyBelowHp: 0, misfireChance: 0, tracer: false, ammoAmountMul: 1, shotsPerFire: 1, confetti: false, armorPierce: false,
 });
 
 const cache = new WeakMap<GearConfig, Map<string, GearEffects>>();
@@ -255,7 +282,9 @@ export function effectsOf(g: GearConfig | undefined, traitId: string | null | un
   const range = (v: unknown): [number, number] | null => (Array.isArray(v) && v.length === 2 ? [Number(v[0]), Number(v[1])] : typeof v === 'number' ? [v, v] : null);
   for (const k of ['damageMul', 'firstMagDamageMul', 'afterFirstMagDamageMul', 'intervalMul', 'magMul', 'reloadMul', 'spreadMul', 'rangeMul', 'bloomPerShot', 'jamFixSec', 'breakAfterHits', 'useDelaySec', 'magDrainPerSec', 'revealOnHitSec', 'loudMul', 'holdSpeedMul', 'knockbackM', 'swapOnHitChance', 'teleportOnPickup',
     'headReduction', 'torsoReduction', 'armorBreakAfterHits', 'negateHits', 'torsoTakenMul', 'limbTakenMul', 'damageTakenMul', 'hearMul', 'moveMul', 'jumpMul',
-    'burstMul', 'burstSec', 'burstCooldownSec', 'slideRate', 'burstTurnRate', 'footstepMul', 'healPer100m'] as const) num(k);
+    'burstMul', 'burstSec', 'burstCooldownSec', 'slideRate', 'burstTurnRate', 'footstepMul', 'healPer100m',
+    'healAmount', 'healMaxHp', 'useSec', 'buffMoveMul', 'buffSec', 'afterMoveMul', 'afterSec', 'hotPerSec', 'hotSec', 'onlyBelowHp', 'misfireChance', 'ammoAmountMul', 'shotsPerFire'] as const) num(k);
+  for (const k of ['stillOnly', 'tintScreen', 'tracer', 'confetti', 'armorPierce'] as const) e[k] = raw[k] === true;
   e.randomSpeed = range(raw.randomSpeed);
   if (typeof raw.hitSound === 'string') e.hitSound = raw.hitSound;
   e.glow = raw.glow === true;
@@ -282,6 +311,8 @@ export interface WornTraits {
   shoesTrait?: string | null;
   /** 즉흥형(P) 운동화: 주울 때 정해진 속도 배율 */
   shoeRoll?: number;
+  /** 회복 아이템의 이동 버프·반동 배율 (RC-069 카페인 수혈 — 지금 걸려 있는 값) */
+  buffMul?: number;
 }
 
 export interface MoveMods {
@@ -298,9 +329,31 @@ export function moveMods(g: GearConfig | undefined, w: WornTraits): MoveMods {
   const v = effectsOf(g, w.armorTrait);
   const s = effectsOf(g, w.shoesTrait);
   return {
-    speedMul: held.holdSpeedMul * h.moveMul * v.moveMul * s.moveMul * (s.randomSpeed ? (w.shoeRoll ?? 1) : 1),
+    speedMul: held.holdSpeedMul * h.moveMul * v.moveMul * s.moveMul * (s.randomSpeed ? (w.shoeRoll ?? 1) : 1) * (w.buffMul ?? 1),
     jumpMul: s.jumpMul,
     burst: s.burstMul > 1 && s.burstSec > 0 ? { mul: s.burstMul, sec: s.burstSec, cooldownSec: s.burstCooldownSec, turnRate: s.burstTurnRate } : null,
     slideRate: s.slideRate,
   };
+}
+
+/** 회복 아이템 하나의 실제 효과 (RC-069) — 가방의 칸 이름(key)이 기본 회복(items.heals 의 id)이거나 회복 특성 id */
+export interface HealDef {
+  /** 화면 이름 */
+  name: string;
+  heal: number;
+  maxHp: number;
+  time: number;
+  fx: Readonly<GearEffects>;
+  /** 정상(기본) 회복인가 */
+  normal: boolean;
+  rarity: Rarity;
+}
+
+export function healDefOf(g: GearConfig | undefined, heals: Record<string, { name: string; heal: number; maxHp: number; time: number }>, key: string): HealDef | null {
+  const base = heals[key];
+  if (base) return { name: base.name, heal: base.heal, maxHp: base.maxHp, time: base.time, fx: NO_EFFECTS, normal: true, rarity: 'normal' };
+  const t = g?.traits[key];
+  if (!t || t.on !== 'heal') return null;
+  const fx = effectsOf(g, key);
+  return { name: t.name, heal: fx.healAmount, maxHp: fx.healMaxHp, time: fx.useSec, fx, normal: false, rarity: t.rarity };
 }

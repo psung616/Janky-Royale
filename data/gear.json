@@ -844,6 +844,202 @@
         "moveMul": 0.85
       },
       "desc": "꽝! 왼쪽만 두 짝"
+    },
+    "heal.normal": {
+      "name": "",
+      "rarity": "normal",
+      "on": "heal",
+      "weight": 50,
+      "effects": {},
+      "desc": ""
+    },
+    "heal.caffeine": {
+      "name": "카페인 수혈",
+      "rarity": "silly",
+      "on": "heal",
+      "weight": 7,
+      "effects": {
+        "useSec": 1,
+        "buffMoveMul": 1.2,
+        "buffSec": 10,
+        "afterMoveMul": 0.9,
+        "afterSec": 5
+      },
+      "desc": "잠은 죽어서 자면 된다 — 10초간 이동 +20%, 끝나면 5초간 -10% (회복 없음)"
+    },
+    "heal.five_more": {
+      "name": "5분만 더",
+      "rarity": "silly",
+      "on": "heal",
+      "weight": 7,
+      "effects": {
+        "healAmount": 60,
+        "useSec": 8,
+        "stillOnly": true
+      },
+      "desc": "알람은 끄고 체력은 켜고 — 8초 동안 가만히 있으면 체력 +60, 움직이면 취소"
+    },
+    "heal.detox": {
+      "name": "디톡스 주스",
+      "rarity": "silly",
+      "on": "heal",
+      "weight": 7,
+      "effects": {
+        "healAmount": 20,
+        "useSec": 2,
+        "tintScreen": true
+      },
+      "desc": "맛은 보장 못 함 — 체력 +20, 마시는 동안 화면이 초록색"
+    },
+    "heal.hot": {
+      "name": "1초당 +2HP",
+      "rarity": "silly",
+      "on": "heal",
+      "weight": 6,
+      "effects": {
+        "useSec": 0.5,
+        "hotPerSec": 2,
+        "hotSec": 20
+      },
+      "desc": "걸으면서 드세요 — 20초 동안 1초에 체력 +2, 움직이면서 회복"
+    },
+    "heal.not_dead": {
+      "name": "아직안죽음...",
+      "rarity": "silly",
+      "on": "heal",
+      "weight": 5,
+      "effects": {
+        "healAmount": 60,
+        "useSec": 0.3,
+        "onlyBelowHp": 10
+      },
+      "desc": "아직 끝난 게 아니다 — 체력 10 이하일 때만, 즉시 +60"
+    },
+    "heal.tonic": {
+      "name": "형님 보약",
+      "rarity": "silly",
+      "on": "heal",
+      "weight": 4,
+      "effects": {
+        "healAmount": 50,
+        "useSec": 8
+      },
+      "desc": "몸에 좋은 건 쓰다 — 체력 +50, 8초"
+    },
+    "heal.candy": {
+      "name": "동생 사탕",
+      "rarity": "silly",
+      "on": "heal",
+      "weight": 4,
+      "effects": {
+        "healAmount": 5,
+        "useSec": 0.5
+      },
+      "desc": "형 거 몰래 먹음 — 체력 +5, 0.5초"
+    },
+    "heal.panacea": {
+      "name": "★만병통치약★",
+      "rarity": "rare",
+      "on": "heal",
+      "weight": 4,
+      "effects": {
+        "healAmount": 100,
+        "useSec": 4
+      },
+      "desc": "이거면 다 낫는다 — 체력 +100, 4초"
+    },
+    "heal.empty": {
+      "name": "빈 약통",
+      "rarity": "dud",
+      "on": "heal",
+      "weight": 0.8,
+      "effects": {
+        "useSec": 1
+      },
+      "desc": "꽝! 누가 다 먹었다"
+    },
+    "ammo.normal": {
+      "name": "",
+      "rarity": "normal",
+      "on": "ammo",
+      "weight": 60,
+      "effects": {},
+      "desc": ""
+    },
+    "ammo.faulty": {
+      "name": "불량 탄약",
+      "rarity": "silly",
+      "on": "ammo",
+      "weight": 7,
+      "effects": {
+        "damageMul": 1.2,
+        "misfireChance": 0.3
+      },
+      "desc": "가끔 안 나가요 — 다음 탄창 피해 +20%, 30% 확률로 불발"
+    },
+    "ammo.tracer": {
+      "name": "예광탄",
+      "rarity": "silly",
+      "on": "ammo",
+      "weight": 7,
+      "effects": {
+        "spreadMul": 0.7,
+        "tracer": true
+      },
+      "desc": "어디서 쐈는지 다 보임 — 다음 탄창 탄 퍼짐 -30%, 궤적이 밝게"
+    },
+    "ammo.discount": {
+      "name": "할인 탄약",
+      "rarity": "silly",
+      "on": "ammo",
+      "weight": 7,
+      "effects": {
+        "damageMul": 0.8,
+        "ammoAmountMul": 2
+      },
+      "desc": "1+1 행사 중 — 묶음 탄약 수 2배, 다음 탄창 피해 -20%"
+    },
+    "ammo.double": {
+      "name": "온김에 한발더",
+      "rarity": "silly",
+      "on": "ammo",
+      "weight": 6,
+      "effects": {
+        "shotsPerFire": 2
+      },
+      "desc": "하나 사면 하나 더 — 다음 탄창은 한 번에 2발씩(탄도 2배)"
+    },
+    "ammo.firework": {
+      "name": "폭죽탄",
+      "rarity": "silly",
+      "on": "ammo",
+      "weight": 6,
+      "effects": {
+        "damageMul": 1.1,
+        "confetti": true,
+        "loudMul": 2
+      },
+      "desc": "축하합니다! — 다음 탄창 피해 +10%, 맞으면 색종이, 사격음 2배"
+    },
+    "ammo.ap": {
+      "name": "★철갑탄★",
+      "rarity": "rare",
+      "on": "ammo",
+      "weight": 5,
+      "effects": {
+        "armorPierce": true
+      },
+      "desc": "방탄? 그게 뭔데 — 다음 탄창은 헬멧·조끼를 무시"
+    },
+    "ammo.blank": {
+      "name": "공포탄",
+      "rarity": "dud",
+      "on": "ammo",
+      "weight": 0.8,
+      "effects": {
+        "fixedDamage": 0
+      },
+      "desc": "꽝! 훈련용입니다 — 다음 탄창 피해 0"
     }
   },
   "helmets": {

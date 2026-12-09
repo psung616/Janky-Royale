@@ -840,7 +840,7 @@ function handleSnap(s: Snapshot): void {
         world?.removeItem(e.id);
         break;
       case 'shot': {
-        world?.addTracer(e.x0, e.y0, e.z0, e.x1, e.y1, e.z1, e.id, e.w);
+        world?.addTracer(e.x0, e.y0, e.z0, e.x1, e.y1, e.z1, e.id, e.w, e.fx);
         if (e.id === g.you) {
           world?.kick(e.w);
           // 산탄은 알갱이가 여러 개 — 맞은 것 중 가장 좋은 부위(머리 > 몸통 > 팔·다리)를 남긴다
@@ -1245,7 +1245,9 @@ function sendInput(g: GameState): void {
     // 들고 있는 총·헬멧·조끼·신발의 이동 효과 — 서버 playerMoveMods 와 같은 moveMods (RC-064·065)
     const me = g.me;
     const held = me && me.slot !== 2 ? me.weapons[me.slot] : null;
-    const mods = moveMods(DATA.gear, { heldTrait: held?.trait, helmetTrait: me?.helmetTrait, armorTrait: me?.armorTrait, shoesTrait: me?.shoesTrait, shoeRoll: me?.shoeRoll });
+    // 카페인 버프·반동 (E 단계): 서버 healMoveMul 과 같은 규칙
+    const buffMul = me?.buff ? (me.buff[1] > 0 ? me.buff[0] : me.buff[3] > 0 ? me.buff[2] : 1) : 1;
+    const mods = moveMods(DATA.gear, { heldTrait: held?.trait, helmetTrait: me?.helmetTrait, armorTrait: me?.armorTrait, shoesTrait: me?.shoesTrait, shoeRoll: me?.shoeRoll, ...(buffMul !== 1 ? { buffMul } : {}) });
     const p: Pending = {
       seq, mx, mz, sprint: input.sprint, healing: (me?.heal ?? 0) > 0, jump, pose, yaw: aim.yaw, picking: (me?.pick ?? 0) > 0,
       ...(mods.speedMul !== 1 ? { speedMul: mods.speedMul } : {}),
@@ -1467,9 +1469,17 @@ function frame(now: number): void {
     if (best) prompt = isTouch ? `${itemName(best)} — 줍기 버튼` : `[F] ${itemName(best)} 줍기`;
     const wpn = me.slot < 2 ? me.weapons[me.slot] : null;
     if (me.reload > 0 && wpn) progress = { label: '장전 중', k: 1 - me.reload / (DATA.items.weapons[wpn.id]!.reload * effectsOf(DATA.gear, wpn.trait).reloadMul) };
-    if (me.heal > 0) progress = { label: '회복 중', k: 0.5 };
+    if (me.heal > 0) {
+      // 병맛 회복(E 단계)은 이름과 실제 쓰는 시간으로
+      const key = me.healRef;
+      const total = key ? (DATA.items.heals[key]?.time ?? effectsOf(DATA.gear, key).useSec) : 0;
+      const label = key && !DATA.items.heals[key] ? `${traitDisplayName(DATA.gear, key, '회복')} 먹는 중` : '회복 중';
+      progress = { label, k: total > 0 ? Math.max(0, 1 - me.heal / total) : 0.5 };
+    }
     if ((me.pick ?? 0) > 0) progress = { label: '줍는 중', k: Math.max(0, 1 - me.pick / (DATA.match.player.pickupSec ?? 1)) };
   }
+  // 디톡스 주스 (E 단계): 마시는 동안 화면이 초록색
+  document.body.classList.toggle('heal-tint', !!me?.healRef && me.heal > 0 && effectsOf(DATA.gear, me.healRef).tintScreen);
   const myHp = g.you !== null ? (lastInterp.get(g.you)?.hp ?? latest?.players.get(g.you)?.hp ?? 0) : 0;
   const outside = !!view && myLife !== 'dead' && myLife !== 'plane' && g.you !== null && (view.x - zone.x) ** 2 + (view.z - zone.z) ** 2 > zone.r * zone.r;
   let centerMsg = '';
@@ -1525,13 +1535,19 @@ function updateDropFx(g: GameState, view: ReturnType<typeof viewTarget>, latest:
 function itemName(it: Item): string {
   const d = DATA.items;
   if (it.kind === 'weapon') return d.weapons[it.ref]?.name ?? it.ref;
-  if (it.kind === 'ammo') return `${d.ammo[it.ref as 'light']?.name ?? it.ref} ${it.amount}발`;
+  if (it.kind === 'ammo') {
+    const base = d.ammo[it.ref as 'light']?.name ?? it.ref;
+    const named = it.trait ? traitDisplayName(DATA.gear, it.trait, base) : base;
+    return `${named === base ? base : `${named}(${base})`} ${it.amount}발`;
+  }
   // 장비 스위치를 켜면 바닥 조끼는 '조끼'로만 (§6 — 정체를 줍기 전엔 모름), 죽어서 떨어진 것은 공개된 이름
   if (it.kind === 'armor') return DATA.match.features?.gear ? (it.trait ? traitDisplayName(DATA.gear, it.trait, d.armor[it.ref]?.name ?? '조끼') : '조끼') : (d.armor[it.ref]?.name ?? it.ref);
   if (it.kind === 'melee') return d.melee[it.ref]?.name ?? it.ref;
   if (it.kind === 'helmet') return DATA.gear.helmets[it.ref]?.name ?? it.ref;
   if (it.kind === 'shoes') return DATA.gear.shoes[it.ref]?.name ?? it.ref;
-  return `${d.heals[it.ref]?.name ?? it.ref}${it.amount > 1 ? ` ${it.amount}개` : ''}`;
+  // 장비 스위치를 켜면 바닥 회복은 '회복 아이템'으로만 (E 단계 — 줍기 전엔 모름), 죽어서 떨어진 것은 공개된 이름
+  const healName = DATA.match.features?.gear ? (it.trait ? traitDisplayName(DATA.gear, it.trait, d.heals[it.ref]?.name ?? '회복') : '회복 아이템') : (d.heals[it.ref]?.name ?? it.ref);
+  return `${healName}${it.amount > 1 ? ` ${it.amount}개` : ''}`;
 }
 
 // 개발 서버에서만: 자동화 테스트용 핸들

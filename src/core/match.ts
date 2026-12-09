@@ -11,7 +11,7 @@ import { poseChangeSec, poseDims, posturesOn, resolvePose, POSE_STAND, type Pose
 import { createRng, weightedPick, type Rng } from './rng.ts';
 import { createZone, isOutsideZone, stepZone, type ZoneState } from './zone.ts';
 import { createBrain, thinkBot, type BotBrain } from './bots.ts';
-import { effectsOf, GEAR_RNG_SALT, gearSlotOf, magSizeOf, moveMods, normalTrait, pickTrait, type GearEffects } from './gear.ts';
+import { effectsOf, GEAR_RNG_SALT, gearSlotOf, healDefOf, magSizeOf, moveMods, normalTrait, pickTrait, type GearEffects } from './gear.ts';
 
 export type { LifeState } from './movement.ts';
 
@@ -49,6 +49,8 @@ export interface WeaponSlot {
   bloom?: number;
   lockUntil?: number;
   drain?: number;
+  /** 지금 탄창에 든 병맛 탄약 특성 (E 단계, RC-069 — 장전할 때 탄약 줄에서 하나 꺼냄. 내 화면에만 보냄) */
+  magTrait?: string;
 }
 
 export interface Item {
@@ -113,7 +115,18 @@ export interface Player {
   /** 0·1 = 총 칸, 2 = 근접 칸 */
   slot: 0 | 1 | 2;
   ammo: Record<AmmoType, number>;
+  /** 병맛 탄약 (E 단계, RC-069): 탄 종류별로 다음 장전 탄창에 붙을 특성 줄 (먼저 주운 것부터) */
+  ammoQ: Record<AmmoType, string[]>;
+  /** 회복 아이템별 개수 — 키는 items.heals id(정상) 또는 병맛 회복 특성 id (E 단계) */
   heals: Record<string, number>;
+  /** 회복 효과 (E 단계): 이동 버프(카페인)·끝난 뒤 둔화·시간당 회복(남은 초·1초당 양·자투리) */
+  buffMul: number;
+  buffLeft: number;
+  afterMul: number;
+  afterLeft: number;
+  hotRate: number;
+  hotLeft: number;
+  hotAcc: number;
   cooldown: number;
   /** 클릭했지만 아직 간격이 안 돼 기다리는 휘두르기 (0 또는 1 — 1방까지만 저장, RC-055) */
   tapPending: number;
@@ -468,7 +481,15 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
       teleportAt: 0,
       slot: 0,
       ammo: { light: 0, heavy: 0, shell: 0 },
+      ammoQ: { light: [], heavy: [], shell: [] },
       heals,
+      buffMul: 1,
+      buffLeft: 0,
+      afterMul: 1,
+      afterLeft: 0,
+      hotRate: 0,
+      hotLeft: 0,
+      hotAcc: 0,
       cooldown: 0,
       tapPending: 0,
       holdWait: 0,
@@ -536,6 +557,22 @@ function dropNear(m: Match, p: Player, kind: ItemKind, ref: string, amount: numb
   throw new Error('unreachable');
 }
 
+/** 죽을 때 탄약을 떨어뜨린다 — 병맛 탄약 줄은 한 묶음씩 특성을 공개한 채로, 나머지는 보통 탄약 (E 단계) */
+function dropAmmo(m: Match, p: Player): void {
+  for (const ammo of Object.keys(p.ammo) as AmmoType[]) {
+    let left = p.ammo[ammo];
+    const pack = m.data.items.ammo[ammo]?.pickup ?? left;
+    for (const t of p.ammoQ[ammo]) {
+      if (left <= 0) break;
+      const n = Math.min(pack, left);
+      dropNear(m, p, 'ammo', ammo, n, t, true);
+      left -= n;
+    }
+    p.ammoQ[ammo] = [];
+    if (left > 0) dropNear(m, p, 'ammo', ammo, left);
+  }
+}
+
 /** 입을 것(조끼·헬멧·신발)을 떨어뜨린다 — 효과 상태(택배 상자 맞은 횟수·뽁뽁이·즉흥형 속도)도 아이템에 맡겨 둔다 (RC-065) */
 function dropWear(m: Match, p: Player, kind: 'armor' | 'helmet' | 'shoes', ref: string, trait: string | null, reveal: boolean): void {
   const it = dropNear(m, p, kind, ref, 1, trait, reveal);
@@ -560,13 +597,15 @@ function wearOn(m: Match, p: Player, kind: 'armor' | 'shoes', itemId: number): v
 
 /** 이동에 영향을 주는 내 장비 (화면 예측도 SelfState 로 같은 값을 만든다) */
 export function playerMoveMods(m: Pick<Match, 'data'>, p: Player): ReturnType<typeof moveMods> {
-  return moveMods(m.data.gear, { heldTrait: currentWeapon(p)?.trait, helmetTrait: p.helmetTrait, armorTrait: p.armorTrait, shoesTrait: p.shoesTrait, shoeRoll: p.shoeRoll });
+  const buffMul = healMoveMul(p);
+  return moveMods(m.data.gear, { heldTrait: currentWeapon(p)?.trait, helmetTrait: p.helmetTrait, armorTrait: p.armorTrait, shoesTrait: p.shoesTrait, shoeRoll: p.shoeRoll, ...(buffMul !== 1 ? { buffMul } : {}) });
 }
 
 /** 총을 떨어뜨린다 — 특성이 있으면 효과 상태도 아이템에 맡겨 둔다 (RC-064) */
 function dropGun(m: Match, p: Player, w: WeaponSlot, reveal: boolean): void {
   const it = dropNear(m, p, 'weapon', w.id, w.mag, w.trait, reveal);
-  if (w.trait) m.gunStates.set(it.id, { ...w });
+  // 병맛 탄약이 든 탄창(E 단계)도 총과 같이 간다
+  if (w.trait || w.magTrait) m.gunStates.set(it.id, { ...w });
 }
 
 /**
@@ -618,14 +657,14 @@ function takeItem(m: Match, p: Player, it: Item): void {
       const slotIdx: 0 | 1 = cur !== null && !p.weapons[cur] ? cur : !p.weapons[0] ? 0 : !p.weapons[1] ? 1 : (cur ?? 0);
       const old = p.weapons[slotIdx];
       if (old) dropGun(m, p, old, false); // 바꾸며 내려놓은 장비는 계속 숨김
-      p.weapons[slotIdx] = trait ? initGunState(m, p, { id: it.ref, mag: it.amount, trait }, it.id) : { id: it.ref, mag: it.amount };
+      p.weapons[slotIdx] = trait || m.gunStates.has(it.id) ? initGunState(m, p, { id: it.ref, mag: it.amount, ...(trait ? { trait } : {}) }, it.id) : { id: it.ref, mag: it.amount };
       p.slot = slotIdx;
       p.reloadLeft = 0;
       if (gearOn(m)) takeNearbyAmmo(m, p, it);
       break;
     }
     case 'ammo':
-      p.ammo[it.ref as AmmoType] += it.amount;
+      addAmmo(m, p, it.ref as AmmoType, it.amount, trait, !it.trait);
       break;
     case 'armor': {
       if (gearOn(m)) {
@@ -652,9 +691,12 @@ function takeItem(m: Match, p: Player, it: Item): void {
       p.shoesTrait = trait ?? null;
       wearOn(m, p, 'shoes', it.id);
       break;
-    case 'heal':
-      p.heals[it.ref] = (p.heals[it.ref] ?? 0) + it.amount;
+    case 'heal': {
+      // 병맛 회복은 특성 id 로 따로 센다 (정상 특성은 원래 아이템 그대로 — E 단계)
+      const key = trait && m.data.gear.traits[trait]?.rarity !== 'normal' ? trait : it.ref;
+      p.heals[key] = (p.heals[key] ?? 0) + it.amount;
       break;
+    }
     case 'melee':
       if (p.melee) dropNear(m, p, 'melee', p.melee, 1, p.meleeTrait);
       p.melee = it.ref;
@@ -676,7 +718,8 @@ function initGunState(m: Match, p: Player, w: WeaponSlot, itemId: number): Weapo
   const saved = m.gunStates.get(itemId);
   if (saved) {
     m.gunStates.delete(itemId);
-    return { ...saved, id: w.id, mag: w.mag, trait: w.trait! };
+    const { trait: _old, ...rest } = saved;
+    return { ...rest, id: w.id, mag: w.mag, ...(w.trait ? { trait: w.trait } : {}) };
   }
   const e = effectsOf(m.data.gear, w.trait);
   if (e.jamEvery) w.jamIn = m.gearRng.int(e.jamEvery[0], e.jamEvery[1] + 1);
@@ -697,9 +740,20 @@ function takeNearbyAmmo(m: Match, p: Player, gun: Item): void {
   const r = m.data.gear.loot.autoAmmoRange;
   const reachY = m.data.match.player.pickupHeight;
   for (const a of m.items.filter((x) => x.kind === 'ammo' && x.ref === ammo && Math.abs(x.y - gun.y) <= reachY && (x.x - gun.x) ** 2 + (x.z - gun.z) ** 2 <= r * r)) {
-    p.ammo[ammo] += a.amount;
+    const t = m.traits.get(a.id);
+    addAmmo(m, p, ammo, a.amount, t, !a.trait);
     removeItem(m, a.id);
+    if (t && !p.bot) m.gearReveals.push({ to: p.id, kind: 'ammo', ref: ammo, trait: t });
   }
+}
+
+/**
+ * 탄약을 더한다 — 병맛 탄약이면 다음 장전 탄창에 붙을 특성 줄에 넣는다 (E 단계, RC-069).
+ * 묶음 수 배율(할인 탄약)은 처음 바닥에 생긴 묶음만 (죽어서 떨어진 묶음은 이미 늘어난 수라 또 늘지 않게)
+ */
+function addAmmo(m: Match, p: Player, type: AmmoType, amount: number, trait: string | null | undefined, fresh: boolean): void {
+  p.ammo[type] += fresh ? Math.round(amount * effectsOf(m.data.gear, trait).ammoAmountMul) : amount;
+  if (trait && m.data.gear.traits[trait]?.rarity !== 'normal') p.ammoQ[type].push(trait);
 }
 
 /** 주운 사람에게 보낼 정체를 꺼낸다 (서버 room 이 틱마다) */
@@ -725,7 +779,11 @@ function startReload(m: Match, p: Player): void {
   m.events.push({ e: 'reload', id: p.id });
 }
 
-/** 지금 쓸 수 있는 회복 아이템 (효과가 큰 것 우선) */
+/**
+ * 지금 쓸 수 있는 회복 아이템 (H 키 자동 선택, E 단계 RC-069): ① 정상 회복(붕대·구급상자) 중 효과 큰 것 →
+ * ② 병맛 회복 중 효과 큰 것('아직안죽음'은 체력 조건, 꽝은 안 고름, 시간당 회복은 이미 도는 중이면 안 고름) →
+ * ③ 회복이 없을 때만 이동 버프(카페인, 버프·반동이 끝났을 때). 정상 회복만 있으면 예전과 같다
+ */
 export function usableHeal(m: Match, p: Player): string | null {
   let best: string | null = null;
   let bestHeal = 0;
@@ -737,18 +795,76 @@ export function usableHeal(m: Match, p: Player): string | null {
       bestHeal = gain;
     }
   }
-  return best;
+  if (best) return best;
+  let buff: string | null = null;
+  for (const [key, n] of Object.entries(p.heals)) {
+    if (n <= 0 || m.data.items.heals[key]) continue;
+    const h = healDefOf(m.data.gear, m.data.items.heals, key);
+    if (!h || h.rarity === 'dud') continue;
+    if (h.fx.onlyBelowHp > 0 && p.hp > h.fx.onlyBelowHp) continue;
+    if (h.fx.hotPerSec > 0 && p.hotLeft > 0) continue;
+    const gain = Math.min(h.maxHp, p.hp + h.heal + h.fx.hotPerSec * h.fx.hotSec) - p.hp;
+    if (gain > bestHeal) {
+      best = key;
+      bestHeal = gain;
+    } else if (h.heal <= 0 && h.fx.hotPerSec <= 0 && h.fx.buffSec > 0) buff ??= key;
+  }
+  if (best) return best;
+  return buff && p.buffLeft <= 0 && p.afterLeft <= 0 ? buff : null;
 }
 
 function startHeal(m: Match, p: Player): void {
   if (p.healLeft > 0) return;
-  const ref = usableHeal(m, p);
-  if (!ref) return;
-  p.healRef = ref;
-  p.healLeft = m.data.items.heals[ref]!.time;
+  const key = usableHeal(m, p);
+  if (!key) return;
+  const h = healDefOf(m.data.gear, m.data.items.heals, key)!;
+  p.healRef = key;
+  p.healLeft = h.time;
   p.reloadLeft = 0;
-  m.events.push({ e: 'heal', id: p.id, ref });
+  // 모두에게 가는 사건엔 병맛 회복의 정체를 싣지 않는다 (내 화면은 SelfState.healRef 로 안다)
+  m.events.push({ e: 'heal', id: p.id, ref: h.normal ? key : 'gear' });
 }
+
+/** 회복을 다 썼을 때: 회복·이동 버프·시간당 회복 (아이템은 이때 하나 줄어든다) */
+function finishHeal(m: Match, p: Player, key: string): void {
+  const h = healDefOf(m.data.gear, m.data.items.heals, key);
+  if (!h || (p.heals[key] ?? 0) <= 0) return;
+  p.heals[key]!--;
+  if (h.heal > 0) p.hp = Math.max(p.hp, Math.min(h.maxHp, p.hp + h.heal));
+  if (h.fx.buffSec > 0) {
+    p.buffMul = h.fx.buffMoveMul;
+    p.buffLeft = h.fx.buffSec;
+    p.afterMul = h.fx.afterMoveMul;
+    p.afterLeft = h.fx.afterSec;
+  }
+  if (h.fx.hotPerSec > 0 && h.fx.hotSec > 0) {
+    p.hotRate = h.fx.hotPerSec;
+    p.hotLeft = h.fx.hotSec;
+  }
+}
+
+/** 회복 효과 시간 (E 단계): 시간당 회복은 1씩 올린다(체력 소수점 없이), 반동 둔화는 버프가 끝난 뒤부터 잰다 */
+function stepHealFx(m: Match, p: Player, dt: number): void {
+  if (p.hotLeft > 0) {
+    const t = Math.min(dt, p.hotLeft);
+    p.hotLeft -= t;
+    p.hotAcc += p.hotRate * t;
+    const maxHp = m.data.match.player.maxHp;
+    while (p.hotAcc >= 1 - 1e-9) {
+      p.hotAcc -= 1;
+      p.hp = Math.min(maxHp, p.hp + 1);
+    }
+    if (p.hotLeft <= 1e-9) {
+      p.hotLeft = 0;
+      p.hotAcc = 0;
+    }
+  }
+  if (p.buffLeft > 0) p.buffLeft = Math.max(0, p.buffLeft - dt);
+  else if (p.afterLeft > 0) p.afterLeft = Math.max(0, p.afterLeft - dt);
+}
+
+/** 지금 이동 배율 (카페인 버프 → 반동 둔화 → 1) */
+export const healMoveMul = (p: Pick<Player, 'buffLeft' | 'buffMul' | 'afterLeft' | 'afterMul'>): number => (p.buffLeft > 0 ? p.buffMul : p.afterLeft > 0 ? p.afterMul : 1);
 
 /** 사람이 경기 도중 나감: 그 자리에서 탈락 처리(소지품은 떨어뜨림). 이미 탈락했으면 아무것도 안 한다 */
 export function forfeitPlayer(m: Match, p: Player): void {
@@ -765,6 +881,11 @@ function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: str
   victim.placement = aliveCount(m) + 1;
   victim.outAt = m.time;
   victim.healLeft = 0;
+  victim.healRef = null;
+  victim.buffLeft = 0;
+  victim.afterLeft = 0;
+  victim.hotLeft = 0;
+  victim.hotAcc = 0;
   victim.pickLeft = 0;
   victim.pickItem = -1;
   victim.reloadLeft = 0;
@@ -780,8 +901,14 @@ function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: str
   // 소지품을 그 자리에 떨어뜨린다
   // 죽어서 떨어진 장비는 특성 공개 (§9 Q2)
   for (const w of victim.weapons) if (w) dropGun(m, victim, w, true);
-  for (const [ammo, n] of Object.entries(victim.ammo)) if (n > 0) dropNear(m, victim, 'ammo', ammo, n);
-  for (const [ref, n] of Object.entries(victim.heals)) if (n > 0) dropNear(m, victim, 'heal', ref, n);
+  dropAmmo(m, victim);
+  const healBase = Object.keys(m.data.items.heals)[0]!;
+  for (const [key, n] of Object.entries(victim.heals)) {
+    if (n <= 0) continue;
+    // 병맛 회복은 특성을 공개한 채로 (모양은 첫 회복 아이템)
+    if (m.data.items.heals[key]) dropNear(m, victim, 'heal', key, n);
+    else dropNear(m, victim, 'heal', healBase, n, key, true);
+  }
   if (victim.armor) dropWear(m, victim, 'armor', victim.armor, victim.armorTrait, true);
   if (victim.helmet) dropWear(m, victim, 'helmet', victim.helmet, victim.helmetTrait, true);
   if (victim.shoes) dropWear(m, victim, 'shoes', victim.shoes, victim.shoesTrait, true);
@@ -927,7 +1054,7 @@ const CAPS: Capsule[] = [];
 /**
  * 부위별 피해 (RC-056, gear_design §2.2): 머리 피해 × 부위 배율 → (머리 한 방 처치면 끝) → 방어구(조끼 = 몸통만, 헬멧 = 머리만 — 헬멧은 D 단계) → 체력
  */
-function hitPart(m: Match, victim: Player, headDamage: number, headshotKill: boolean, part: Part, by: Player, weapon: string, fixed: number | null = null): void {
+function hitPart(m: Match, victim: Player, headDamage: number, headshotKill: boolean, part: Part, by: Player, weapon: string, fixed: number | null = null, pierce = false): void {
   if (fixed !== null) {
     // 피해 고정(킹받는 1·스티로폼 0): 부위 배율·조끼·한 방 없이 그대로
     applyDamage(m, victim, fixed, by, weapon, false, part === PART_HEAD);
@@ -936,13 +1063,14 @@ function hitPart(m: Match, victim: Player, headDamage: number, headshotKill: boo
   const zones = hitboxConfig(m.data.match.player).zones;
   const raw = headDamage * zones[PART_KEYS[part]];
   // 저격 머리 한 방은 보호가 있는 헬멧이면 막는다 (§6.4 Q3 — 헤드셋·고깔모자는 못 막음)
-  const helmet = gearOn(m) && effectsOf(m.data.gear, victim.helmetTrait).headReduction > 0;
+  // 철갑탄(E 단계)은 헬멧·조끼를 무시한다
+  const helmet = !pierce && gearOn(m) && effectsOf(m.data.gear, victim.helmetTrait).headReduction > 0;
   if (part === PART_HEAD && headshotKill && !helmet) {
     applyDamage(m, victim, Math.max(raw, victim.hp), by, weapon, false, true);
     return;
   }
   if (gearOn(m)) {
-    applyDamage(m, victim, wearAdjust(m, victim, raw, part), by, weapon, false, part === PART_HEAD);
+    applyDamage(m, victim, pierce ? raw * effectsOf(m.data.gear, victim.shoesTrait).damageTakenMul : wearAdjust(m, victim, raw, part), by, weapon, false, part === PART_HEAD);
     return;
   }
   applyDamage(m, victim, raw, by, weapon, part === PART_TORSO, part === PART_HEAD);
@@ -1007,14 +1135,24 @@ function fire(m: Match, p: Player): void {
     m.events.push({ e: 'gearFx', id: p.id, fx: 'jam' });
     return;
   }
+  // 병맛 탄약 (E 단계): 지금 탄창의 특성
+  const a = effectsOf(m.data.gear, w.magTrait);
   if (!e.infiniteAmmo) w.mag--;
   p.cooldown = def.interval * e.intervalMul;
+  // 불량 탄약: 탄 하나를 쓰고 안 나감
+  if (a.misfireChance > 0 && m.gearRng.next() < a.misfireChance) {
+    m.events.push({ e: 'gearFx', id: p.id, fx: 'dry' });
+    return;
+  }
+  // 온김에 한발더: 한 번에 여러 발 (있는 탄만큼)
+  let shots = 1;
+  for (; shots < a.shotsPerFire && (e.infiniteAmmo || w.mag > 0); shots++) if (!e.infiniteAmmo) w.mag--;
   const cfg = m.data.match.player;
   const ox = p.x;
   const myPose = poseDims(cfg, p.pose);
   const oy = p.alt + myPose.eye;
   const oz = p.z;
-  const spread = def.spread * myPose.spreadMul * e.spreadMul * (1 + (w.bloom ?? 0)); // 앉으면 ×0.8, 엎드리면 ×0.6 (RC-054)
+  const spread = def.spread * myPose.spreadMul * e.spreadMul * a.spreadMul * (1 + (w.bloom ?? 0)); // 앉으면 ×0.8, 엎드리면 ×0.6 (RC-054)
   if (e.bloomPerShot > 0) w.bloom = Math.min(3, (w.bloom ?? 0) + e.bloomPerShot);
   const hb = hitboxConfig(cfg);
   const rewind = rewindFor(m, p);
@@ -1023,9 +1161,10 @@ function fire(m: Match, p: Player): void {
   const baseYaw = e.reverseFire ? p.yaw + Math.PI : p.yaw;
   const basePitch = e.reverseFire ? -p.pitch : p.pitch;
   const magMul = (w.magsUsed ?? 0) === 0 ? e.firstMagDamageMul : e.afterFirstMagDamageMul;
-  const fx = e.soundOverride ?? (e.loudMul > 1 ? 'loud' : undefined);
+  const fx = e.soundOverride ?? (a.confetti ? 'confetti' : a.tracer ? 'tracer' : e.loudMul * a.loudMul > 1 ? 'loud' : undefined);
+  const fixed = a.fixedDamage ?? e.fixedDamage;
   let firstHit: Player | null = null;
-  for (let k = 0; k < def.pellets; k++) {
+  for (let k = 0; k < def.pellets * shots; k++) {
     const yaw = baseYaw + (m.rng.next() * 2 - 1) * spread;
     const pitch = basePitch + (m.rng.next() * 2 - 1) * spread * 0.6;
     const cp = Math.cos(pitch);
@@ -1055,7 +1194,7 @@ function fire(m: Match, p: Player): void {
     m.events.push({ e: 'shot', id: p.id, w: w.id, x0: ox, y0: oy, z0: oz, x1: ox + dx * best, y1: hy, z1: oz + dz * best, hit: !!target, head: hitHead || head, part: target ? (hitHead ? PART_HEAD : part) : -1, ...(fx ? { fx } : {}) });
     if (target) {
       const rnd = e.randomDamage ? m.gearRng.range(e.randomDamage[0], e.randomDamage[1]) : 1;
-      hitPart(m, target, def.headDamage * e.damageMul * magMul * rnd, def.headshotKill === true, hitHead ? PART_HEAD : part, p, w.id, e.fixedDamage);
+      hitPart(m, target, def.headDamage * e.damageMul * a.damageMul * magMul * rnd, def.headshotKill === true, hitHead ? PART_HEAD : part, p, w.id, fixed, a.armorPierce);
       firstHit ??= target;
     }
   }
@@ -1246,18 +1385,20 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
   }
   p.cooldown = Math.max(0, p.cooldown - dt);
   p.holdWait = Math.max(0, p.holdWait - dt);
+  if (p.healLeft > 0 && p.healRef && (inp.mx !== 0 || inp.mz !== 0) && effectsOf(m.data.gear, p.healRef).stillOnly) {
+    // 5분만 더: 움직이면 취소 (아이템은 그대로)
+    p.healLeft = 0;
+    p.healRef = null;
+  }
   if (p.healLeft > 0) {
     p.healLeft -= dt;
     if (p.healLeft <= 0 && p.healRef) {
-      const def = items.heals[p.healRef]!;
-      if ((p.heals[p.healRef] ?? 0) > 0) {
-        p.heals[p.healRef]!--;
-        p.hp = Math.max(p.hp, Math.min(def.maxHp, p.hp + def.heal));
-      }
+      finishHeal(m, p, p.healRef);
       p.healLeft = 0;
       p.healRef = null;
     }
   }
+  stepHealFx(m, p, dt);
   const w = currentWeapon(p);
   if (p.reloadLeft > 0 && w) {
     p.reloadLeft -= dt;
@@ -1267,6 +1408,8 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
       w.mag += n;
       p.ammo[def.ammo] -= n;
       p.reloadLeft = 0;
+      // 병맛 탄약 (E 단계): 새로 채운 탄창에 줄의 맨 앞 특성 (탄창을 다 비우지 않고 갈아도 새 탄창 기준)
+      if (n > 0) w.magTrait = p.ammoQ[def.ammo].shift();
       if (w.trait) w.magsUsed = (w.magsUsed ?? 0) + 1;
     }
   }

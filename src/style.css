@@ -771,3 +771,13 @@ button.primary.loading:disabled { opacity: .85; }
 .fb-host { display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap; }
 .friend-box .sub { margin: 0; }
 .lobby-status.hold b { color: #ffb347; }
+
+/* 병맛 회복 '디톡스 주스' (RC-069): 마시는 동안 화면 초록색 — 경기 화면 위에 덮기만, 누르기는 통과 */
+body.heal-tint::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background: rgba(60, 220, 90, 0.28);
+  pointer-events: none;
+  z-index: 50;
+}

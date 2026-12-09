@@ -299,7 +299,7 @@ export function validateData(d: GameData): string[] {
   errors.push(
     ...validateGear(
       d.gear,
-      { gun: Object.keys(d.items.weapons), melee: Object.keys(d.items.melee).filter((id) => id !== FISTS), fist: [FISTS], vest: Object.keys(d.items.armor), helmet: Object.keys(d.gear?.helmets ?? {}), shoes: Object.keys(d.gear?.shoes ?? {}) },
+      { gun: Object.keys(d.items.weapons), melee: Object.keys(d.items.melee).filter((id) => id !== FISTS), fist: [FISTS], vest: Object.keys(d.items.armor), helmet: Object.keys(d.gear?.helmets ?? {}), shoes: Object.keys(d.gear?.shoes ?? {}), heal: Object.keys(d.items.heals), ammo: Object.keys(d.items.ammo) },
       kinds,
     ),
   );

@@ -9,7 +9,7 @@ import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 import { effectsOf } from './gear.ts';
 
-export const PROTOCOL_VERSION = 20;
+export const PROTOCOL_VERSION = 21;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -96,7 +96,8 @@ export interface LobbyInfo {
 export interface SelfState {
   ack: number;
   /** trait = 내 장비의 특성 (RC-062 — 나에게만 오는 메시지라 넣어도 된다) */
-  weapons: ({ id: string; mag: number; trait?: string } | null)[];
+  /** magTrait = 지금 탄창의 병맛 탄약 특성 (E 단계, RC-069) */
+  weapons: ({ id: string; mag: number; trait?: string; magTrait?: string } | null)[];
   melee: string | null;
   meleeTrait?: string;
   fistTrait?: string;
@@ -111,7 +112,16 @@ export interface SelfState {
   mv?: [number, number];
   slot: number;
   ammo: Record<AmmoType, number>;
+  /** 회복 아이템 개수 — 키는 items.heals id 또는 병맛 회복 특성 id (E 단계) */
   heals: Record<string, number>;
+  /** 병맛 탄약 줄 (탄 종류별, 다음 장전부터 차례로 — E 단계, 있을 때만) */
+  ammoQ?: Partial<Record<AmmoType, string[]>>;
+  /** 쓰는 중인 회복 아이템 키 (E 단계 — 초록 화면 등) */
+  healRef?: string;
+  /** 이동 버프 [배율, 남은 초, 반동 배율, 반동 남은 초] (카페인 — 예측용, 있을 때만) */
+  buff?: [number, number, number, number];
+  /** 시간당 회복 남은 초 (있을 때만) */
+  hot?: number;
   armor: string | null;
   reload: number;
   heal: number;
@@ -234,7 +244,7 @@ export function selfState(p: Player, ack: number): SelfState {
   return {
     ack,
     // 효과용 상태(탄 걸림 남은 발 수·고장 탄창 등)는 보내지 않는다 — 정체만
-    weapons: p.weapons.map((w) => (w ? { id: w.id, mag: w.mag, ...(w.trait ? { trait: w.trait } : {}) } : null)),
+    weapons: p.weapons.map((w) => (w ? { id: w.id, mag: w.mag, ...(w.trait ? { trait: w.trait } : {}), ...(w.magTrait ? { magTrait: w.magTrait } : {}) } : null)),
     melee: p.melee,
     ...(p.meleeTrait ? { meleeTrait: p.meleeTrait } : {}),
     ...(p.fistTrait ? { fistTrait: p.fistTrait } : {}),
@@ -248,6 +258,11 @@ export function selfState(p: Player, ack: number): SelfState {
     slot: p.slot,
     ammo: { ...p.ammo },
     heals: { ...p.heals },
+    // 병맛 회복·탄약 (E 단계) — 나에게만 가는 메시지
+    ...ammoQueue(p),
+    ...(p.healRef && p.healLeft > 0 ? { healRef: p.healRef } : {}),
+    ...(p.buffLeft > 0 || p.afterLeft > 0 ? { buff: [p.buffMul, p.buffLeft, p.afterMul, p.afterLeft] as [number, number, number, number] } : {}),
+    ...(p.hotLeft > 0 ? { hot: r2(p.hotLeft) } : {}),
     armor: p.armor,
     reload: r2(Math.max(0, p.reloadLeft)),
     heal: r2(Math.max(0, p.healLeft)),
@@ -256,6 +271,18 @@ export function selfState(p: Player, ack: number): SelfState {
     vy: r2(p.vy),
     pose: p.pose,
   };
+}
+
+function ammoQueue(p: Player): { ammoQ?: Partial<Record<AmmoType, string[]>> } {
+  const q: Partial<Record<AmmoType, string[]>> = {};
+  let any = false;
+  for (const [k, v] of Object.entries(p.ammoQ) as [AmmoType, string[]][]) {
+    if (v.length) {
+      q[k] = [...v];
+      any = true;
+    }
+  }
+  return any ? { ammoQ: q } : {};
 }
 
 export function results(m: Match): ResultRow[] {
