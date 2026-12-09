@@ -9,7 +9,8 @@
     "historySec": 0.5
   },
   "features": {
-    "postures": true
+    "postures": true,
+    "gear": false
   },
   "audio": {
     "bgm": {

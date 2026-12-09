@@ -11,6 +11,7 @@ import { poseChangeSec, poseDims, posturesOn, resolvePose, POSE_STAND, type Pose
 import { createRng, weightedPick, type Rng } from './rng.ts';
 import { createZone, isOutsideZone, stepZone, type ZoneState } from './zone.ts';
 import { createBrain, thinkBot, type BotBrain } from './bots.ts';
+import { GEAR_RNG_SALT, gearSlotOf, normalTrait, pickTrait } from './gear.ts';
 
 export type { LifeState } from './movement.ts';
 
@@ -38,6 +39,8 @@ export interface PlayerInput {
 export interface WeaponSlot {
   id: string;
   mag: number;
+  /** 병맛 장비 특성 (RC-062, 장비 스위치가 꺼져 있으면 없음) */
+  trait?: string;
 }
 
 export interface Item {
@@ -49,6 +52,11 @@ export interface Item {
   z: number;
   /** 놓인 높이 (층 바닥) */
   y: number;
+  /**
+   * 공개된 특성 — 죽은 사람이 떨어뜨린 장비만 (gear_design §9 Q2). 바닥에서 생긴 장비·바꾸며 내려놓은 장비의 특성은
+   * 여기가 아니라 Match.traits 에만 둔다 → 통신(start.items·itemAdd)에 섞여 나갈 수 없다 (RC-062)
+   */
+  trait?: string;
 }
 
 export interface Player {
@@ -72,6 +80,9 @@ export interface Player {
   weapons: [WeaponSlot | null, WeaponSlot | null];
   /** 근접 무기 칸 (null = 맨손) */
   melee: string | null;
+  /** 근접 무기·주먹의 특성 (RC-062). 주먹 특성은 경기 시작 때 정해지고 모두에게 공개(§4.5 Q3) */
+  meleeTrait: string | null;
+  fistTrait: string | null;
   /** 0·1 = 총 칸, 2 = 근접 칸 */
   slot: 0 | 1 | 2;
   ammo: Record<AmmoType, number>;
@@ -148,12 +159,29 @@ export interface Match {
   players: Player[];
   items: Item[];
   nextItemId: number;
+  /** 아이템 id → 숨은 특성 (RC-062). 아이템 목록과 따로 둬서 통신에 실수로 섞이지 않게 */
+  traits: Map<number, string>;
+  /** 특성·꾸러미 전용 난수 — m.rng 순서를 바꾸지 않는다 (§1.5) */
+  gearRng: Rng;
+  /** 주운 사람에게만 보낼 장비 정체 (서버 room 이 꺼내 보낸다, 사람만) */
+  gearReveals: GearReveal[];
   events: GameEvent[];
   winner: number | null;
   endReason: EndReason | null;
   /** 시작할 때 사람이 있었는가 (봇만의 시뮬레이션에서는 사람 탈락 종료를 쓰지 않는다) */
   hadHumans: boolean;
 }
+
+/** 주운 사람에게만 가는 장비 정체 (RC-062) */
+export interface GearReveal {
+  to: number;
+  kind: ItemKind;
+  ref: string;
+  trait: string;
+}
+
+/** 병맛 장비 B 단계 스위치 (match.features.gear) */
+export const gearOn = (m: Match): boolean => m.data.match.features?.gear === true;
 
 export interface RosterEntry {
   name: string;
@@ -174,8 +202,12 @@ function playerColor(i: number): number {
   return (Math.round(f(0) * 255) << 16) | (Math.round(f(8) * 255) << 8) | Math.round(f(4) * 255);
 }
 
-function addItem(m: Match, kind: ItemKind, ref: string, amount: number, x: number, z: number, y: number, emit: boolean): Item {
+function addItem(m: Match, kind: ItemKind, ref: string, amount: number, x: number, z: number, y: number, emit: boolean, trait?: string, reveal = false): Item {
   const item: Item = { id: m.nextItemId++, kind, ref, amount, x, z, y };
+  if (trait) {
+    m.traits.set(item.id, trait);
+    if (reveal) item.trait = trait;
+  }
   m.items.push(item);
   if (emit) m.events.push({ e: 'itemAdd', item });
   return item;
@@ -185,6 +217,7 @@ function removeItem(m: Match, id: number): void {
   const i = m.items.findIndex((it) => it.id === id);
   if (i >= 0) {
     m.items.splice(i, 1);
+    m.traits.delete(id);
     m.events.push({ e: 'itemDel', id });
   }
 }
@@ -198,18 +231,115 @@ function defaultAmount(m: Match, kind: ItemKind, ref: string): number {
   return 1;
 }
 
+/** 새로 생기는 장비의 특성 (장비 스위치가 꺼져 있거나 특성이 없는 종류면 undefined) */
+function rollTrait(m: Match, kind: ItemKind, ref: string): string | undefined {
+  if (!gearOn(m)) return undefined;
+  const slot = gearSlotOf(kind, ref, FISTS);
+  return slot ? (pickTrait(m.gearRng, m.data.gear, slot, ref) ?? undefined) : undefined;
+}
+
+/**
+ * 바닥 아이템 생성. 매치 난수(m.rng)로 뽑는 것(자리마다 주 아이템 + 총 옆 탄약 ammoWithWeapon 개)은 예전과 똑같고,
+ * 장비 스위치(features.gear)가 켜지면 따로 만든 난수(m.gearRng)로 특성·총 옆 탄약 추가·자리마다 덤(꾸러미)을 더한다 (RC-062, §1.4·§1.8)
+ */
 function spawnLoot(m: Match): void {
   const it = m.data.items;
+  const gear = gearOn(m) ? m.data.gear : null;
+  const g = m.gearRng;
+  /** 장소(건물 번호) → 그 장소의 총 아이템 */
+  const places = new Map<number, Item[]>();
   for (const p of m.map.lootPoints) {
     const [kind, ref] = weightedPick(m.rng, it.spawnWeights).split(':') as [ItemKind, string];
-    addItem(m, kind, ref, defaultAmount(m, kind, ref), p.x, p.z, p.y, false);
+    const main = addItem(m, kind, ref, defaultAmount(m, kind, ref), p.x, p.z, p.y, false, rollTrait(m, kind, ref));
     if (kind === 'weapon') {
       const ammo = it.weapons[ref]!.ammo;
       for (let i = 0; i < it.ammoWithWeapon; i++) {
         addItem(m, 'ammo', ammo, it.ammo[ammo].pickup, p.x + m.rng.range(-0.5, 0.5), p.z + m.rng.range(-0.5, 0.5), p.y, false);
       }
+      if (gear) {
+        const [lo, hi] = gear.loot.ammoWithWeapon;
+        const r = gear.loot.ammoNearM / Math.SQRT2;
+        for (let i = it.ammoWithWeapon, n = g.int(lo, hi + 1); i < n; i++) {
+          addItem(m, 'ammo', ammo, it.ammo[ammo].pickup, p.x + g.range(-r, r), p.z + g.range(-r, r), p.y, false);
+        }
+        // 장소 = 건물 (바깥 흩어진 자리는 장소로 치지 않음 — 외딴 총까지 다 정상이 되면 정상 비율이 너무 높아진다)
+        if (p.b !== undefined) {
+          const list = places.get(p.b);
+          if (list) list.push(main);
+          else places.set(p.b, [main]);
+        }
+      }
+    }
+    if (gear) {
+      const counts = Object.fromEntries(gear.loot.bundleCountWeights.map((w, i) => [String(i), w]));
+      const s = gear.loot.bundleScatter;
+      for (let i = 0, n = Number(weightedPick(g, counts)); i < n; i++) {
+        const [bk, br] = weightedPick(g, gear.loot.bundleWeights).split(':') as [ItemKind, string];
+        let x = p.x + g.range(-s, s);
+        let z = p.z + g.range(-s, s);
+        if (isBlocked(m.map, x, z, 0.15, p.y)) [x, z] = [p.x, p.z];
+        addItem(m, bk, br, defaultAmount(m, bk, br), x, z, p.y, false, rollTrait(m, bk, br));
+      }
     }
   }
+  if (gear) enforceGearRules(m, places);
+}
+
+const rarityOf = (m: Match, trait: string | undefined): string | undefined => (trait ? m.data.gear.traits[trait]?.rarity : undefined);
+
+/** 바닥 생성 규칙 보장 (§1.4): 총이 있는 장소마다 정상 총 1자루 이상, 총 전체 정상 비율 ≥ 최소, 꽝 비율 < 최대 */
+function enforceGearRules(m: Match, places: Map<number, Item[]>): void {
+  const lim = m.data.gear.limits;
+  const toNormal = (item: Item): void => {
+    const n = normalTrait(m.data.gear, 'gun', item.ref);
+    if (n) m.traits.set(item.id, n);
+  };
+  for (const guns of places.values()) if (!guns.some((x) => rarityOf(m, m.traits.get(x.id)) === 'normal')) toNormal(guns[0]!);
+  const guns = m.items.filter((x) => x.kind === 'weapon' && m.traits.has(x.id));
+  if (guns.length === 0) return;
+  const count = (r: string) => guns.filter((x) => rarityOf(m, m.traits.get(x.id)) === r).length;
+  for (const x of guns) {
+    if (count('dud') / guns.length < lim.maxDudShare) break;
+    if (rarityOf(m, m.traits.get(x.id)) === 'dud') toNormal(x);
+  }
+  for (const x of guns) {
+    if (count('normal') / guns.length >= lim.minNormalShare) break;
+    if (rarityOf(m, m.traits.get(x.id)) !== 'normal') toNormal(x);
+  }
+}
+
+/** 바닥 아이템 점검 결과 (§1.4·§1.8, 생성 직후 서버 로그·테스트) */
+export interface LootReport {
+  guns: number;
+  normalShare: number;
+  dudShare: number;
+  perPlayer: { weapon: number; heal: number; armor: number };
+  /** 옆(ammoNearM 안)에 맞는 탄약이 없는 총 */
+  gunsWithoutAmmo: number;
+  /** 규칙을 어긴 것 (빈 배열 = 정상) */
+  problems: string[];
+}
+
+export function lootReport(m: Match): LootReport {
+  const gear = m.data.gear;
+  const guns = m.items.filter((x) => x.kind === 'weapon');
+  const rar = (x: Item) => rarityOf(m, m.traits.get(x.id) ?? x.trait);
+  const share = (r: string) => (guns.length ? guns.filter((x) => rar(x) === r).length / guns.length : 0);
+  const n = Math.max(1, m.players.length);
+  const per = (k: ItemKind) => m.items.filter((x) => x.kind === k).length / n;
+  const near = gear.loot.ammoNearM + 0.01;
+  const gunsWithoutAmmo = guns.filter((w) => {
+    const a = m.data.items.weapons[w.ref]?.ammo;
+    return !m.items.some((x) => x.kind === 'ammo' && x.ref === a && x.y === w.y && (x.x - w.x) ** 2 + (x.z - w.z) ** 2 <= near * near);
+  }).length;
+  const r: LootReport = { guns: guns.length, normalShare: share('normal'), dudShare: share('dud'), perPlayer: { weapon: per('weapon'), heal: per('heal'), armor: per('armor') }, gunsWithoutAmmo, problems: [] };
+  if (gearOn(m)) {
+    if (r.normalShare < gear.limits.minNormalShare) r.problems.push(`정상 총 ${(r.normalShare * 100).toFixed(1)}%`);
+    if (r.dudShare >= gear.limits.maxDudShare) r.problems.push(`꽝 총 ${(r.dudShare * 100).toFixed(2)}%`);
+    for (const k of ['weapon', 'heal', 'armor'] as const) if (r.perPlayer[k] < gear.loot.perPlayer[k]) r.problems.push(`1인당 ${k} ${r.perPlayer[k].toFixed(1)} < ${gear.loot.perPlayer[k]}`);
+  }
+  if (gunsWithoutAmmo > 0) r.problems.push(`탄약 없는 총 ${gunsWithoutAmmo}`);
+  return r;
 }
 
 export function createMatch(seed: number, roster: RosterEntry[], data: GameData): Match {
@@ -248,6 +378,9 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
     players: [],
     items: [],
     nextItemId: 1,
+    traits: new Map(),
+    gearRng: createRng(seed ^ GEAR_RNG_SALT),
+    gearReveals: [],
     events: [],
     winner: null,
     endReason: null,
@@ -274,6 +407,8 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
       pose: POSE_STAND,
       weapons: [null, null],
       melee: null,
+      meleeTrait: null,
+      fistTrait: gearOn(m) ? pickTrait(m.gearRng, data.gear, 'fist', FISTS) : null,
       slot: 0,
       ammo: { light: 0, heavy: 0, shell: 0 },
       heals,
@@ -330,14 +465,15 @@ export function nearestItem(m: Match, p: Player, range: number, filter?: (it: It
   return best;
 }
 
-function dropNear(m: Match, p: Player, kind: ItemKind, ref: string, amount: number): void {
+/** 떨어뜨리기. trait = 장비의 특성(따라간다), reveal = 죽어서 떨어뜨린 장비라 특성을 모두에게 공개 (§9 Q2) */
+function dropNear(m: Match, p: Player, kind: ItemKind, ref: string, amount: number, trait?: string | null, reveal = false): void {
   const s = m.data.match.player.dropScatter;
   for (let attempt = 0; attempt < 6; attempt++) {
     const x = p.x + m.rng.range(-s, s);
     const z = p.z + m.rng.range(-s, s);
     if (!isBlocked(m.map, x, z, 0.3, p.alt) || attempt === 5) {
       const y = attempt === 5 ? p.alt : groundHeight(m.map, x, z, 0.2, p.alt, 0.3);
-      addItem(m, kind, ref, amount, attempt === 5 ? p.x : x, attempt === 5 ? p.z : z, y, true);
+      addItem(m, kind, ref, amount, attempt === 5 ? p.x : x, attempt === 5 ? p.z : z, y, true, trait ?? undefined, reveal);
       return;
     }
   }
@@ -384,15 +520,17 @@ function stepPickup(m: Match, p: Player, dt: number): void {
 
 function takeItem(m: Match, p: Player, it: Item): void {
   const items = m.data.items;
+  const trait = m.traits.get(it.id);
   switch (it.kind) {
     case 'weapon': {
       const cur = p.slot === 2 ? null : p.slot;
       const slotIdx: 0 | 1 = cur !== null && !p.weapons[cur] ? cur : !p.weapons[0] ? 0 : !p.weapons[1] ? 1 : (cur ?? 0);
       const old = p.weapons[slotIdx];
-      if (old) dropNear(m, p, 'weapon', old.id, old.mag);
-      p.weapons[slotIdx] = { id: it.ref, mag: it.amount };
+      if (old) dropNear(m, p, 'weapon', old.id, old.mag, old.trait); // 바꾸며 내려놓은 장비는 계속 숨김
+      p.weapons[slotIdx] = trait ? { id: it.ref, mag: it.amount, trait } : { id: it.ref, mag: it.amount };
       p.slot = slotIdx;
       p.reloadLeft = 0;
+      if (gearOn(m)) takeNearbyAmmo(m, p, it);
       break;
     }
     case 'ammo':
@@ -409,14 +547,36 @@ function takeItem(m: Match, p: Player, it: Item): void {
       p.heals[it.ref] = (p.heals[it.ref] ?? 0) + it.amount;
       break;
     case 'melee':
-      if (p.melee) dropNear(m, p, 'melee', p.melee, 1);
+      if (p.melee) dropNear(m, p, 'melee', p.melee, 1, p.meleeTrait);
       p.melee = it.ref;
+      p.meleeTrait = trait ?? null;
       p.slot = 2;
       p.reloadLeft = 0;
       break;
   }
   removeItem(m, it.id);
   m.events.push({ e: 'pickup', id: p.id, kind: it.kind, ref: it.ref });
+  // 정체는 주운 사람에게만 (봇은 받을 화면이 없다 — 봇 판단에도 쓰지 않음)
+  if (trait && !p.bot) m.gearReveals.push({ to: p.id, kind: it.kind, ref: it.ref, trait });
+}
+
+/** 총을 주우면 가까운 맞는 탄약도 같이 줍는다 (§1.8 제안 A, 가방 한도는 아직 없음) */
+function takeNearbyAmmo(m: Match, p: Player, gun: Item): void {
+  const ammo = m.data.items.weapons[gun.ref]?.ammo;
+  if (!ammo) return;
+  const r = m.data.gear.loot.autoAmmoRange;
+  const reachY = m.data.match.player.pickupHeight;
+  for (const a of m.items.filter((x) => x.kind === 'ammo' && x.ref === ammo && Math.abs(x.y - gun.y) <= reachY && (x.x - gun.x) ** 2 + (x.z - gun.z) ** 2 <= r * r)) {
+    p.ammo[ammo] += a.amount;
+    removeItem(m, a.id);
+  }
+}
+
+/** 주운 사람에게 보낼 정체를 꺼낸다 (서버 room 이 틱마다) */
+export function drainGearReveals(m: Match): GearReveal[] {
+  const out = m.gearReveals;
+  m.gearReveals = [];
+  return out;
 }
 
 function startReload(m: Match, p: Player): void {
@@ -474,13 +634,15 @@ function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: str
   if (killer && killer !== victim) killer.kills++;
   m.events.push({ e: 'kill', victim: victim.id, killer: killer?.id ?? null, weapon, ...(head ? { head: true } : {}) });
   // 소지품을 그 자리에 떨어뜨린다
-  for (const w of victim.weapons) if (w) dropNear(m, victim, 'weapon', w.id, w.mag);
+  // 죽어서 떨어진 장비는 특성 공개 (§9 Q2)
+  for (const w of victim.weapons) if (w) dropNear(m, victim, 'weapon', w.id, w.mag, w.trait, true);
   for (const [ammo, n] of Object.entries(victim.ammo)) if (n > 0) dropNear(m, victim, 'ammo', ammo, n);
   for (const [ref, n] of Object.entries(victim.heals)) if (n > 0) dropNear(m, victim, 'heal', ref, n);
   if (victim.armor) dropNear(m, victim, 'armor', victim.armor, 1);
-  if (victim.melee) dropNear(m, victim, 'melee', victim.melee, 1);
+  if (victim.melee) dropNear(m, victim, 'melee', victim.melee, 1, victim.meleeTrait, true);
   victim.weapons = [null, null];
   victim.melee = null;
+  victim.meleeTrait = null;
   victim.armor = null;
 }
 

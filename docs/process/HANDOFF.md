@@ -10,7 +10,7 @@
 - 이전 PC 의 Claude 메모리는 따라오지 않는다 — 필요한 규칙은 모두 `CLAUDE.md` 에 옮겨 두었다
 - 이전 게임 백업 `../claude_game_bungbung/` 은 원래 PC 에만 있다 (저장소에 없음, 이 게임과 무관)
 
-## 현재 상태 (2026-12-09, v0.5, 마지막 변경 RC-061 전체 화면)
+## 현재 상태 (2026-12-09, v0.5, 마지막 변경 RC-062 병맛 장비 공통 구조)
 | 영역 | 상태 |
 |---|---|
 | 첫 화면 | 로딩 화면(index.html 인라인 CSS) → 전장 인트로(사용자가 준 실사풍 그림 `public/images/splash_battle.webp` + 천천히 줌·섬광·먼지·비네팅·필름 그레인, 약 3초·누르면 넘어감, 로고가 패널 자리로 이동) → **2.5D 장면 배경**(RC-055: 하늘·먼 섬·가까운 소품 3겹이 마우스에 따라 시차 이동, 첫 화면·회원 메인·대기실 — `public/images/bg/`) → 게스트 첫 화면(RC-051: 왼쪽 정렬 패널·🎲 혈압마라톤식 랜덤 닉네임·글자 수·접속 중 스피너, 오른쪽 위 서버 상태·음소거, 오른쪽 아래 새 소식·버전·개인정보/약관/문의). **배경음악** 콘셉트 6곡 × 페이지 3곳(첫 화면·회원 메인·대기실), 어드민 '음악' 탭에서 선택(재배포 없이 `/api/status` 로 적용) |
@@ -28,8 +28,8 @@
 | 렌더링 | ACES 톤매핑·sRGB·하늘 돔+구름+지평선 먼 섬 띠(`sky.ts`, 안개 색 = 지평선 색, 띠 RC-055)·코드로 만든 하늘 환경맵·해(플레이어 주변 그림자, 1칸 맞춤)+반구광+옅은 보조광 (`lighting.ts`). 화질 낮음/중간/높음 + 개별 옵션(`gfx_presets.ts`), 높음은 주변광 차폐 후처리(`post.ts`). FPS 표시 `?fps`(`perf_overlay.ts`) |
 | 회원 | 이메일 인증번호 가입·로그인(아이디/이메일)·아이디 찾기·비밀번호 재설정 (`/api/auth/*`, D-013). 게스트도 가능. 회원 경기 기록(판수·1등·처치·최고 순위 + 최근 20판, RC-040) — 게임 '내 계정'·어드민 '회원' 탭(관리자 비밀번호 초기화 = 재설정 링크, 비밀번호는 안 보임). 저장: `DATABASE_URL` 이 있으면 Neon Postgres(RC-041, D-019), 없으면 `.data/accounts.json`. Render 에 `DATABASE_URL` 연결됨(2026-12-08, 마이그레이션 001·002 — RC-045). 메일: `MAIL_PROVIDER`(brevo|resend)·`MAIL_API_KEY`·`MAIL_FROM` 이 있으면 실제 발송(RC-046, D-021), 없으면 서버 콘솔(개발 중엔 화면에도 인증번호) |
 | 상점 | 로그인 → 메인 화면(home.ts, 사이드바 오른쪽 맨 위 가로 막대에 게임 이름, 위아래 끝까지 이어진 왼쪽 사이드바: 맨 위 GAME START · 가운데 🛒 상점 · 아래 ⚙️ 설정·👤 내 계정). 경기 보상 코인(참가·처치·순위, 90초 전 이탈 0, `data/economy.json`) → 스킨 11종(모두 기본 캐릭터로 시작, 체형·얼굴·머리·옷 종류·모자·하네스·탄입대·권총집 등 — `outfit.ts`) 구매·장착, 캐릭터 카드 + 3D 미리보기. 장착 스킨은 경기에서 다른 사람에게도 보인다 (D-014) |
-| 네트워크 | 프로토콜 v14 (RC-059: 지연 보정 — input.vt·ping/pong, 서버가 0.5초 위치 기록에서 쏜 사람이 보던 시점으로 되돌려 판정, 상한 min(0.35초, 핑+0.18) / RC-058: SelfState.pick / RC-056: shot 사건 part·kill 사건 head / RC-055: 행동 attack = 클릭 한 번 / RC-054: input.pose·snap 사람마다 11칸(+pose)·SelfState.pose / v9 까지: roster.skin, reward 메시지, hello.token = 회원 토큰, snap 에 조준 상하 각, hello.client = 웹/앱·PC/모바일, lobby·roster 에 client, input.pitch, SelfState.vy). 30Hz 틱 / 15Hz 스냅숏, 예측·보정·보간. 큰 메시지만 압축 |
-| 검증 | `npm run check` 통과(테스트 231개, 2026-12-09), 봇 100명 시뮬 9~10분·틱당 0.05~0.1ms, 연기 테스트 점프 1.07m, 브라우저 rAF JS 약 9ms, LAN 접속 확인(`npm start` + 방화벽 Node 허용) |
+| 네트워크 | 프로토콜 v15 (RC-062: `gear{kind,ref,trait}` 주운 사람에게만·SelfState 장비 특성·roster.fist·죽어서 떨어진 장비만 item.trait / RC-059: 지연 보정 — input.vt·ping/pong, 서버가 0.5초 위치 기록에서 쏜 사람이 보던 시점으로 되돌려 판정, 상한 min(0.35초, 핑+0.18) / RC-058: SelfState.pick / RC-056: shot 사건 part·kill 사건 head / RC-055: 행동 attack = 클릭 한 번 / RC-054: input.pose·snap 사람마다 11칸(+pose)·SelfState.pose / v9 까지: roster.skin, reward 메시지, hello.token = 회원 토큰, snap 에 조준 상하 각, hello.client = 웹/앱·PC/모바일, lobby·roster 에 client, input.pitch, SelfState.vy). 30Hz 틱 / 15Hz 스냅숏, 예측·보정·보간. 큰 메시지만 압축 |
+| 검증 | `npm run check` 통과(테스트 244개, 2026-12-09), 봇 100명 시뮬 9~10분·틱당 0.05~0.1ms, 연기 테스트 점프 1.07m, 브라우저 rAF JS 약 9ms, LAN 접속 확인(`npm start` + 방화벽 Node 허용) |
 
 ### 사람이 아직 확인 못 한 것
 - **RC-016 시점 체감** — 실제 마우스로 움직임이 자연스러운지, 기본 감도(1.00× = 0.0025 rad/px)가 적당한지, 옆에서 본 캐릭터 고개·총 각도. 3인칭 실내 카메라, 점프 체감 — **실제 플레이 필요**
@@ -46,6 +46,7 @@
 - ✅ 2.5D 배경(RC-055): 사용자가 준 그림 4장을 넣음(D-005 예외). 더 큰 그림을 받으면 `python3 scripts/make_bg_layers.py <원본 폴더>`(파일 이름은 `docs/design/bg_image_prompts.md`) → 장면 배치는 `splash.ts` SCENE_LAYERS
 - ◐ 주먹 연타(RC-055) 구현 — 👤 실제 PC·휴대폰 손맛 확인 대기
 - ◐ **A2b 이동·줍기·무기 보정(RC-058, 사용자 추가 단계)** — 👤 실제 PC·휴대폰 달리기 체감 확인 대기
+- ◐ **B 장비 공통(RC-062)** — `features.gear` 스위치로 **꺼 둔 채** main. 켜면 특성(정상·병맛·희귀·꽝, 효과는 C 단계부터)·자리마다 덤·총 옆 탄약 1~2·총 주우면 탄약 자동 줍기·주운 사람에게만 정체·죽어서 떨어진 장비 공개. 👤 확인 대기. 다음은 **DB 003·004**(database.md — 경기·코인 표) 또는 **C 무기 접두사 효과**
 - ◐ **조준점 고르기(RC-060)·전체 화면(RC-061)** — 👤 실제 화면에서 조준점이 잘 보이는지, 휴대폰에서 전체 화면이 켜지는지(아이폰은 '홈 화면에 추가' 안내) 확인 대기
 - ◐ **A3 지연 보정(RC-059)** — 👤 배포 주소에서 움직이는 적이 조준점대로 맞는지 확인 대기. 다음은 **B 장비 공통**(`gear_design.md` §1·§10 — data/gear.json·특성·주운 사람에게만 gear 메시지·바닥 생성)
 - ◐ **A2 피격 부위(RC-056) 구현 — 👤 사용자 확인 대기**. 봇 명중률이 떨어져 자기장 사망이 늘었다(`docs/areas/bots.md` B13)
@@ -74,10 +75,11 @@
 - 총알 광선(`raycast`)은 경사로(계단)를 통과한다
 - 이동은 세로 속도 `vy` 를 갖는다(0 = 서 있음). 클라 예측 보정에 `me.vy` 가 필요 — Body 에 필드를 더하면 SelfState 에도 넣을 것
 - 스냅숏의 '든 것' 번호는 `protocol.weaponIndex()` = 총 id 다음 근접 id 순서. `data/items.json` 의 순서를 바꾸면 클라이언트도 같이 배포
-- 프로토콜을 바꾸면 `PROTOCOL_VERSION` 을 올린다 (지금 14). `scripts/smoke.ts` 의 hello 버전도 같이
+- 프로토콜을 바꾸면 `PROTOCOL_VERSION` 을 올린다 (지금 15). `scripts/smoke.ts` 의 hello 버전도 같이
 - 자세(RC-054): 판정·예측이 쓰는 키·눈높이는 `poseDims(cfg, pose)` 로만 얻을 것(`cfg.eyeHeight`·`cfg.height` 를 직접 쓰면 앉은·엎드린 사람에게 틀림). 자세를 바꾸는 규칙은 `resolvePose` 하나를 서버(`match.ts`)와 화면(`main.ts` sendInput)이 같이 쓴다 — 한쪽만 바꾸면 예측이 어긋남. 충돌 높이는 일부러 자세와 무관. 엎드린 몸을 눕히는 회전은 `world.ts`(PRONE_BACK·PRONE_LIFT), 팔다리는 `humanoid.ts` applyStance. 새 기능 단계는 `match.features.*` 스위치로 끄고 켠다(화면도 읽으므로 재배포 범위)
 - 첫 화면(RC-051): 배경음악 선택은 화면이 **번들이 아니라 `/api/status`** 로 받는다(그래서 `match.audio` 는 live 범위) — 화면 코드에서 `DATA.match.audio` 를 직접 쓰지 말 것. 곡을 더하면 `src/core/music_catalog.ts` MUSIC_TRACKS + `src/client/music.ts` TRACKS(같은 id, 테스트가 잡음). 랜덤 닉네임은 `nickname.ts`(12자 이하 — 테스트), 새 소식은 `news.ts` 손으로. 공유 그림은 로고·그림을 바꾸면 `node scripts/make_og.mjs` 다시. og:url 은 배포 주소 고정(주소가 바뀌면 index.html)
 - 피격 부위(RC-056): 판정 모양은 `src/core/hitbox.ts` 하나(서버 fire·화면 crosshairAim·`?hitbox` 디버그가 같이 씀). 뼈대 좌표는 humanoid.ts 대표 자세에 맞춘 모양 값 — 캐릭터 비율·총 든 자세·엎드린 배치(world.ts PRONE_BACK)를 바꾸면 여기도 같이, `?hitbox` 로 눈으로 확인. 굵기·부위 배율은 `match.player.hitbox`(화면도 읽음 → 재배포). 무기 피해는 `headDamage`(머리 기준). 헬멧은 D 단계 — `match.ts` hitPart 의 `helmet` 자리
+- 병맛 장비(RC-062): 바닥 아이템의 특성은 `Match.traits`(Map) 에만 — `Item.trait` 는 **죽어서 떨어진(공개된) 장비만**. 새 통신 메시지에 아이템을 실을 때 `m.traits` 를 섞지 말 것(테스트 '줍기 전 정체는 통신에 없다'가 잡음). 특성·꾸러미는 `m.gearRng`(시드 ^ GEAR_RNG_SALT) — `m.rng` 를 쓰면 아이템 위치·봇 난수가 바뀜. 정체는 `m.gearReveals` → room 이 그 사람 연결로만 `gear` 메시지. 봇 코드에서 `m.traits` 금지(B15)
 - 지연 보정(RC-059): 사격 판정은 `rewound(m, o, rewind)` 의 상태를 쓴다 — 새 판정(부위·자세 등)을 더할 때 그 값이 `m.hist` 기록(HIST_FIELDS)에도 있어야 되돌린 판정에 반영됨. 보간 시간은 `lagComp.interpSec` 하나를 화면·서버가 같이 씀
 - 이동 규칙(RC-058): 속도는 `movement.ts` moveDirMul(바라보는 방향 `yaw` 를 MoveIntent 로) — 서버(`match.ts`)와 예측(`main.ts` Pending.yaw·picking)이 같은 값을 넘겨야 어긋나지 않음. 줍기는 바로가 아니라 `startPickup`→`stepPickup`(테스트에서 바로 줍게 하려면 여러 틱 돌리기), 총을 손에 쥐어 바로 쏘는 테스트는 `p.drawnId = id` 로 꺼내기 시간 건너뜀
 - 근접 클릭(RC-055): 클릭은 `attack` 행동(input.ts mousedown·touch.ts 사격 버튼)으로 보내고 서버는 `tapPending`(최대 1)·`tapReadyAt` 으로 처리. 누르고 있기(`inp.fire`) 길은 봇이 쓰므로 바꾸면 봇 동작·sim 기준선이 바뀐다. 화면은 클릭 즉시 휘두르고(main.ts predictSwing) 서버 melee 사건과 0.7초 안에서 짝지음

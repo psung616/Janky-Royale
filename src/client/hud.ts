@@ -2,6 +2,7 @@
  * DOM HUD: 체력·무기·소지품·자기장 안내·처치 기록·미니맵·전체 지도.
  */
 import type { GameData } from '../core/data.ts';
+import { traitDisplayName } from '../core/gear.ts';
 import type { Item } from '../core/match.ts';
 import type { MapData } from '../core/map.ts';
 import type { ClientInfo, SelfState } from '../core/protocol.ts';
@@ -215,7 +216,7 @@ export class Hud {
         .map((w, i) => {
           if (!w) return `<div class="slot${i === me.slot ? ' on' : ''}"><b>${i + 1}</b><span class="empty">빈 칸</span></div>`;
           const def = items.weapons[w.id]!;
-          return `<div class="slot${i === me.slot ? ' on' : ''}"><b>${i + 1}</b><span style="color:${def.color}">${def.name}</span><em>${w.mag}<small> / ${me.ammo[def.ammo]}</small></em></div>`;
+          return `<div class="slot${i === me.slot ? ' on' : ''}"><b>${i + 1}</b><span style="color:${this.gearColor(w.trait, def.color)}">${escapeHtml(traitDisplayName(this.data.gear, w.trait, def.name))}</span><em>${w.mag}<small> / ${me.ammo[def.ammo]}</small></em></div>`;
         })
         .join('') + this.meleeSlot(me));
       const armor = me.armor ? items.armor[me.armor]!.name : '방어구 없음';
@@ -267,7 +268,14 @@ export class Hud {
 
   private meleeSlot(me: SelfState): string {
     const def = this.data.items.melee[me.melee ?? 'fists']!;
-    return `<div class="slot melee${me.slot === 2 ? ' on' : ''}"><b>3</b><span style="color:${def.color}">${def.name}</span></div>`;
+    const trait = me.melee ? me.meleeTrait : me.fistTrait;
+    return `<div class="slot melee${me.slot === 2 ? ' on' : ''}"><b>3</b><span style="color:${this.gearColor(trait, def.color)}">${escapeHtml(traitDisplayName(this.data.gear, trait, def.name))}</span></div>`;
+  }
+
+  /** 병맛 장비 이름 색: 정상이면 원래 색, 아니면 등급 색 (RC-062) */
+  private gearColor(trait: string | undefined, base: string): string {
+    const t = trait ? this.data.gear.traits[trait] : undefined;
+    return t && t.rarity !== 'normal' ? this.data.gear.rarities[t.rarity].color : base;
   }
 
   /** 명중 표시: 몸 흰색 · 머리 주황 · 처치 빨강, 맞을 때마다 살짝 커졌다 줄어든다 (RC-031) */

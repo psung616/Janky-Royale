@@ -10,6 +10,7 @@
 import '../style.css';
 import * as THREE from 'three';
 import { DATA } from '../core/data.ts';
+import { traitDisplayName } from '../core/gear.ts';
 import { generateMap, hasLineOfSight, raycast, rayCylinder, type MapData } from '../core/map.ts';
 import { LEAVE_WEAPON, type EndReason, type Item } from '../core/match.ts';
 import { stepBody, type Body } from '../core/movement.ts';
@@ -899,6 +900,14 @@ net.onMessage = (msg) => {
         p.textContent = text;
         results.querySelector('table')?.before(p);
       } else showToast(text);
+      break;
+    }
+    case 'gear': {
+      // 주운 장비의 정체 (RC-062). 줍기 카드(2초)·인벤토리는 F 단계 — 지금은 짧은 알림만
+      const t = DATA.gear.traits[msg.trait];
+      if (!t || t.rarity === 'normal') break;
+      const base = msg.kind === 'weapon' ? DATA.items.weapons[msg.ref]?.name : DATA.items.melee[msg.ref]?.name;
+      showToast(`${DATA.gear.rarities[t.rarity].name}! ${traitDisplayName(DATA.gear, msg.trait, base ?? msg.ref)} — ${t.desc}`);
       break;
     }
   }

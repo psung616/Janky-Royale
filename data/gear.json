@@ -1,0 +1,518 @@
+{
+  "_note": "병맛 장비 (gear_design.md §1·§4). 특성 = 장비 하나하나의 정체. B 단계(RC-062)는 구조·뽑기·공개 규칙만, 효과(effects)는 C 단계부터 적용. 무게는 같은 장비 종류 안에서 상대값",
+  "rarities": {
+    "normal": {
+      "name": "정상",
+      "color": "#ffffff"
+    },
+    "silly": {
+      "name": "병맛",
+      "color": "#b98cff"
+    },
+    "rare": {
+      "name": "희귀",
+      "color": "#ffc93c"
+    },
+    "dud": {
+      "name": "꽝",
+      "color": "#ff5a5a"
+    }
+  },
+  "limits": {
+    "minNormalShare": 0.5,
+    "maxDudShare": 0.01
+  },
+  "loot": {
+    "bundleCountWeights": [
+      50,
+      38,
+      12
+    ],
+    "bundleWeights": {
+      "ammo:light": 12,
+      "ammo:heavy": 11,
+      "ammo:shell": 7,
+      "heal:bandage": 6,
+      "heal:medkit": 2,
+      "armor:vest1": 2,
+      "armor:vest2": 1
+    },
+    "bundleScatter": 0.45,
+    "ammoWithWeapon": [
+      1,
+      2
+    ],
+    "ammoNearM": 0.8,
+    "autoAmmoRange": 1.5,
+    "perPlayer": {
+      "weapon": 8,
+      "heal": 6,
+      "armor": 2
+    }
+  },
+  "traits": {
+    "gun.normal": {
+      "name": "",
+      "rarity": "normal",
+      "on": "gun",
+      "weight": 53.047,
+      "effects": {},
+      "desc": ""
+    },
+    "gun.defense_scandal": {
+      "name": "방산비리",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 3.885,
+      "effects": {
+        "jamEvery": [
+          2,
+          5
+        ],
+        "jamFixSec": 1.5,
+        "damageMul": 1.15
+      },
+      "desc": "납품 검수는 통과했습니다"
+    },
+    "gun.kingbat": {
+      "name": "킹받는",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 2.775,
+      "effects": {
+        "fixedDamage": 1,
+        "infiniteAmmo": true,
+        "soundOverride": "boing"
+      },
+      "desc": "맞는 사람만 킹받음"
+    },
+    "gun.customs": {
+      "name": "통관 대기 중",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 2.775,
+      "effects": {
+        "useDelaySec": 3,
+        "damageMul": 1.2
+      },
+      "desc": "개인통관고유부호를 입력해 주세요"
+    },
+    "gun.returned": {
+      "name": "반품 들어온",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 3.33,
+      "effects": {
+        "breakAfterMags": [
+          3,
+          5
+        ],
+        "reloadMul": 0.7
+      },
+      "desc": "단순 변심 반품, 사용감 있음"
+    },
+    "gun.ai_made": {
+      "name": "AI가 만든",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 2.775,
+      "effects": {
+        "spreadMul": 1.4,
+        "intervalMul": 0.87
+      },
+      "desc": "총열이 두 개로 보이는 건 기분 탓"
+    },
+    "gun.gym_rat": {
+      "name": "헬창 전용",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 2.775,
+      "effects": {
+        "bloomPerShot": 0.15,
+        "damageMul": 1.25
+      },
+      "desc": "3대 500 미만 사용 금지",
+      "refs": [
+        "smg",
+        "rifle"
+      ]
+    },
+    "gun.gacha": {
+      "name": "확률형",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 2.775,
+      "effects": {
+        "randomDamage": [
+          0.5,
+          1.5
+        ]
+      },
+      "desc": "SSR 뜰 때까지 쏩니다"
+    },
+    "gun.budget": {
+      "name": "가성비",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 3.33,
+      "effects": {
+        "damageMul": 0.8,
+        "magMul": 1.5
+      },
+      "desc": "싼 맛에 쏘는 거죠"
+    },
+    "gun.free_trial": {
+      "name": "무료체험 중인",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 2.775,
+      "effects": {
+        "firstMagDamageMul": 1.3,
+        "afterFirstMagDamageMul": 0.7
+      },
+      "desc": "체험 기간이 곧 종료됩니다"
+    },
+    "gun.leaky": {
+      "name": "1초당 -1발",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 1.665,
+      "effects": {
+        "magDrainPerSec": 1,
+        "damageMul": 1.35
+      },
+      "desc": "숨만 쉬어도 탄이 샌다",
+      "refs": [
+        "pistol",
+        "smg",
+        "rifle"
+      ]
+    },
+    "gun.kill_reload": {
+      "name": "킬하면 장전끝",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 1.665,
+      "effects": {
+        "reloadMul": 1.5,
+        "refillOnKill": true
+      },
+      "desc": "장전은 킬로 하는 것"
+    },
+    "gun.wont_hit": {
+      "name": "명중할것같냐?",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 1.665,
+      "effects": {
+        "spreadMul": 2,
+        "damageMul": 1.4
+      },
+      "desc": "응 안 맞아",
+      "refs": [
+        "pistol",
+        "smg",
+        "shotgun"
+      ]
+    },
+    "gun.drop_by": {
+      "name": "온김에 맞고감",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 1.665,
+      "effects": {
+        "damageMul": 0.85,
+        "revealOnHitSec": 3
+      },
+      "desc": "왔으면 맞고 가야지"
+    },
+    "gun.please": {
+      "name": "쏘지마요제발...",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 1.665,
+      "effects": {
+        "loudMul": 2,
+        "damageMul": 1.25,
+        "soundOverride": "plead"
+      },
+      "desc": "총도 무서워요"
+    },
+    "gun.big_bro": {
+      "name": "형님",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 1.11,
+      "effects": {
+        "holdSpeedMul": 0.95,
+        "damageMul": 1.2
+      },
+      "desc": "형님 나가신다"
+    },
+    "gun.little_bro": {
+      "name": "동생",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 1.11,
+      "effects": {
+        "damageMul": 0.9,
+        "intervalMul": 0.83
+      },
+      "desc": "형 따라왔어요"
+    },
+    "gun.squishy": {
+      "name": "물렁",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 1.11,
+      "effects": {
+        "damageMul": 0.5,
+        "knockbackM": 1
+      },
+      "desc": "말랑말랑 제압용",
+      "refs": [
+        "pistol",
+        "shotgun"
+      ]
+    },
+    "gun.swap_spot": {
+      "name": "자리바꿔줄게",
+      "rarity": "silly",
+      "on": "gun",
+      "weight": 0.555,
+      "effects": {
+        "damageMul": 0.7,
+        "swapOnHitChance": 0.1
+      },
+      "desc": "거기 좋아 보이네",
+      "refs": [
+        "pistol"
+      ]
+    },
+    "gun.alzal": {
+      "name": "알잘딱깔센",
+      "rarity": "rare",
+      "on": "gun",
+      "weight": 1.665,
+      "effects": {
+        "damageMul": 0.6,
+        "magMul": 0.7,
+        "intervalMul": 1.2,
+        "headAlways": true
+      },
+      "desc": "알아서 잘 딱 깔끔하고 센스있게 머리만",
+      "refs": [
+        "pistol",
+        "smg",
+        "rifle",
+        "shotgun"
+      ]
+    },
+    "gun.peak_form": {
+      "name": "폼 미친",
+      "rarity": "rare",
+      "on": "gun",
+      "weight": 3.33,
+      "effects": {
+        "damageMul": 1.1,
+        "intervalMul": 0.91,
+        "magMul": 1.1,
+        "reloadMul": 0.91,
+        "spreadMul": 0.91,
+        "rangeMul": 1.1
+      },
+      "desc": "오늘 폼 미쳤다"
+    },
+    "gun.full_kit": {
+      "name": "★풀템★",
+      "rarity": "rare",
+      "on": "gun",
+      "weight": 1.665,
+      "effects": {
+        "magMul": 1.5,
+        "reloadMul": 0.7,
+        "damageMul": 1.1
+      },
+      "desc": "이게 진짜 풀템이지"
+    },
+    "gun.display": {
+      "name": "전시용",
+      "rarity": "dud",
+      "on": "gun",
+      "weight": 0.333,
+      "effects": {
+        "cannotFire": true
+      },
+      "desc": "꽝! 매장 전시 상품입니다"
+    },
+    "gun.backwards": {
+      "name": "거꾸로 조립된",
+      "rarity": "dud",
+      "on": "gun",
+      "weight": 0.333,
+      "effects": {
+        "reverseFire": true
+      },
+      "desc": "꽝! 설명서를 거꾸로 봤습니다"
+    },
+    "gun.zone_guide": {
+      "name": "자기장 안내견",
+      "rarity": "dud",
+      "on": "gun",
+      "weight": 0.222,
+      "effects": {
+        "teleportOnPickup": 3
+      },
+      "desc": "꽝! 안전한 곳으로 모셔다 드립니다"
+    },
+    "melee.normal": {
+      "name": "",
+      "rarity": "normal",
+      "on": "melee",
+      "weight": 55.625,
+      "effects": {},
+      "desc": ""
+    },
+    "melee.kingbat": {
+      "name": "킹받는",
+      "rarity": "silly",
+      "on": "melee",
+      "weight": 7.5,
+      "effects": {
+        "fixedDamage": 1,
+        "intervalMul": 0.5,
+        "soundOverride": "boing"
+      },
+      "desc": "아프진 않은데 기분 나쁨"
+    },
+    "melee.gym_rat": {
+      "name": "헬창 전용",
+      "rarity": "silly",
+      "on": "melee",
+      "weight": 7.5,
+      "effects": {
+        "intervalMul": 1.3,
+        "damageMul": 1.4
+      },
+      "desc": "한 방에 보내 드림"
+    },
+    "melee.returned": {
+      "name": "반품 들어온",
+      "rarity": "silly",
+      "on": "melee",
+      "weight": 7.5,
+      "effects": {
+        "breakAfterHits": 10,
+        "damageMul": 1.2
+      },
+      "desc": "사용감 있음"
+    },
+    "melee.drop_by": {
+      "name": "온김에 맞고감",
+      "rarity": "silly",
+      "on": "melee",
+      "weight": 7.5,
+      "effects": {
+        "damageMul": 0.9,
+        "knockbackM": 2
+      },
+      "desc": "홈런!"
+    },
+    "melee.gacha": {
+      "name": "확률형",
+      "rarity": "silly",
+      "on": "melee",
+      "weight": 7.5,
+      "effects": {
+        "randomDamage": [
+          0.5,
+          1.5
+        ]
+      },
+      "desc": "오늘의 운세"
+    },
+    "melee.peak_form": {
+      "name": "폼 미친",
+      "rarity": "rare",
+      "on": "melee",
+      "weight": 6.25,
+      "effects": {
+        "damageMul": 1.1,
+        "intervalMul": 0.91,
+        "rangeMul": 1.1
+      },
+      "desc": "오늘 폼 미쳤다"
+    },
+    "melee.styrofoam": {
+      "name": "스티로폼",
+      "rarity": "dud",
+      "on": "melee",
+      "weight": 0.625,
+      "effects": {
+        "fixedDamage": 0
+      },
+      "desc": "꽝! 연극 소품입니다"
+    },
+    "fist.normal": {
+      "name": "맨주먹",
+      "rarity": "normal",
+      "on": "fist",
+      "weight": 56.25,
+      "effects": {},
+      "desc": ""
+    },
+    "fist.cotton": {
+      "name": "솜주먹",
+      "rarity": "silly",
+      "on": "fist",
+      "weight": 12.5,
+      "effects": {
+        "damageMul": 0.5,
+        "knockbackM": 1.5
+      },
+      "desc": "푹신푹신"
+    },
+    "fist.stone": {
+      "name": "돌주먹",
+      "rarity": "silly",
+      "on": "fist",
+      "weight": 12.5,
+      "effects": {
+        "intervalMul": 1.2,
+        "damageMul": 1.5
+      },
+      "desc": "동네에서 좀 놀았음"
+    },
+    "fist.nyang": {
+      "name": "냥냥펀치",
+      "rarity": "silly",
+      "on": "fist",
+      "weight": 12.5,
+      "effects": {
+        "damageMul": 0.6,
+        "intervalMul": 0.5
+      },
+      "desc": "냥냥냥냥"
+    },
+    "fist.nuke": {
+      "name": "핵주먹",
+      "rarity": "rare",
+      "on": "fist",
+      "weight": 5.625,
+      "effects": {
+        "damageMul": 2
+      },
+      "desc": "왕년에 챔피언"
+    },
+    "fist.cast": {
+      "name": "깁스한",
+      "rarity": "dud",
+      "on": "fist",
+      "weight": 0.625,
+      "effects": {
+        "fixedDamage": 1
+      },
+      "desc": "꽝! 전치 3주"
+    }
+  }
+}

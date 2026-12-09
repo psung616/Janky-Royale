@@ -66,7 +66,8 @@ export interface MapData {
   obstacles: Obstacle[];
   buildings: Building[];
   towns: { x: number; z: number; name: string; kind: TownKind; r: number }[];
-  lootPoints: { x: number; z: number; y: number }[];
+  /** 파밍 자리. b = 건물 번호(바깥 자리는 없음) — 장소마다 정상 총 보장에 씀 (RC-062) */
+  lootPoints: { x: number; z: number; y: number; b?: number }[];
   cellSize: number;
   cols: number;
   cells: number[][];
@@ -411,7 +412,7 @@ export function generateMap(seed: number, cfg: MatchConfig['map']): MapData {
     if (!fits) floors = 1;
     const b: Building = { kind, x: spot.x, z: spot.z, hw, hd, floors, floorH: k.floorH, h: floors * k.floorH, style, axis, front, stairs: fits, stair: null, doors: [] };
     const idx = map.buildings.push(b) - 1;
-    for (const p of addBuilding(b, idx, (o) => insert(map, o), rng, cfg)) map.lootPoints.push(p);
+    for (const p of addBuilding(b, idx, (o) => insert(map, o), rng, cfg)) map.lootPoints.push({ ...p, b: idx });
   };
   const pickBuilding = (mix: Partial<Record<BuildingKind, number>>): BuildingKind => {
     const entries = Object.entries(mix) as [BuildingKind, number][];

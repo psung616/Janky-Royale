@@ -1,7 +1,7 @@
 # 아키텍처
 
 ```
-data/            밸런스 JSON (match·items·bots·economy) + bot_brain.json(봇 MLP 가중치, 학습 결과 — RC-036)
+data/            밸런스 JSON (match·items·bots·economy·gear(병맛 장비 특성·파밍 꾸러미, RC-062)) + bot_brain.json(봇 MLP 가중치, 학습 결과 — RC-036)
 src/branding.ts  게임 이름 (한 곳)
 src/core/        순수 게임 로직 — 서버·클라이언트 공유 (DOM·Node 금지, tsconfig.core.json 으로 강제)
   data.ts        JSON 로드 + 타입 + 검증, 봇 이름(botName)
@@ -13,6 +13,7 @@ src/core/        순수 게임 로직 — 서버·클라이언트 공유 (DOM·N
   movement.ts    stepBody — 걷기·달리기·점프·중력 낙하·계단·강하/착지. 서버와 클라 예측이 같이 쓴다
   posture.ts     자세(서기·앉기·엎드리기) 수치·규칙 resolvePose — 서버·예측 공통 (RC-054)
   hitbox.ts      피격 부위 캡슐(머리·몸통·팔·다리)·광선 판정 — 서버 사격·화면 조준점·?hitbox 공통 (RC-056)
+  gear.ts        병맛 장비 특성 정의·뽑기(따로 만든 난수)·이름·gear.json 검사 (RC-062). 비밀은 '어느 바닥 아이템이 어떤 특성인지'뿐 → Match.traits(아이템 목록과 따로)
   zone.ts        자기장 단계·축소
   match.ts       매치 상태·1틱 진행(stepMatch)·3D 사격(헤드샷)·근접·피해·줍기(같은 층)·회복·사망·승패·나가기
   bots.ts        봇 AI (매치 RNG 사용 → 결정론). 문 경유 경로, 3D 시야, 위아래 조준.
@@ -96,11 +97,11 @@ tests/server/    Vitest (auth.test.ts, admin.test.ts — 서버 tsconfig 로 타
 수송기 이동 → 봇 생각(입력 채움) → 플레이어별: 액션(줍기·장전·회복·교체·점프) → 이동(stepBody) → 타이머 → 사격·근접 → 자기장 진행·피해 → 종료 판정(생존자 1명 이하 또는 사람 전원 탈락).
 이벤트(`shot`·`melee`·`hit`·`kill`·`itemAdd/Del`·`zone`·`jump`·`land`…)는 `m.events` 에 쌓이고 서버가 스냅숏마다 꺼낸다.
 
-## 네트워크 (D-009, 프로토콜 v14)
+## 네트워크 (D-009, 프로토콜 v15)
 - C→S: `hello{v,name,client{kind:web|app,device:pc|mobile}}`, `ready{ready}`, `spectate`, `leave`, `input{seq,mx,mz,yaw,pitch,fire,sprint,act?,pose?,vt?}`(vt = 화면이 다른 사람을 그리던 경기 시각, RC-059)·`pong{n}` (30Hz, pose = 원하는 자세 1 앉기·2 엎드리기 — 서버가 `resolvePose` 로 정함, RC-054). `act` 의 `jump` 는 수송기 강하이자 땅 점프, `attack` 은 클릭 한 번(RC-055 — 근접·주먹은 클릭마다 한 번 휘두름, 30Hz 사이의 짧은 클릭도 놓치지 않게 행동으로 보냄. 서버는 `tapInterval` 안의 클릭을 1방까지 저장)
-- S→C: `welcome{v,id}`, `ping{n,rtt}`(2초마다, 받으면 바로 pong — 서버가 왕복 지연을 재 지연 보정 상한에 씀, RC-059), `lobby{players[{id,name,state,client?}],countdown,matchRunning,maxPlayers,match}`, `start{seed,roster[{id,name,color,bot,client?}],items,you,plane}`, `snap{time,phase,alive,plane,zone,p[],ev[],me?}` (RC-056: `ev` 의 shot 에 `part` = 맞은 부위 0 머리·1 몸통·2 팔·3 다리·−1 빗나감, kill 에 `head`), `end{winner,reason,results}`
+- S→C: `welcome{v,id}`, `ping{n,rtt}`(2초마다, 받으면 바로 pong — 서버가 왕복 지연을 재 지연 보정 상한에 씀, RC-059), `lobby{players[{id,name,state,client?}],countdown,matchRunning,maxPlayers,match}`, `start{seed,roster[{id,name,color,bot,client?}],items,you,plane}`, `snap{time,phase,alive,plane,zone,p[],ev[],me?}` (RC-056: `ev` 의 shot 에 `part` = 맞은 부위 0 머리·1 몸통·2 팔·3 다리·−1 빗나감, kill 에 `head`), `end{winner,reason,results}`, `gear{kind,ref,trait}`(RC-062 — 방금 주운 장비의 정체, **주운 사람에게만**. 봇에겐 없음). `start.roster[].fist` = 주먹 특성(모두에게 공개). 바닥 아이템(`start.items`·`itemAdd`)에는 특성이 없고, 죽은 사람이 떨어뜨린 장비만 `trait` 가 붙어 공개
 - `snap.p` 는 사람마다 11칸: id, x, z, alt, yaw, hp, life, weapon, armor, pitch(조준 상하 각 — 머리·총 방향 표시), pose(0 서기·1 앉기·2 엎드리기)
-- `snap.me`(나에게만): ack·소지품·장전/회복 진행·처치·`vy`(점프 중 보정용)·`pose`(자세 보정용)·`pick`(줍는 중 남은 초, RC-058)
+- `snap.me`(나에게만): ack·소지품(총 칸 `trait`·`meleeTrait`·`fistTrait` — 내 장비 특성, RC-062)·장전/회복 진행·처치·`vy`(점프 중 보정용)·`pose`(자세 보정용)·`pick`(줍는 중 남은 초, RC-058)
 - 지도는 보내지 않는다: 양쪽이 `generateMap(seed)` 로 같은 섬을 만든다 (테스트로 보장).
 - 아이템은 `start` 에 전체(좌표 cm 반올림, 약 190KB → 압축), 이후 `itemAdd/itemDel` 이벤트로 변경분.
 - 첫 안전 구역: 시작 후 `zone.firstRevealSec` 동안 `snap.zone` 의 목표를 현재 원으로 보낸다(클라가 미리 알 수 없음).

@@ -2,7 +2,7 @@
 
 > 이 영역을 건드리는 작업은 시작 전에 이 문서를 끝까지 읽고, 작업 브리핑(`docs/process/orchestration.md` §2)에 "알려진 이슈" 중 해당하는 것을 적는다.
 > 작업이 끝나면 새로 알게 된 문제·상태를 §5 에 **덧붙인다**(지우지 말고 날짜와 함께).
-> 마지막 갱신: 2026-12-09 (RC-059 지연 보정 — A18)
+> 마지막 갱신: 2026-12-09 (RC-062 병맛 장비 — A19)
 
 ## 1. 한 줄 요약
 `/admin` 은 게임과 분리된 관리자 페이지다. 환경변수 관리자 계정 하나로 로그인하고, `data/*.json` 설정을 화면에서 고쳐 **다음 경기부터** 적용하며, 바꾼 설정은 **GitHub main 에 커밋**해 보관한다(D-017). 봇 두뇌 들여다보기·조정, GitHub Actions 무료 학습(D-018), 회원 목록·비밀번호 초기화(RC-040)도 여기서 한다.
@@ -64,6 +64,7 @@
 | A16 | 피격 부위(RC-056): 무기 `headDamage`·`headshotKill` 은 서버만(다음 경기), `match.player.hitbox`(반지름·부위 배율)는 화면 조준점·`?hitbox` 도 읽어 **재배포**. 무기 `damage` 키는 없어짐 — 옛 이름으로 저장하면 데이터 검사에서 막혀야 함(타입상 headDamage 필수) | 옛 설정을 붙여 넣으면 실패 | 성질 |
 | A17 | RC-058 새 값: `match.player.pickupSec·pickupMoveMul·strafeSpeedMul·backSpeedMul·sprintAngleDeg` 는 화면 예측·줍기 막대가 읽어 **재배포**(match 기본값 deploy), 무기 `drawSec`·`bots.settleSec·settleAimMul` 은 서버만(다음 경기) | 재배포 전엔 예측이 잠깐 어긋남 | 성질 |
 | A18 | `match.lagComp`(RC-059)는 화면 보간 시간(interpSec)을 화면도 읽어 **재배포**(match 기본값 deploy). 저장 검사: 모두 0 이상, historySec ≥ maxRewindSec | 서버만 바뀌면 상한과 화면 보간이 어긋남 | 성질 |
+| A19 | **병맛 장비(RC-062)**: 새 설정 파일 `gear`(`data/gear.json`) + 탭 '병맛 장비'. 등급 이름·색과 특성 이름·설명·등급·붙는 장비는 화면이 읽어 **재배포**, 특성 무게·효과·`loot`·`limits` 는 **다음 경기**. 특성을 더하거나 빼면 재배포. 저장 검사: 장비마다 정상 ≥ 50%·꽝 < 1%·모르는 효과 부품·없는 장비 id. 스위치 `match.features.gear` 는 재배포 범위(화면도 읽음). 서버는 시작 때 GitHub 에서 `data/gear.json` 도 읽는다(main 에 있어야 함) | 옛 서버(파일 목록에 gear 없음)와 섞이면 저장 실패 | 성질 |
 
 ## 6. 검증 방법 (이 영역을 바꿨을 때)
 1. `npm run check` — 특히 `tests/server/admin.test.ts`·`auth.test.ts`

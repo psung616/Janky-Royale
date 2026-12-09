@@ -2,13 +2,13 @@
  * 서버 ↔ 클라이언트 메시지 (JSON over WebSocket).
  * 서버 권위: 클라이언트는 입력만 보내고, 서버가 상태 스냅숏과 이벤트를 보낸다.
  */
-import type { Action, EndReason, GameEvent, Item, Match, Player } from './match.ts';
+import type { Action, EndReason, GameEvent, Item, ItemKind, Match, Player } from './match.ts';
 import { ACTIONS, aliveCount, heldId } from './match.ts';
 import type { LifeState } from './movement.ts';
 import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 15;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -43,6 +43,8 @@ export interface RosterInfo {
   client?: ClientInfo;
   /** 회원이 장착한 스킨 id (data/economy.json). 게스트·봇·기본 스킨이면 없음 */
   skin?: string;
+  /** 주먹 특성 (RC-062, 모두에게 공개 — gear_design §4.5 Q3). 장비 스위치가 꺼져 있으면 없음 */
+  fist?: string;
 }
 
 /** 대기실에 보이는 접속자 상태: 대기 중 · 준비 완료 · 경기 중(생존) · 경기 중(탈락) */
@@ -68,8 +70,11 @@ export interface LobbyInfo {
 
 export interface SelfState {
   ack: number;
-  weapons: ({ id: string; mag: number } | null)[];
+  /** trait = 내 장비의 특성 (RC-062 — 나에게만 오는 메시지라 넣어도 된다) */
+  weapons: ({ id: string; mag: number; trait?: string } | null)[];
   melee: string | null;
+  meleeTrait?: string;
+  fistTrait?: string;
   slot: number;
   ammo: Record<AmmoType, number>;
   heals: Record<string, number>;
@@ -118,7 +123,9 @@ export type ServerMsg =
   | Snapshot
   | { t: 'end'; winner: number | null; reason: EndReason; results: ResultRow[] }
   /** 경기 보상 (회원에게만, end 바로 뒤): 이번에 받은 코인과 내역, 새 잔액 */
-  | { t: 'reward'; coins: number; participation: number; kills: number; placement: number; total: number };
+  | { t: 'reward'; coins: number; participation: number; kills: number; placement: number; total: number }
+  /** 방금 주운 장비의 정체 (RC-062, 주운 사람에게만) */
+  | { t: 'gear'; kind: ItemKind; ref: string; trait: string };
 
 export const PLAYER_FIELDS = 11;
 export const LIFE_CODES: readonly LifeState[] = ['plane', 'air', 'ground', 'dead'];
@@ -170,6 +177,8 @@ export function selfState(p: Player, ack: number): SelfState {
     ack,
     weapons: p.weapons.map((w) => (w ? { ...w } : null)),
     melee: p.melee,
+    ...(p.meleeTrait ? { meleeTrait: p.meleeTrait } : {}),
+    ...(p.fistTrait ? { fistTrait: p.fistTrait } : {}),
     slot: p.slot,
     ammo: { ...p.ammo },
     heals: { ...p.heals },

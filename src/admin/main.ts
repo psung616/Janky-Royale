@@ -27,6 +27,7 @@ const TABS: Tab[] = [
   { id: 'overview', label: '현황', hint: '방 상태와 저장 기록', render: renderOverview },
   fileTab('match', '경기', '인원·대기 시간·자기장·이동', 'match'),
   fileTab('items', '무기·아이템', '피해·연사·사거리·나오는 비율', 'items'),
+  fileTab('gear', '병맛 장비', '특성 이름·등급·확률·효과, 파밍 꾸러미', 'gear'),
   fileTab('bots', '봇', '시야·반응·조준·회복', 'bots'),
   { id: 'brain', label: '봇 두뇌', hint: 'MLP 성향·성격·가중치', render: renderBrainTab },
   { id: 'training', label: '봇 유형·학습', hint: '유형별 성향·학습 목표, GitHub 무료 학습', render: renderTrainingTab },

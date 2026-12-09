@@ -7,7 +7,7 @@ import type { WebSocket } from 'ws';
 import { BRAIN_ACTIONS } from '../src/core/bot_brain.ts';
 import { botName, DATA, type GameData } from '../src/core/data.ts';
 import { createBrain } from '../src/core/bots.ts';
-import { createMatch, drainEvents, forfeitPlayer, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
+import { createMatch, drainEvents, drainGearReveals, forfeitPlayer, gearOn, lootReport, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
 import { equippedSkin, type AuthService } from './auth/service.ts';
 import { matchReward } from '../src/core/economy.ts';
 import { buildSnapshot, parseClientMsg, PROTOCOL_VERSION, results, selfState, type LobbyInfo, type ClientInfo, type LobbyState, type ServerMsg } from '../src/core/protocol.ts';
@@ -322,7 +322,7 @@ export class Room {
       roster: m.players.map((p) => {
         const ci = this.matchClients[p.id - 1];
         const skin = this.matchSkins[p.id - 1];
-        return { id: p.id, name: p.name, color: p.color, bot: p.bot, ...(ci ? { client: ci } : {}), ...(skin ? { skin } : {}) };
+        return { id: p.id, name: p.name, color: p.color, bot: p.bot, ...(ci ? { client: ci } : {}), ...(skin ? { skin } : {}), ...(p.fistTrait ? { fist: p.fistTrait } : {}) };
       }),
       // 좌표는 cm 까지만 (시작 메시지가 아이템 수천 개라 크다)
       items: m.items.map((it) => ({ ...it, x: Math.round(it.x * 100) / 100, z: Math.round(it.z * 100) / 100, y: Math.round(it.y * 100) / 100 })),
@@ -338,6 +338,11 @@ export class Room {
     for (let n = 1; data.match.fillWithBots && roster.length < data.match.maxPlayers; n++) roster.push({ name: botName(data, n), bot: true });
     this.match = createMatch(randomInt(1, 2 ** 31), roster, data);
     this.watchBrains(this.match);
+    if (gearOn(this.match)) {
+      // 바닥 생성 규칙 점검 (§1.4): 어기면 경고만 (경기는 그대로)
+      const lr = lootReport(this.match);
+      if (lr.problems.length) console.warn(`[room] 바닥 아이템 규칙 경고: ${lr.problems.join(', ')}`);
+    }
     this.matchClients = roster.map((_, i) => humans[i]?.client ?? null);
     this.matchAccounts = roster.map((_, i) => humans[i]?.accountId ?? null);
     this.matchSkins = this.matchAccounts.map((id) => {
@@ -438,6 +443,10 @@ export class Room {
     }
     stepMatch(m, this.dt);
     this.tickCount++;
+    // 주운 장비의 정체는 주운 사람에게만 (RC-062) — 스냅숏과 따로, 그 사람 연결로만
+    for (const r of drainGearReveals(m)) {
+      for (const c of this.clients) if (c.playerId === r.to) this.send(c, { t: 'gear', kind: r.kind, ref: r.ref, trait: r.trait });
+    }
     const ended = m.phase === 'ended';
     if (this.tickCount % this.snapEvery === 0 || ended) {
       const base = buildSnapshot(m, drainEvents(m));

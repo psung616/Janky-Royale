@@ -6,6 +6,8 @@ import matchJson from '../../data/match.json' with { type: 'json' };
 import itemsJson from '../../data/items.json' with { type: 'json' };
 import botsJson from '../../data/bots.json' with { type: 'json' };
 import economyJson from '../../data/economy.json' with { type: 'json' };
+import gearJson from '../../data/gear.json' with { type: 'json' };
+import { validateGear, type GearConfig } from './gear.ts';
 import brainJson from '../../data/bot_brain.json' with { type: 'json' };
 import typeBrainsJson from '../../data/bot_type_brains.json' with { type: 'json' };
 import { validateBgm } from './music_catalog.ts';
@@ -70,7 +72,8 @@ export interface MatchConfig {
    */
   lagComp?: { maxRewindSec: number; interpSec: number; slackSec: number; historySec: number };
   /** 단계별 기능 스위치 (gear_design.md §10.2) — 덜 된 기능은 꺼 둔다 */
-  features?: { postures?: boolean };
+  /** 단계별 기능 스위치 (gear_design §10.2). gear = 병맛 장비 B 단계(RC-062: 특성·꾸러미·총 옆 탄약·탄약 자동 줍기) */
+  features?: { postures?: boolean; gear?: boolean };
   tickRate: number;
   snapshotRate: number;
   maxPlayers: number;
@@ -251,6 +254,8 @@ export interface GameData {
   items: ItemsConfig;
   bots: BotsConfig;
   economy: EconomyConfig;
+  /** 병맛 장비 특성·파밍 꾸러미 (RC-062) */
+  gear: GearConfig;
   /** 봇 MLP 두뇌. null = 학습 전(모든 봇 규칙 AI) */
   brain: BrainNet | null;
   /** 유형별 두뇌 (없는 유형은 brain 을 쓴다) */
@@ -262,6 +267,7 @@ export const DATA: GameData = {
   items: itemsJson as ItemsConfig,
   bots: botsJson as BotsConfig,
   economy: economyJson as EconomyConfig,
+  gear: gearJson as unknown as GearConfig,
   brain: loadNet(brainJson),
   typeBrains: loadTypeBrains(typeBrainsJson),
 };
@@ -286,6 +292,7 @@ export function validateData(d: GameData): string[] {
   const lc = d.match.lagComp;
   if (lc && !(lc.maxRewindSec >= 0 && lc.interpSec >= 0 && lc.slackSec >= 0 && lc.historySec >= lc.maxRewindSec)) errors.push('match.lagComp: 0 이상, historySec ≥ maxRewindSec');
   if (!d.items.melee[FISTS]) errors.push('melee.fists(주먹) 정의 없음');
+  errors.push(...validateGear(d.gear, { gun: Object.keys(d.items.weapons), melee: Object.keys(d.items.melee).filter((id) => id !== FISTS), fist: [FISTS] }, kinds));
   if (d.items.spawnWeights[`melee:${FISTS}`]) errors.push('주먹은 바닥에 스폰되면 안 됨');
   for (const [id, w] of Object.entries(d.items.melee)) if (w.range <= 0 || w.interval <= 0 || w.arc <= 0 || (w.tapInterval !== undefined && !(w.tapInterval > 0))) errors.push(`melee ${id}: 수치 오류`);
   for (const id of Object.keys(d.items.melee)) if (id in d.items.weapons) errors.push(`melee ${id}: 총기 id 와 겹침`);

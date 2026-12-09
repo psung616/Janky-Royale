@@ -12,6 +12,7 @@ export const SETTING_FILES = {
   items: 'data/items.json',
   bots: 'data/bots.json',
   economy: 'data/economy.json',
+  gear: 'data/gear.json',
   brain: 'data/bot_brain.json',
   typeBrains: 'data/bot_type_brains.json',
 } as const;
@@ -45,6 +46,13 @@ export function scopeOf(file: SettingFile, path: readonly string[]): Scope {
       if (a === 'spawnWeights' || a === 'ammoWithWeapon') return 'live';
       if (path.length < 3) return 'deploy';
       return CLIENT_ITEM_FIELDS.includes(path[2]!) ? 'deploy' : 'live';
+    case 'gear':
+      // 등급 이름·색, 특성 이름·설명·등급·붙는 장비는 화면도 씀(주운 장비 이름 표시). 무게·효과·파밍 규칙·한도는 서버만
+      // 특성을 통째로 더하거나 빼면(경로 2단계 이하) 이름 목록이 바뀌므로 deploy
+      if (a === 'loot' || a === 'limits') return 'live';
+      if (a !== 'traits') return 'deploy';
+      if (path.length < 3) return 'deploy';
+      return path[2] === 'weight' || path[2] === 'effects' ? 'live' : 'deploy';
     case 'economy':
       // 보상·가입 코인은 서버가 지급. 스킨 목록·가격·화폐 이름은 상점 화면도 씀
       return a === 'rewards' || a === 'signupCoins' ? 'live' : 'deploy';
@@ -96,6 +104,7 @@ export function toGameData(files: SettingsFiles): GameData {
     items: files.items as unknown as GameData['items'],
     bots: files.bots as unknown as GameData['bots'],
     economy: files.economy as unknown as GameData['economy'],
+    gear: files.gear as unknown as GameData['gear'],
     brain: loadNet(files.brain) as BrainNet | null,
     typeBrains: loadTypeBrains(files.typeBrains),
   };
