@@ -517,7 +517,7 @@ function renderLobby(): void {
   if (!document.getElementById('lobby-root')) {
     overlay.innerHTML = `
       <div class="panel lobby" id="lobby-root">
-        <h2>대기실</h2>
+        <h2 id="lobby-title">대기실</h2>
         <div id="lobby-status"></div>
         <ul class="lobby-list" id="lobby-list"></ul>
         <p class="sub" id="lobby-next"></p>
@@ -538,6 +538,8 @@ function renderLobby(): void {
     };
   }
   const l = lobby;
+  // 방이 여러 개 (RC-066): 내가 들어간 방 번호
+  $('lobby-title').textContent = l?.room ? `대기실 · 방 ${l.room}` : '대기실';
   const players = l?.players ?? [];
   const max = l?.maxPlayers ?? DATA.match.maxPlayers;
   const me = players.find((p) => p.id === myClientId);
@@ -912,6 +914,13 @@ net.onMessage = (msg) => {
       break;
     case 'start':
       startGame(msg);
+      break;
+    case 'roster':
+      // 늦게 온 사람이 수송기의 봇 자리를 이어받음 (RC-066): 이름표·처치 알림 이름·스킨을 고친다
+      if (game) {
+        game.roster.set(msg.entry.id, msg.entry);
+        world?.replacePlayer(msg.entry);
+      }
       break;
     case 'snap':
       handleSnap(msg);

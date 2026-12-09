@@ -350,6 +350,16 @@ export class World {
     return sp;
   }
 
+  /** 경기 중 참가자가 바뀜 (RC-066: 봇 자리를 사람이 이어받음) — 캐릭터·이름표를 새로 만든다 */
+  replacePlayer(r: { id: number; name: string; color: number; bot: boolean; skin?: string }): void {
+    const old = this.players.get(r.id);
+    if (old) {
+      this.root.remove(old.group);
+      this.players.delete(r.id);
+    }
+    this.addPlayer(r.id, r.name, r.color, r.bot, r.skin ? DATA.economy.skins[r.skin] : undefined);
+  }
+
   private addPlayer(id: number, name: string, color: number, bot: boolean, outfit?: SkinDef): void {
     const group = new THREE.Group();
     // 봇이 기본 캐릭터면 티셔츠 색을 판마다 다르게 (100명이 모두 흰 티가 되지 않게, RC-029)

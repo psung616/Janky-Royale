@@ -1,6 +1,8 @@
 /**
  * 방 하나: 로비 → 매치 → 결과 → 로비 순환. 매치는 서버 권위로 고정 틱 진행한다.
  * 빈 자리는 봇으로 채우고, 매치 중 연결이 끊긴 사람은 봇이 이어받는다.
+ * 방은 여러 개일 수 있다 (RC-066): 접속·방 고르기는 server/rooms.ts(RoomManager), 이 파일은 방 하나의 경기만.
+ * 수송기가 아직 날고 있으면 늦게 온 사람이 봇 자리를 이어받아 같이 뛰어내린다 (takeOver).
  */
 import { randomInt } from 'node:crypto';
 import type { WebSocket } from 'ws';
@@ -10,7 +12,7 @@ import { createBrain } from '../src/core/bots.ts';
 import { createMatch, drainEvents, drainGearReveals, forfeitPlayer, gearOn, lootReport, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
 import { equippedSkin, type AuthService } from './auth/service.ts';
 import { matchReward } from '../src/core/economy.ts';
-import { buildSnapshot, parseClientMsg, PROTOCOL_VERSION, results, selfState, type LobbyInfo, type ClientInfo, type LobbyState, type ServerMsg } from '../src/core/protocol.ts';
+import { buildSnapshot, parseClientMsg, PROTOCOL_VERSION, results, selfState, type ClientMsg, type LobbyInfo, type ClientInfo, type LobbyState, type RosterInfo, type ServerMsg } from '../src/core/protocol.ts';
 
 interface QueuedInput {
   input: PlayerInput;
@@ -47,6 +49,8 @@ export function clientLabel(ci: ClientInfo | null): string {
 }
 
 const MAX_QUEUE = 6;
+/** 수송기 이어 타기 (RC-066): 수송기가 이 시간(초) 넘게 더 날아야 늦게 온 사람을 태운다 (화면 준비·뛰어내릴 틈) */
+export const PLANE_JOIN_MIN_LEFT_SEC = 8;
 /** 어드민 화면의 '예상 행동 분포' 계산에 쓰는 두뇌 입력 표본 수 */
 const SAMPLE_MAX = 1500;
 
@@ -62,6 +66,8 @@ export interface RoomStats {
   actions: Record<string, number>;
   actionsSeen: Record<string, number>;
   samples: number;
+  /** 열린 방 수 (RC-066, 여러 방을 합친 통계에서만) */
+  rooms?: number;
 }
 
 /** 방이 쓰는 설정 공급자 (어드민이 바꾸면 다음 경기부터 새 값) */
@@ -70,6 +76,8 @@ export interface SettingsSource {
 }
 
 export class Room {
+  /** 방 번호 (1부터, 화면·로그에 표시) */
+  readonly id: number;
   private readonly clients = new Set<Client>();
   private state: 'lobby' | 'match' | 'post' = 'lobby';
   private countdown: number | null = null;
@@ -79,7 +87,6 @@ export class Room {
   private last = performance.now();
   private postTimer = 0;
   private lobbySent = 0;
-  private nextClientId = 1;
   /** 이번 경기 참가자 번호(1부터) → 접속 환경. 봇은 null */
   private matchClients: (ClientInfo | null)[] = [];
   /** 이번 경기 참가자 번호(1부터) → 회원 계정 번호 · 장착 스킨. 게스트·봇은 null */
@@ -98,12 +105,60 @@ export class Room {
   private actionSeenCounts = new Array<number>(BRAIN_ACTIONS.length).fill(0);
   private samples: number[][] = [];
   private samplesSeen = 0;
+  private readonly timers: ReturnType<typeof setInterval>[] = [];
+  /** 마지막 사람이 나가 방이 비었을 때 (RoomManager 가 방을 닫는다) */
+  onEmpty: (() => void) | null = null;
 
-  constructor(auth: AuthService | null = null, settings: SettingsSource = { current: () => DATA }) {
+  constructor(auth: AuthService | null = null, settings: SettingsSource = { current: () => DATA }, id = 1) {
     this.auth = auth;
     this.settings = settings;
-    setInterval(() => this.update(), 1000 / DATA.match.tickRate / 2);
-    setInterval(() => this.pingAll(), PING_EVERY_MS);
+    this.id = id;
+    this.timers.push(setInterval(() => this.update(), 1000 / DATA.match.tickRate / 2));
+    this.timers.push(setInterval(() => this.pingAll(), PING_EVERY_MS));
+  }
+
+  /** 방을 닫는다 (빈 방만 — RoomManager) */
+  dispose(): void {
+    for (const t of this.timers) clearInterval(t);
+    this.timers.length = 0;
+  }
+
+  /** 방 상태 (RoomManager 가 빠른 매칭에 씀) */
+  get phase(): 'lobby' | 'match' | 'post' {
+    return this.state;
+  }
+
+  /** 접속 중인 사람 수 */
+  get humanCount(): number {
+    return this.humans().length;
+  }
+
+  /** 진행 중인 경기 시간(초). 경기가 없으면 null */
+  get matchTime(): number | null {
+    return this.match ? this.match.time : null;
+  }
+
+  /** 대기실에 자리가 있나 (빠른 매칭) */
+  lobbyHasRoom(): boolean {
+    return this.state === 'lobby' && this.humans().length < this.data.match.maxPlayers;
+  }
+
+  /** 수송기가 아직 충분히 날고 있고, 이어받을 봇이 비행기에 남아 있나 (RC-066) */
+  planeSeatOpen(): boolean {
+    const m = this.match;
+    if (this.state !== 'match' || !m || m.phase !== 'plane') return false;
+    if (m.plane.duration - m.plane.t < PLANE_JOIN_MIN_LEFT_SEC) return false;
+    return m.players.some((p) => p.bot && p.life === 'plane');
+  }
+
+  /** 같은 계정의 접속을 끊는다 (다른 방에 같은 계정이 들어올 때 — 보상 중복 방지) */
+  kickAccount(accountId: number, except?: WebSocket): void {
+    for (const other of this.clients) {
+      if (other.ws !== except && other.accountId === accountId) {
+        this.send(other, { t: 'error', message: '다른 곳에서 같은 계정으로 접속해 연결을 끊었습니다.' });
+        other.ws.close();
+      }
+    }
   }
 
   /** 다음 경기 설정 (진행 중인 경기는 시작할 때의 값 this.match.data) */
@@ -170,13 +225,45 @@ export class Room {
     }
   }
 
-  connect(ws: WebSocket): void {
-    const c: Client = { ws, id: this.nextClientId++, name: null, ready: false, playerId: null, queue: [], ack: 0, client: null, accountId: null, pingN: 0, pingAt: 0, rtt: 0 };
+  /**
+   * RoomManager 가 방을 정한 접속을 넘겨받는다. 첫 메시지(hello)는 매니저가 이미 읽었으니 같이 받는다.
+   * clientId 는 서버 전체에서 겹치지 않는 접속 번호.
+   */
+  adopt(ws: WebSocket, clientId: number, hello: Extract<ClientMsg, { t: 'hello' }>): void {
+    const c: Client = { ws, id: clientId, name: null, ready: false, playerId: null, queue: [], ack: 0, client: null, accountId: null, pingN: 0, pingAt: 0, rtt: 0 };
     this.clients.add(c);
     ws.on('message', (data) => this.onMessage(c, data.toString()));
     ws.on('close', () => this.disconnect(c));
     ws.on('error', () => ws.close());
     this.send(c, { t: 'welcome', v: PROTOCOL_VERSION, id: c.id });
+    this.handle(c, hello);
+    if (c.name !== null && this.planeSeatOpen()) this.takeOver(c);
+  }
+
+  /** 늦게 온 사람이 수송기에 남은 봇 자리를 이어받는다 (RC-066). 번호가 가장 큰 봇부터 */
+  private takeOver(c: Client): void {
+    const m = this.match!;
+    const p = [...m.players].reverse().find((q) => q.bot && q.life === 'plane');
+    if (!p || c.name === null) return;
+    p.bot = false;
+    p.brain = null;
+    p.name = c.name;
+    p.input = { seq: 0, mx: 0, mz: 0, yaw: p.yaw, pitch: 0, fire: false, sprint: false };
+    p.actions = [];
+    this.matchClients[p.id - 1] = c.client;
+    this.matchAccounts[p.id - 1] = c.accountId;
+    this.matchSkins[p.id - 1] = this.skinOf(c.accountId);
+    this.matchHumans++;
+    c.playerId = p.id;
+    c.queue = [];
+    c.ack = 0;
+    c.ready = false;
+    this.sendStart(c);
+    // 이미 화면을 띄운 사람들에게: 그 자리는 이제 사람 (이름표·처치 알림 이름·스킨)
+    const entry = this.rosterEntry(p.id);
+    for (const o of this.clients) if (o !== c && o.name !== null) this.send(o, { t: 'roster', entry });
+    this.broadcastLobby();
+    console.log(`[room ${this.id}] 수송기 합류: ${c.name} → ${p.id}번 자리 (비행 ${(m.plane.duration - m.plane.t).toFixed(0)}초 남음)`);
   }
 
   /** 모든 접속에 ping (RC-059) — 답(pong)이 오면 왕복 지연을 잰다 */
@@ -204,7 +291,10 @@ export class Room {
 
   private onMessage(c: Client, raw: string): void {
     const msg = parseClientMsg(raw);
-    if (!msg) return;
+    if (msg) this.handle(c, msg);
+  }
+
+  private handle(c: Client, msg: ClientMsg): void {
     if (msg.t === 'hello') {
       if (msg.v !== PROTOCOL_VERSION) {
         this.send(c, { t: 'error', message: '게임 버전이 서버와 다릅니다. 새로고침 해 주세요.' });
@@ -225,7 +315,7 @@ export class Room {
       c.name = acc ? acc.nickname : msg.name;
       c.accountId = acc ? acc.id : null;
       c.client = msg.client;
-      if (first) console.log(`[room] 접속: ${c.name} (${clientLabel(c.client)}${acc ? `, 회원 ${acc.loginId}` : ', 게스트'}) — 접속 중 ${this.humans().length}명`);
+      if (first) console.log(`[room ${this.id}] 접속: ${c.name} (${clientLabel(c.client)}${acc ? `, 회원 ${acc.loginId}` : ', 게스트'}) — 접속 중 ${this.humans().length}명`);
       if (this.state === 'lobby' && this.countdown === null) this.countdown = this.data.match.lobbyCountdownSec;
       this.broadcastLobby();
     } else if (msg.t === 'ready') {
@@ -263,7 +353,7 @@ export class Room {
 
   private disconnect(c: Client): void {
     this.clients.delete(c);
-    if (c.name !== null) console.log(`[room] 나감: ${c.name} (${clientLabel(c.client)}) — 접속 중 ${this.humans().length}명`);
+    if (c.name !== null) console.log(`[room ${this.id}] 나감: ${c.name} (${clientLabel(c.client)}) — 접속 중 ${this.humans().length}명`);
     if (this.match && c.playerId !== null) {
       const p = this.match.players[c.playerId - 1];
       if (p && p.life !== 'dead') {
@@ -278,6 +368,7 @@ export class Room {
       if (this.state !== 'lobby') this.toLobby();
     }
     this.broadcastLobby();
+    if (this.clients.size === 0) this.onEmpty?.();
   }
 
   /** 대기실의 사람이 모두 준비하면 곧바로(3초 뒤) 시작 */
@@ -306,6 +397,7 @@ export class Room {
       players: this.humans().map((c) => ({ id: c.id, name: c.name!, state: this.lobbyState(c), ...(c.client ? { client: c.client } : {}) })),
       countdown: this.countdown === null ? null : Math.ceil(this.countdown),
       matchRunning: this.state !== 'lobby',
+      room: this.id,
       maxPlayers: this.data.match.maxPlayers,
       match,
     };
@@ -322,16 +414,26 @@ export class Room {
       t: 'start',
       seed: m.seed,
       // 접속 환경은 경기 시작 때 기록한 것 (나중에 나가서 봇이 이어받아도 원래 사람의 기기를 보여 준다)
-      roster: m.players.map((p) => {
-        const ci = this.matchClients[p.id - 1];
-        const skin = this.matchSkins[p.id - 1];
-        return { id: p.id, name: p.name, color: p.color, bot: p.bot, ...(ci ? { client: ci } : {}), ...(skin ? { skin } : {}), ...(p.fistTrait ? { fist: p.fistTrait } : {}) };
-      }),
+      roster: m.players.map((p) => this.rosterEntry(p.id)),
       // 좌표는 cm 까지만 (시작 메시지가 아이템 수천 개라 크다)
       items: m.items.map((it) => ({ ...it, x: Math.round(it.x * 100) / 100, z: Math.round(it.z * 100) / 100, y: Math.round(it.y * 100) / 100 })),
       you: c.playerId,
       plane: [m.plane.x0, m.plane.z0, m.plane.x1, m.plane.z1],
     });
+  }
+
+  private rosterEntry(id: number): RosterInfo {
+    const p = this.match!.players[id - 1]!;
+    const ci = this.matchClients[p.id - 1];
+    const skin = this.matchSkins[p.id - 1];
+    return { id: p.id, name: p.name, color: p.color, bot: p.bot, ...(ci ? { client: ci } : {}), ...(skin ? { skin } : {}), ...(p.fistTrait ? { fist: p.fistTrait } : {}) };
+  }
+
+  /** 회원이 장착한 스킨 (기본 스킨·게스트는 null) */
+  private skinOf(accountId: number | null): string | null {
+    const acc = accountId !== null ? this.auth?.accountById(accountId) : undefined;
+    const skin = acc ? equippedSkin(acc) : null;
+    return skin && skin !== this.data.economy.defaultSkin ? skin : null;
   }
 
   private startMatch(): void {
@@ -346,15 +448,11 @@ export class Room {
     if (gearOn(this.match)) {
       // 바닥 생성 규칙 점검 (§1.4): 어기면 경고만 (경기는 그대로)
       const lr = lootReport(this.match);
-      if (lr.problems.length) console.warn(`[room] 바닥 아이템 규칙 경고: ${lr.problems.join(', ')}`);
+      if (lr.problems.length) console.warn(`[room ${this.id}] 바닥 아이템 규칙 경고: ${lr.problems.join(', ')}`);
     }
     this.matchClients = roster.map((_, i) => humans[i]?.client ?? null);
     this.matchAccounts = roster.map((_, i) => humans[i]?.accountId ?? null);
-    this.matchSkins = this.matchAccounts.map((id) => {
-      const acc = id !== null ? this.auth?.accountById(id) : undefined;
-      const skin = acc ? equippedSkin(acc) : null;
-      return skin && skin !== data.economy.defaultSkin ? skin : null;
-    });
+    this.matchSkins = this.matchAccounts.map((id) => this.skinOf(id));
     humans.forEach((c, i) => {
       c.playerId = i + 1;
       c.queue = [];
@@ -368,7 +466,7 @@ export class Room {
     this.broadcastLobby();
     const apps = humans.filter((c) => c.client?.kind === 'app').length;
     const mobiles = humans.filter((c) => c.client?.device === 'mobile').length;
-    console.log(`[room] 매치 시작: 사람 ${humans.length}명(웹 ${humans.length - apps} · 앱 ${apps}, 모바일 ${mobiles}) + 봇 ${roster.length - humans.length}명, 시드 ${this.match.seed}`);
+    console.log(`[room ${this.id}] 매치 시작: 사람 ${humans.length}명(웹 ${humans.length - apps} · 앱 ${apps}, 모바일 ${mobiles}) + 봇 ${roster.length - humans.length}명, 시드 ${this.match.seed}`);
   }
 
   /** 회원에게 경기 보상(코인) 지급. 중간에 나갔어도 최종 순위로 받는다 */
@@ -408,7 +506,7 @@ export class Room {
     for (const e of entries) {
       const id = e.result.accountId;
       const total = balances.get(id) ?? 0;
-      console.log(`[room] 보상: ${e.name} #${e.result.placement} 처치 ${e.result.kills} ${e.result.survivedSec}초 → +${e.reward.total} (잔액 ${total})`);
+      console.log(`[room ${this.id}] 보상: ${e.name} #${e.result.placement} 처치 ${e.result.kills} ${e.result.survivedSec}초 → +${e.reward.total} (잔액 ${total})`);
       for (const c of this.clients) if (c.accountId === id) this.send(c, { t: 'reward', coins: e.reward.total, participation: e.reward.participation, kills: e.reward.kills, placement: e.reward.placement, total });
     }
   }
@@ -494,7 +592,7 @@ export class Room {
       this.setState('post');
       this.postTimer = DATA.match.postMatchSec;
       if (this.playing().length === 0) this.toLobby();
-      console.log(`[room] 매치 종료(${m.endReason}): 우승 ${m.players[(m.winner ?? 0) - 1]?.name ?? '없음'}, ${m.time.toFixed(0)}초`);
+      console.log(`[room ${this.id}] 매치 종료(${m.endReason}): 우승 ${m.players[(m.winner ?? 0) - 1]?.name ?? '없음'}, ${m.time.toFixed(0)}초`);
     }
   }
 }

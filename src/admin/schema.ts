@@ -22,6 +22,7 @@ const M: Record<string, FieldMeta> = {
   'match.tickRate': { label: '서버 틱', unit: '회/초', help: '1초에 게임을 몇 번 계산할지. 화면 예측과 맞물려 있어 바꾸면 재배포' },
   'match.snapshotRate': { label: '상태 전송', unit: '회/초', help: '화면에 상태를 보내는 횟수' },
   'match.maxPlayers': { label: '경기 인원 (사람 + 봇)', unit: '명', min: 2, max: 100, step: 1, help: '모든 경기에 똑같이 적용(전역). 사람이 모자란 만큼 봇으로 채움 — 예: 50 이고 사람 3명이면 봇 47명. 다음 경기부터 적용' },
+  'match.maxRooms': { label: '동시 방 수 최대', unit: '개', min: 1, max: 10, step: 1, help: '서버 전체(전역). 동시에 돌릴 수 있는 경기 수 — 방마다 봇이 따로 돌아 서버가 무거워짐(Render 무료 서버는 3 추천). 꽉 차면 새로 온 사람은 곧 끝날 방에서 다음 판을 기다림. 새 방을 만들 때부터 적용' },
   'match.fillWithBots': { label: '빈 자리를 봇으로 채우기' },
   'match.endWhenHumansOut': { label: '사람이 모두 탈락하면 바로 끝내기' },
   'match.lobbyCountdownSec': { label: '대기실 대기 시간', unit: '초', min: 3, max: 300, step: 1 },

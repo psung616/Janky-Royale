@@ -2,7 +2,7 @@
 
 > 이 영역을 건드리는 작업은 시작 전에 이 문서를 끝까지 읽고, 작업 브리핑(`docs/process/orchestration.md` §2)에 "알려진 이슈" 중 해당하는 것을 적는다.
 > 작업이 끝나면 새로 알게 된 문제·상태를 §5 에 **덧붙인다**(지우지 말고 날짜와 함께).
-> 마지막 갱신: 2026-12-09 (RC-065 신발·헬멧·조끼 — A19)
+> 마지막 갱신: 2026-12-09 (RC-066 방 여러 개 — A20)
 
 ## 1. 한 줄 요약
 `/admin` 은 게임과 분리된 관리자 페이지다. 환경변수 관리자 계정 하나로 로그인하고, `data/*.json` 설정을 화면에서 고쳐 **다음 경기부터** 적용하며, 바꾼 설정은 **GitHub main 에 커밋**해 보관한다(D-017). 봇 두뇌 들여다보기·조정, GitHub Actions 무료 학습(D-018), 회원 목록·비밀번호 초기화(RC-040)도 여기서 한다.
@@ -65,6 +65,7 @@
 | A17 | RC-058 새 값: `match.player.pickupSec·pickupMoveMul·strafeSpeedMul·backSpeedMul·sprintAngleDeg` 는 화면 예측·줍기 막대가 읽어 **재배포**(match 기본값 deploy), 무기 `drawSec`·`bots.settleSec·settleAimMul` 은 서버만(다음 경기) | 재배포 전엔 예측이 잠깐 어긋남 | 성질 |
 | A18 | `match.lagComp`(RC-059)는 화면 보간 시간(interpSec)을 화면도 읽어 **재배포**(match 기본값 deploy). 저장 검사: 모두 0 이상, historySec ≥ maxRewindSec | 서버만 바뀌면 상한과 화면 보간이 어긋남 | 성질 |
 | A19 | **병맛 장비(RC-062)**: 새 설정 파일 `gear`(`data/gear.json`) + 탭 '병맛 장비'. 등급 이름·색과 특성 이름·설명·등급·붙는 장비는 화면이 읽어 **재배포**, 특성 무게·효과·`loot`·`limits` 는 **다음 경기**(효과는 RC-064 부터 실제 적용. 단 화면이 읽는 효과 `holdSpeedMul`·`revealOnHitSec`·`reloadMul` 과 RC-065 신발·헬멧 이동·듣기 효과(`moveMul`·`jumpMul`·`burst*`·`slideRate`·`randomSpeed`·`hearMul`)는 **재배포**). RC-065: `gear.helmets`·`gear.shoes`(바닥 표시 이름·색) = 재배포. 특성을 더하거나 빼면 재배포. 저장 검사: 장비마다 정상 ≥ 50%·꽝 < 1%·모르는 효과 부품·없는 장비 id. 스위치 `match.features.gear` 는 재배포 범위(화면도 읽음). 서버는 시작 때 GitHub 에서 `data/gear.json` 도 읽는다(main 에 있어야 함) | 옛 서버(파일 목록에 gear 없음)와 섞이면 저장 실패 | 성질 |
+| A20 | **방 여러 개(RC-066)**: 어드민은 `RoomManager` 의 합친 통계를 본다(사람·생존·봇·행동 횟수는 모든 방 합, 경기 시간은 가장 긴 방, `rooms` = 열린 방 수). 방별 화면은 3단계 예정. 재배포 커밋은 `matchRunning`(어느 방이든 경기 중)이 거짓일 때만 → 방이 번갈아 경기하면 미뤄진 커밋이 오래 기다릴 수 있음('지금 커밋' 버튼도 같은 조건). 새 설정 `match.maxRooms`(동시 방 수 최대) = 서버만(live), 새 방을 만들 때부터 | 재배포 설정이 늦게 적용 | 열림 — 3단계에서 '방이 비면 커밋' 또는 강제 커밋 검토 |
 
 ## 6. 검증 방법 (이 영역을 바꿨을 때)
 1. `npm run check` — 특히 `tests/server/admin.test.ts`·`auth.test.ts`

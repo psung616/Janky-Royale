@@ -64,6 +64,7 @@ RC-050(인원 100→50)에서 봇 두뇌 재학습·학습 설정 영향을 놓�
 | `server/auth/store.ts`·`pg_store.ts`·`server/db/**` | `accountChanged`/`sessionsChanged` 호출 · `docs/design/database.md` 먼저 고침(D-020) · 마이그레이션은 새 번호로 |
 | 회원 계정 필드 | `normalizeData` 기본값 · `listUsers`/`userDetail` 에 해시 금지(admin A9) · DB 열 대응표 |
 | `src/core/protocol.ts` | `PROTOCOL_VERSION` 올림 · `scripts/smoke.ts` hello 버전 |
+| `server/rooms.ts` 방 고르기·방 닫기 | 어드민 합친 통계·`matchRunning`(admin A20) · 같은 계정 끊기 · 접속 번호 겹침 · `tests/server/rooms.test.ts` |
 | `room.ts` 경기 시작·끝 | 어드민 설정 적용 시점 · 경기 끝 커밋 · 회원 기록·보상 · 두뇌 표본 |
 | 환경변수 추가 | `render.yaml`(sync: false) · `docs/process/DEPLOY.md` · 비밀은 커밋 금지 |
 

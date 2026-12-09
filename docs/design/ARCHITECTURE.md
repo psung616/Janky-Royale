@@ -25,7 +25,8 @@ src/core/        순수 게임 로직 — 서버·클라이언트 공유 (DOM·N
   protocol.ts    메시지 타입(v7), 스냅숏 생성(첫 안전 구역 숨김), 클라이언트 메시지 검증
 server/          Node (ws)
   index.ts       HTTP(dist/ 정적 제공, /healthz, /api/status — 첫 화면용: 사람 수·대기실/경기·배경음악 선택, RC-051) + 어드민·회원 API + WebSocket /ws (8KB 넘는 메시지만 압축)
-  room.ts        대기실 → 매치 → 결과 순환, 30Hz 틱, 15Hz 스냅숏, 입력 큐, 빈 자리 봇. hello.token → 회원 닉네임.
+  rooms.ts       방 여러 개(RC-066): 접속 → hello 읽고 빠른 매칭(chooseRoom) → Room.adopt. 빈 방 닫기, 어드민·/api/status 용 합친 통계
+  room.ts        방 하나: 대기실 → 매치 → 결과 순환, 수송기 봇 자리 이어받기(takeOver), 30Hz 틱, 15Hz 스냅숏, 입력 큐, 빈 자리 봇. hello.token → 회원 닉네임.
                  경기 시작 때 설정 공급자(SettingsStore)의 값, 경기 끝 알림, 두뇌 봇 통계·입력 표본(어드민용)
   admin/         어드민(RC-037, D-017): auth.ts(환경변수 관리자·잠금·토큰) · settings.ts(배포된 값/저장값/실제 쓰는 값) ·
                  service.ts(저장·커밋 시점·두뇌 정보) · github.ts(Git Data API 커밋) · http.ts(/api/admin/*)

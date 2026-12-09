@@ -77,6 +77,8 @@ export interface MatchConfig {
   tickRate: number;
   snapshotRate: number;
   maxPlayers: number;
+  /** 동시에 열 수 있는 방(경기) 수 (RC-066, 서버만 — 없으면 3). 방마다 경기 인원만큼 봇이 돌아 서버 부담이 커진다 */
+  maxRooms?: number;
   fillWithBots: boolean;
   /** 사람이 한 명이라도 있던 판에서 사람이 모두 탈락하면 즉시 끝낸다 */
   endWhenHumansOut: boolean;
@@ -292,6 +294,8 @@ export function validateData(d: GameData): string[] {
   const lc = d.match.lagComp;
   if (lc && !(lc.maxRewindSec >= 0 && lc.interpSec >= 0 && lc.slackSec >= 0 && lc.historySec >= lc.maxRewindSec)) errors.push('match.lagComp: 0 이상, historySec ≥ maxRewindSec');
   if (!d.items.melee[FISTS]) errors.push('melee.fists(주먹) 정의 없음');
+  const mr = d.match.maxRooms;
+  if (mr !== undefined && !(Number.isInteger(mr) && mr >= 1 && mr <= 10)) errors.push('match.maxRooms: 1~10 정수');
   errors.push(
     ...validateGear(
       d.gear,

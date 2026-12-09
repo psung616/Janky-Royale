@@ -12,7 +12,7 @@ import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { Room } from './room.ts';
+import { RoomManager } from './rooms.ts';
 import { mailerFromEnv } from './auth/mailer.ts';
 import { AuthService } from './auth/service.ts';
 import { JsonAccountStore, readStoreFile, type AccountStore } from './auth/store.ts';
@@ -103,7 +103,8 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
   }
 }
 
-const room = new Room(auth, settings);
+// 방 여러 개 + 빠른 매칭 (RC-066). 어드민·/api/status 는 모든 방을 합친 값
+const room = new RoomManager(auth, settings);
 const githubCfg = githubConfigFromEnv();
 const admin = new AdminService({ settings, github: githubCfg ? new GitHubClient(githubCfg) : null, room, production: PRODUCTION, dataDir: join(ROOT, 'data'), accounts: auth });
 const adminAuth = new AdminAuth(adminCredentialsFromEnv());

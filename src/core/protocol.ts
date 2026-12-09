@@ -9,7 +9,7 @@ import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 import { effectsOf } from './gear.ts';
 
-export const PROTOCOL_VERSION = 17;
+export const PROTOCOL_VERSION = 18;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -65,6 +65,8 @@ export interface LobbyInfo {
   countdown: number | null;
   matchRunning: boolean;
   maxPlayers: number;
+  /** 방 번호 (RC-066 — 방이 여러 개라 화면에 '방 n' 으로 표시) */
+  room: number;
   /** 진행 중인 경기 요약 (경기가 없으면 null) */
   match: { time: number; aliveHumans: number; aliveBots: number; ended: boolean } | null;
 }
@@ -135,7 +137,9 @@ export type ServerMsg =
   /** 경기 보상 (회원에게만, end 바로 뒤): 이번에 받은 코인과 내역, 새 잔액 */
   | { t: 'reward'; coins: number; participation: number; kills: number; placement: number; total: number }
   /** 방금 주운 장비의 정체 (RC-062, 주운 사람에게만) */
-  | { t: 'gear'; kind: ItemKind; ref: string; trait: string };
+  | { t: 'gear'; kind: ItemKind; ref: string; trait: string }
+  /** 경기 중 참가자 정보가 바뀜 (RC-066: 늦게 온 사람이 수송기의 봇 자리를 이어받음) — 이름표·처치 알림·스킨을 고친다 */
+  | { t: 'roster'; entry: RosterInfo };
 
 export const PLAYER_FIELDS = 12;
 export const LIFE_CODES: readonly LifeState[] = ['plane', 'air', 'ground', 'dead'];
