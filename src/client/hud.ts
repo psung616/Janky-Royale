@@ -79,6 +79,8 @@ interface MapDraw {
   plane: { x0: number; z0: number; x1: number; z1: number; t: number } | null;
   /** 미니맵에 잠깐 보이는 적 (온김에 맞고감으로 맞힌 상대, RC-064) */
   marks?: { x: number; z: number }[];
+  /** UFO 보급상자 떨어질 곳 (RC-072, 초록) */
+  ufos?: { x: number; z: number }[];
 }
 
 export class Hud {
@@ -429,6 +431,29 @@ export class Hud {
     g.restore();
   }
 
+  /** 보급상자 표시: 초록 육각형 (미니맵은 범위 밖이면 가장자리에 붙인다) */
+  private ufoMark(g: CanvasRenderingContext2D, x: number, y: number, r: number, clampEdge: boolean): void {
+    if (clampEdge) {
+      const W = g.canvas.width;
+      x = Math.max(r + 2, Math.min(W - r - 2, x));
+      y = Math.max(r + 2, Math.min(W - r - 2, y));
+    }
+    g.save();
+    g.fillStyle = '#5dff8a';
+    g.strokeStyle = 'rgba(0,0,0,0.75)';
+    g.lineWidth = 2;
+    g.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + Math.PI / 6;
+      if (i === 0) g.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+      else g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+    }
+    g.closePath();
+    g.fill();
+    g.stroke();
+    g.restore();
+  }
+
   private drawArrow(g: CanvasRenderingContext2D, x: number, y: number, yaw: number, size: number): void {
     // 화면 좌표: +x 오른쪽, +y 아래 = 월드 +z. 앞 = (sin yaw, cos yaw)
     const fx = Math.sin(yaw);
@@ -472,6 +497,7 @@ export class Hud {
     g.scale(s, s);
     this.drawCircles(g, d, P, 1);
     g.setTransform(1, 0, 0, 1, 0, 0);
+    for (const u of d.ufos ?? []) this.ufoMark(g, W / 2 + (u.x - d.px) * s, W / 2 + (u.z - d.pz) * s, 6 * dpr, true);
     for (const mk of d.marks ?? []) {
       g.fillStyle = '#ff3b3b';
       g.strokeStyle = 'rgba(0,0,0,0.7)';
@@ -519,6 +545,7 @@ export class Hud {
     g.fillStyle = 'rgba(255,255,255,0.55)';
     for (const it of items) g.fillRect(P(it.x) - 1, P(it.z) - 1, 2, 2);
     this.drawCircles(g, d, P, s);
+    for (const u of d.ufos ?? []) this.ufoMark(g, P(u.x), P(u.z), 8, false);
     if (d.plane && d.plane.t < 1) {
       g.strokeStyle = '#fff';
       g.lineWidth = 2;

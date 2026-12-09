@@ -516,6 +516,7 @@ export class Room {
       items: m.items.map((it) => ({ ...it, x: Math.round(it.x * 100) / 100, z: Math.round(it.z * 100) / 100, y: Math.round(it.y * 100) / 100 })),
       you: c.playerId,
       plane: [m.plane.x0, m.plane.z0, m.plane.x1, m.plane.z1],
+      ...(m.ufos.length ? { ufos: m.ufos.map((u) => ({ ...u })) } : {}),
     });
   }
 

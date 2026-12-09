@@ -38,6 +38,8 @@ export function scopeOf(file: SettingFile, path: readonly string[]): Scope {
       if (a === 'lobbyCountdownSec' || a === 'readyCountdownSec' || a === 'fillWithBots' || a === 'endWhenHumansOut' || a === 'maxPlayers' || a === 'maxRooms') return 'live';
       // 배경음악 선택은 화면이 번들이 아니라 /api/status 로 받는다 (RC-051) → 재배포 없이 바로
       if (a === 'audio') return 'live';
+      // UFO 보급상자 설정은 서버만 읽는다 — 화면은 'ufo' 이벤트의 시각(t0~t3)만 보고 그린다 (RC-072)
+      if (a === 'supplyDrop') return 'live';
       if (a === 'zone' && b !== 'startRadius') return 'live';
       return 'deploy';
     case 'items':

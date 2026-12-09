@@ -80,6 +80,7 @@ button.primary:disabled { opacity: .5; cursor: default; }
   padding: 4px 14px; border-radius: var(--hud-pill); font-size: var(--hud-fs); font-weight: 700; white-space: nowrap; }
 #notice i { font-style: normal; }
 #notice i.zone { color: var(--hud-info); }
+#notice i.ufo { color: #5dff8a; }
 #feed b.me { color: #ffd166; }
 #feed .w { color: #c8d2db; font-size: 12px; margin: 0 4px; }
 #feed i { font-style: normal; color: #d9e3ec; }
@@ -796,6 +797,8 @@ body.heal-tint::after {
 #pickup-card.rar-silly { border-color: #b98cff; }
 #pickup-card.rar-rare { border-color: #ffc93c; box-shadow: 0 0 18px rgba(255, 201, 60, .55); animation: pc-in .18s ease-out, pc-shine 1s ease-in-out 2; }
 #pickup-card.rar-dud { border-color: #ff5a5a; }
+#pickup-card.rar-alien { border-color: #5dff8a; box-shadow: 0 0 22px rgba(93, 255, 138, .6); animation: pc-in .18s ease-out, pc-alien 1s ease-in-out 2; }
+@keyframes pc-alien { 50% { box-shadow: 0 0 40px rgba(120, 255, 170, .95); } }
 #pickup-card .stamp, #bag .stamp {
   display: inline-block; color: #ff4040; border: 2.5px solid #ff4040; border-radius: 6px; padding: 0 6px; font-weight: 900; transform: rotate(-12deg);
 }

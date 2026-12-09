@@ -62,6 +62,29 @@ export interface ZonePhaseDef {
 
 export type BuildingKindName = 'house' | 'shop' | 'warehouse' | 'office' | 'apartment';
 
+export interface SupplyDropConfig {
+  /** 자기장 몇 단계(1부터)의 기다림 동안 하나씩 */
+  phases: number[];
+  /** UFO 가 멈추는 높이(m)·날아오는 시간(초)·상자 내려오는 속도(m/s)·착지 뒤 떠나는 시간(초)·등장 거리(m) */
+  heightM: number;
+  approachSec: number;
+  descendSpeed: number;
+  leaveSec: number;
+  spawnDistM: number;
+  /** 다음 안전 구역 반지름의 이 비율 안에 떨어짐 · 빈 땅 반지름(m) · 아이템 흩어짐(m) */
+  landInsideK: number;
+  clearM: number;
+  scatterM: number;
+  /** 내용: 총 1 + 맞는 탄약 묶음 수 · 헬멧/조끼/신발 [최소, 최대] · 회복 아이템 id · 총이 외계 특성일 확률(나머지는 희귀) */
+  ammoPacks: number;
+  wearCount: [number, number];
+  heal: string;
+  alienChance: number;
+  /** 봇: 이 거리 안이고 체력이 이 이상이면 보급상자로 간다 */
+  botRange: number;
+  botMinHp: number;
+}
+
 export interface MatchConfig {
   /** 배경음악 선택 (RC-051) — 화면은 /api/status 로 받는다 */
   audio?: { bgm?: Record<string, string> };
@@ -73,7 +96,9 @@ export interface MatchConfig {
   lagComp?: { maxRewindSec: number; interpSec: number; slackSec: number; historySec: number };
   /** 단계별 기능 스위치 (gear_design.md §10.2) — 덜 된 기능은 꺼 둔다 */
   /** 단계별 기능 스위치 (gear_design §10.2). gear = 병맛 장비 B 단계(RC-062: 특성·꾸러미·총 옆 탄약·탄약 자동 줍기) */
-  features?: { postures?: boolean; gear?: boolean };
+  features?: { postures?: boolean; gear?: boolean; supplyDrop?: boolean };
+  /** UFO 보급상자 (RC-072, gear_design §11 — 서버만 읽음, 화면은 ufo 사건의 시각으로 그린다) */
+  supplyDrop?: SupplyDropConfig;
   tickRate: number;
   snapshotRate: number;
   maxPlayers: number;
@@ -294,6 +319,23 @@ export function validateData(d: GameData): string[] {
   const lc = d.match.lagComp;
   if (lc && !(lc.maxRewindSec >= 0 && lc.interpSec >= 0 && lc.slackSec >= 0 && lc.historySec >= lc.maxRewindSec)) errors.push('match.lagComp: 0 이상, historySec ≥ maxRewindSec');
   if (!d.items.melee[FISTS]) errors.push('melee.fists(주먹) 정의 없음');
+  const sd = d.match.supplyDrop;
+  if (sd) {
+    const nPh = d.match.zone.phases.length;
+    if (!Array.isArray(sd.phases) || sd.phases.some((p) => !Number.isInteger(p) || p < 2 || p > nPh)) errors.push(`match.supplyDrop.phases: 2~${nPh} 정수 목록 (1단계 기다림은 경기 시작과 함께라 UFO 없음)`);
+    for (const k of ['heightM', 'approachSec', 'descendSpeed', 'leaveSec', 'spawnDistM', 'clearM', 'scatterM', 'botRange'] as const) if (!(sd[k] > 0)) errors.push(`match.supplyDrop.${k}: 양수`);
+    if (!(sd.landInsideK > 0 && sd.landInsideK <= 1)) errors.push('match.supplyDrop.landInsideK: 0~1');
+    if (!(sd.alienChance >= 0 && sd.alienChance <= 1)) errors.push('match.supplyDrop.alienChance: 0~1');
+    if (!(Number.isInteger(sd.ammoPacks) && sd.ammoPacks >= 0)) errors.push('match.supplyDrop.ammoPacks: 0 이상 정수');
+    if (!(Array.isArray(sd.wearCount) && sd.wearCount.length === 2 && Number.isInteger(sd.wearCount[0]) && sd.wearCount[0] >= 0 && sd.wearCount[1] >= sd.wearCount[0])) errors.push('match.supplyDrop.wearCount: [최소, 최대] 정수');
+    if (!d.items.heals[sd.heal]) errors.push(`match.supplyDrop.heal: 회복 아이템 ${sd.heal} 없음`);
+    if (!(sd.botMinHp >= 0)) errors.push('match.supplyDrop.botMinHp: 0 이상');
+    // 하강이 그 단계 기다림 안에 끝나야 한다
+    for (const p of sd.phases ?? []) {
+      const w = d.match.zone.phases[p - 1]?.waitSec ?? 0;
+      if (sd.approachSec + sd.heightM / sd.descendSpeed > w) errors.push(`match.supplyDrop: ${p}단계 기다림 ${w}초 안에 내려오지 못함`);
+    }
+  }
   const mr = d.match.maxRooms;
   if (mr !== undefined && !(Number.isInteger(mr) && mr >= 1 && mr <= 10)) errors.push('match.maxRooms: 1~10 정수');
   errors.push(

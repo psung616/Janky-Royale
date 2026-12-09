@@ -26,6 +26,7 @@ import { FirstPersonRig } from './first_person.ts';
 import type { PostFx } from './post.ts';
 import { CAMERA } from './camera_config.ts';
 import { Fx } from './fx.ts';
+import { UfoView } from './ufo.ts';
 import { Aircraft } from './aircraft.ts';
 import { chuteGeometry, chuteMaterial } from './chute.ts';
 import { chuteOpen, landCrouch } from './drop.ts';
@@ -132,6 +133,10 @@ export class World {
   };
   private readonly ringGeo = new THREE.RingGeometry(0.45, 0.6, 20);
   private readonly ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
+  /** UFO 보급품 바닥 표시 (초록 테두리, RC-072) */
+  private readonly supplyRingMat = new THREE.MeshBasicMaterial({ color: 0x5dff8a, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+  /** UFO 보급상자 연출 (RC-072) */
+  readonly ufos = new UfoView();
   private readonly tracerMat = new THREE.LineBasicMaterial({ color: 0xffe28a, transparent: true, opacity: 0.9 });
   private time = 0;
 
@@ -163,6 +168,7 @@ export class World {
     this.scene.add(this.sun, this.sun.target);
     this.scene.add(this.root);
     this.scene.add(this.fx.root);
+    this.scene.add(this.ufos.root);
     // 1인칭 손·총 (카메라에 붙인다)
     this.scene.add(this.camera);
     this.camera.add(this.fp.root);
@@ -243,6 +249,7 @@ export class World {
   /** 새 매치: 지도·플레이어·아이템을 다시 만든다 */
   build(map: MapData, roster: { id: number; name: string; color: number; bot: boolean; skin?: string }[], items: Item[]): void {
     this.root.clear();
+    this.ufos.clear();
     this.players.clear();
     this.items.clear();
     this.tracers.length = 0;
@@ -395,7 +402,7 @@ export class World {
     const g = new THREE.Group();
     const mesh = new THREE.Mesh(this.itemGeo[it.kind], new THREE.MeshLambertMaterial({ color: color ?? '#ffffff', emissive: color ?? '#ffffff', emissiveIntensity: 0.25 }));
     mesh.position.y = ITEM_HEIGHT;
-    const ring = new THREE.Mesh(this.ringGeo, this.ringMat);
+    const ring = new THREE.Mesh(this.ringGeo, it.supply ? this.supplyRingMat : this.ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.05;
     g.add(mesh, ring);

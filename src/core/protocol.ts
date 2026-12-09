@@ -2,14 +2,14 @@
  * 서버 ↔ 클라이언트 메시지 (JSON over WebSocket).
  * 서버 권위: 클라이언트는 입력만 보내고, 서버가 상태 스냅숏과 이벤트를 보낸다.
  */
-import type { Action, EndReason, GameEvent, InvRequest, InvSlot, Item, ItemKind, Match, Player } from './match.ts';
+import type { Action, EndReason, GameEvent, InvRequest, InvSlot, Item, ItemKind, Match, Player, Ufo } from './match.ts';
 import { ACTIONS, aliveCount, heldId } from './match.ts';
 import type { LifeState } from './movement.ts';
 import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 import { effectsOf } from './gear.ts';
 
-export const PROTOCOL_VERSION = 22;
+export const PROTOCOL_VERSION = 23;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -170,7 +170,8 @@ export type ServerMsg =
   | { t: 'ping'; n: number; rtt: number }
   | { t: 'error'; message: string }
   | ({ t: 'lobby' } & LobbyInfo)
-  | { t: 'start'; seed: number; roster: RosterInfo[]; items: Item[]; you: number | null; plane: [number, number, number, number] }
+  /** ufos = 이미 보낸 UFO 보급상자 (경기 중에 들어온 사람·관전자용, RC-072) */
+  | { t: 'start'; seed: number; roster: RosterInfo[]; items: Item[]; you: number | null; plane: [number, number, number, number]; ufos?: Ufo[] }
   | Snapshot
   | { t: 'end'; winner: number | null; reason: EndReason; results: ResultRow[] }
   /** 경기 보상 (회원에게만, end 바로 뒤): 이번에 받은 코인과 내역, 새 잔액 */

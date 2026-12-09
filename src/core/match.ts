@@ -11,7 +11,7 @@ import { poseChangeSec, poseDims, posturesOn, resolvePose, POSE_STAND, type Pose
 import { createRng, weightedPick, type Rng } from './rng.ts';
 import { createZone, isOutsideZone, stepZone, type ZoneState } from './zone.ts';
 import { createBrain, thinkBot, type BotBrain } from './bots.ts';
-import { effectsOf, GEAR_RNG_SALT, gearSlotOf, healDefOf, magSizeOf, moveMods, normalTrait, pickTrait, type GearEffects } from './gear.ts';
+import { effectsOf, GEAR_RNG_SALT, gearSlotOf, healDefOf, magSizeOf, moveMods, normalTrait, pickTrait, pickTraitOf, type GearEffects } from './gear.ts';
 
 export type { LifeState } from './movement.ts';
 
@@ -74,7 +74,31 @@ export interface Item {
    * 여기가 아니라 Match.traits 에만 둔다 → 통신(start.items·itemAdd)에 섞여 나갈 수 없다 (RC-062)
    */
   trait?: string;
+  /** UFO 보급상자에서 나온 아이템 (RC-072 — 바닥에 초록 테두리. 정체는 여전히 숨김) */
+  supply?: true;
 }
+
+/**
+ * UFO 보급상자 하나 (RC-072, gear_design §11). 화면은 시각만으로 UFO·상자 위치를 계산한다(매 틱 보내지 않음):
+ * t0 등장(from 에서) → t1 떨어질 곳 위 heightM 에 멈춤·빛기둥 → t2 상자 착지·열림 → t3 UFO 떠남
+ */
+export interface Ufo {
+  id: number;
+  x: number;
+  z: number;
+  /** 착지 높이 (땅) */
+  y: number;
+  fromX: number;
+  fromZ: number;
+  h: number;
+  t0: number;
+  t1: number;
+  t2: number;
+  t3: number;
+  landed: boolean;
+}
+/** 보급상자 위치 전용 난수 소금 — m.rng·m.gearRng 순서를 바꾸지 않는다 */
+export const DROP_RNG_SALT = 0x0f0d_ab1e;
 
 export interface Player {
   id: number;
@@ -185,6 +209,8 @@ export type GameEvent =
   | { e: 'reload'; id: number }
   | { e: 'heal'; id: number; ref: string }
   | { e: 'zone'; phase: number; stage: ZoneState['stage'] }
+  /** UFO 보급상자 등장 (RC-072) — 모두에게, 시각·위치 전부 */
+  | { e: 'ufo'; ufo: Ufo }
   | { e: 'end'; winner: number | null; reason: EndReason };
 
 /** last = 최후의 1인, humansOut = 사람이 모두 탈락 */
@@ -219,6 +245,9 @@ export interface Match {
   traits: Map<number, string>;
   /** 특성·꾸러미 전용 난수 — m.rng 순서를 바꾸지 않는다 (§1.5) */
   gearRng: Rng;
+  /** UFO 보급상자 (RC-072) — 스위치 features.supplyDrop 이 꺼지면 늘 비어 있음 */
+  ufos: Ufo[];
+  dropRng: Rng;
   /** 떨어진 총의 효과 상태 (아이템 id → 칸 상태, 서버만 — RC-064). 다시 주우면 이어 간다 */
   gunStates: Map<number, WeaponSlot>;
   /** 떨어진 조끼·신발의 효과 상태 (RC-065). 가방에서 버린 탄약 묶음은 빈 상태 {} (할인 배율 다시 안 붙음, RC-070) */
@@ -446,6 +475,8 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
     nextItemId: 1,
     traits: new Map(),
     gearRng: createRng(seed ^ GEAR_RNG_SALT),
+    ufos: [],
+    dropRng: createRng(seed ^ DROP_RNG_SALT),
     gearReveals: [],
     gunStates: new Map(),
     wearStates: new Map(),
@@ -1572,7 +1603,11 @@ export function stepMatch(m: Match, dt: number): void {
   const z = m.zone;
   const before = `${z.phase}:${z.stage}`;
   stepZone(z, m.data.match.zone, m.rng, m.map.half, dt);
-  if (`${z.phase}:${z.stage}` !== before) m.events.push({ e: 'zone', phase: z.phase, stage: z.stage });
+  if (`${z.phase}:${z.stage}` !== before) {
+    m.events.push({ e: 'zone', phase: z.phase, stage: z.stage });
+    if (z.stage === 'wait') maybeSendUfo(m);
+  }
+  stepUfos(m);
   for (const p of m.players) {
     if ((p.life === 'ground' || p.life === 'air') && isOutsideZone(z, p.x, p.z)) applyDamage(m, p, z.dps * dt, null, null, false);
   }
@@ -1590,6 +1625,103 @@ export function stepMatch(m: Match, dt: number): void {
     m.phase = 'ended';
     m.events.push({ e: 'end', winner: m.winner, reason: m.endReason });
   }
+}
+
+/** UFO 보급상자 스위치 */
+export const supplyOn = (m: Pick<Match, 'data'>): boolean => m.data.match.features?.supplyDrop === true && !!m.data.match.supplyDrop;
+
+/** 자기장이 새 단계 기다림에 들어갔을 때: 정한 단계면 UFO 를 보낸다 — 다음 안전 구역 안 빈 땅 (건물·지붕·물체 위 아님) */
+function maybeSendUfo(m: Match): void {
+  const sd = m.data.match.supplyDrop;
+  if (!supplyOn(m) || !sd || !sd.phases.includes(m.zone.phase + 1)) return;
+  const z = m.zone;
+  const g = m.dropRng;
+  const R = Math.max(1, z.toR * sd.landInsideK);
+  for (let i = 0; i < 80; i++) {
+    const a = g.range(0, Math.PI * 2);
+    const d = Math.sqrt(g.next()) * R;
+    const x = z.toX + Math.cos(a) * d;
+    const zz = z.toZ + Math.sin(a) * d;
+    if (Math.abs(x) > m.map.half - 20 || Math.abs(zz) > m.map.half - 20) continue;
+    // 빈 땅: 발 높이에서 안 막히고, 위로 아무것도 없음(가장 높은 면이 땅)
+    if (isBlocked(m.map, x, zz, sd.clearM, 0) || groundHeight(m.map, x, zz, sd.clearM, 1000, 0) > 0.3) continue;
+    const fa = g.range(0, Math.PI * 2);
+    const t0 = m.time;
+    const t1 = t0 + sd.approachSec;
+    const t2 = t1 + sd.heightM / sd.descendSpeed;
+    const u: Ufo = {
+      id: m.ufos.length + 1, x, z: zz, y: 0,
+      fromX: Math.max(-m.map.half, Math.min(m.map.half, x + Math.cos(fa) * sd.spawnDistM)),
+      fromZ: Math.max(-m.map.half, Math.min(m.map.half, zz + Math.sin(fa) * sd.spawnDistM)),
+      h: sd.heightM, t0, t1, t2, t3: t2 + sd.leaveSec, landed: false,
+    };
+    m.ufos.push(u);
+    m.events.push({ e: 'ufo', ufo: { ...u } });
+    return;
+  }
+}
+
+/** 상자가 땅에 닿을 때: 아래 있던 사람은 옆으로 살짝 밀고(피해 없음), 아이템 3~4개를 상자 주위에 */
+function stepUfos(m: Match): void {
+  for (const u of m.ufos) {
+    if (u.landed || m.time < u.t2) continue;
+    u.landed = true;
+    landCrate(m, u);
+  }
+}
+
+function landCrate(m: Match, u: Ufo): void {
+  const sd = m.data.match.supplyDrop!;
+  const g = m.dropRng;
+  const r = m.data.match.player.radius;
+  for (const p of m.players) {
+    if (p.life !== 'ground' || p.alt > 1) continue;
+    const d = Math.hypot(p.x - u.x, p.z - u.z);
+    if (d >= sd.clearM * 0.6) continue;
+    const ux = d > 0.01 ? (p.x - u.x) / d : 1;
+    const uz = d > 0.01 ? (p.z - u.z) / d : 0;
+    const nx = u.x + ux * sd.clearM * 0.7;
+    const nz = u.z + uz * sd.clearM * 0.7;
+    if (!isBlocked(m.map, nx, nz, r, p.alt)) {
+      p.x = nx;
+      p.z = nz;
+    }
+  }
+  const items = m.data.items;
+  const gear = gearOn(m) ? m.data.gear : null;
+  const list: { kind: ItemKind; ref: string; amount: number; trait?: string }[] = [];
+  // 총 1 (희귀 이상 보장 — 외계 alienChance) + 맞는 탄약 묶음
+  const guns = Object.keys(items.weapons);
+  const gun = guns[g.int(0, guns.length)]!;
+  const gt = gear ? (pickTraitOf(g, gear, 'gun', gun, g.next() < sd.alienChance ? ['alien'] : ['rare']) ?? pickTraitOf(g, gear, 'gun', gun, ['rare', 'alien'])) : null;
+  list.push({ kind: 'weapon', ref: gun, amount: magSizeOf(m.data.gear, items.weapons[gun]!.mag, gt), ...(gt ? { trait: gt } : {}) });
+  const ammo = items.weapons[gun]!.ammo;
+  for (let i = 0; i < sd.ammoPacks; i++) list.push({ kind: 'ammo', ref: ammo, amount: items.ammo[ammo].pickup });
+  // 헬멧·조끼·신발 중 n 개 (희귀 위주, 장비 스위치가 꺼져 있으면 조끼만 — 헬멧·신발은 장비 기능)
+  const best = Object.entries(items.armor).sort((a, b) => b[1].level - a[1].level)[0]?.[0];
+  const wearKinds: ('armor' | 'helmet' | 'shoes')[] = gear ? ['armor', 'helmet', 'shoes'] : ['armor'];
+  const nWear = g.int(sd.wearCount[0], sd.wearCount[1] + 1);
+  for (let i = 0; i < nWear && wearKinds.length; i++) {
+    const kind = wearKinds.splice(g.int(0, wearKinds.length), 1)[0]!;
+    const ref = kind === 'armor' ? best : kind === 'helmet' ? Object.keys(m.data.gear.helmets)[0] : Object.keys(m.data.gear.shoes)[0];
+    if (!ref) continue;
+    const slot = kind === 'armor' ? 'vest' : kind;
+    const t = gear ? (pickTraitOf(g, gear, slot, ref, ['rare']) ?? pickTraitOf(g, gear, slot, ref, ['silly'])) : null;
+    list.push({ kind, ref, amount: 1, ...(t ? { trait: t } : {}) });
+  }
+  list.push({ kind: 'heal', ref: sd.heal, amount: 1 });
+  // 상자 둘레에 고르게
+  list.forEach((it, i) => {
+    const a = (i / list.length) * Math.PI * 2 + g.range(-0.3, 0.3);
+    let x = u.x + Math.cos(a) * sd.scatterM;
+    let zz = u.z + Math.sin(a) * sd.scatterM;
+    if (isBlocked(m.map, x, zz, 0.3, 0)) {
+      x = u.x;
+      zz = u.z;
+    }
+    const item = addItem(m, it.kind, it.ref, it.amount, x, zz, u.y, true, it.trait);
+    item.supply = true;
+  });
 }
 
 /** 쌓인 이벤트를 꺼내고 비운다 (서버가 스냅숏마다 호출) */

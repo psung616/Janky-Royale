@@ -464,6 +464,14 @@ function think(m: Match, p: Player, b: BotBrain): void {
     b.lastAction = act;
   }
   b.lastHp = p.hp;
+  // UFO 보급상자 (RC-072 §11.4): 적이 없고 줍거나 돌아다니는 중이면, 가깝고(botRange) 체력이 넉넉할 때(botMinHp) 착지 지점으로
+  if (!enemy && (b.lastAction === ACT.loot || b.lastAction === ACT.roam)) {
+    const u = ufoGoal(m, p);
+    if (u) {
+      b.tx = u.x;
+      b.tz = u.z;
+    }
+  }
 
   if (b.stuckFor > cfg.stuckSec) {
     const a = rng.range(0, Math.PI * 2);
@@ -472,6 +480,17 @@ function think(m: Match, p: Player, b: BotBrain): void {
     b.stuckFor = 0;
   }
   b.path = planPath(m.map, p.x, p.z, b.tx, b.tz);
+}
+
+/** 봇이 갈 보급상자: 아직 안 내렸거나 내린 지 20초 안, 거리·체력 조건 (스위치가 꺼지면 m.ufos 가 비어 늘 null) */
+function ufoGoal(m: Match, p: Player): { x: number; z: number } | null {
+  const sd = m.data.match.supplyDrop;
+  if (!sd) return null;
+  for (const u of m.ufos) {
+    if (m.time > u.t2 + 20 || p.hp < sd.botMinHp) continue;
+    if (Math.hypot(u.x - p.x, u.z - p.z) <= sd.botRange) return u;
+  }
+  return null;
 }
 
 export function thinkBot(m: Match, p: Player, dt: number): void {

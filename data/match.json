@@ -11,7 +11,8 @@
   },
   "features": {
     "postures": true,
-    "gear": false
+    "gear": false,
+    "supplyDrop": false
   },
   "audio": {
     "bgm": {
@@ -32,7 +33,7 @@
     "townKinds": {
       "village": {
         "weight": 5,
-        "radiusScale": 1.0,
+        "radiusScale": 1,
         "buildings": [
           7,
           12
@@ -200,12 +201,31 @@
       "torsoRadius": 0.22,
       "armRadius": 0.08,
       "legRadius": 0.1,
-      "zones": { "head": 1, "torso": 0.5, "arm": 0.25, "leg": 0.25 }
+      "zones": {
+        "head": 1,
+        "torso": 0.5,
+        "arm": 0.25,
+        "leg": 0.25
+      }
     },
     "stepHeight": 0.5,
     "postures": {
-      "crouch": { "speed": 2.7, "eyeHeight": 1.1, "height": 1.2, "spreadMul": 0.8, "footstepMul": 0.4, "enterSec": 0.25 },
-      "prone": { "speed": 1.2, "eyeHeight": 0.35, "height": 0.5, "spreadMul": 0.6, "footstepMul": 0.1, "enterSec": 0.6 },
+      "crouch": {
+        "speed": 2.7,
+        "eyeHeight": 1.1,
+        "height": 1.2,
+        "spreadMul": 0.8,
+        "footstepMul": 0.4,
+        "enterSec": 0.25
+      },
+      "prone": {
+        "speed": 1.2,
+        "eyeHeight": 0.35,
+        "height": 0.5,
+        "spreadMul": 0.6,
+        "footstepMul": 0.1,
+        "enterSec": 0.6
+      },
       "proneStandSec": 0.7
     },
     "fallSpeed": 14,
@@ -255,5 +275,29 @@
         "dps": 15
       }
     ]
+  },
+  "supplyDrop": {
+    "_note": "UFO 보급상자 (RC-072, gear_design §11). phases = 자기장 몇 단계(2부터 — 1단계 기다림은 경기 시작과 함께) 기다림에 하나씩. 내용의 특성은 장비 스위치(features.gear)가 켜졌을 때만",
+    "phases": [
+      2,
+      4
+    ],
+    "heightM": 150,
+    "approachSec": 8,
+    "descendSpeed": 6,
+    "leaveSec": 3,
+    "spawnDistM": 500,
+    "landInsideK": 0.7,
+    "clearM": 3,
+    "scatterM": 2.5,
+    "ammoPacks": 2,
+    "wearCount": [
+      1,
+      2
+    ],
+    "heal": "medkit",
+    "alienChance": 0.5,
+    "botRange": 150,
+    "botMinHp": 50
   }
 }

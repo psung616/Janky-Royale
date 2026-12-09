@@ -16,6 +16,10 @@
     "dud": {
       "name": "꽝",
       "color": "#ff5a5a"
+    },
+    "alien": {
+      "name": "외계",
+      "color": "#5dff8a"
     }
   },
   "limits": {
@@ -1040,6 +1044,18 @@
         "fixedDamage": 0
       },
       "desc": "꽝! 훈련용입니다 — 다음 탄창 피해 0"
+    },
+    "gun.alien": {
+      "name": "외계인이 개조한",
+      "rarity": "alien",
+      "on": "gun",
+      "weight": 0,
+      "effects": {
+        "spreadMul": 0,
+        "damageMul": 1.25,
+        "magMul": 1.5
+      },
+      "desc": "지구 기술로는 설명 불가 — UFO 보급상자에서만"
     }
   },
   "helmets": {

@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { DATA } from '../core/data.ts';
 import { effectsOf, moveMods, traitDisplayName } from '../core/gear.ts';
 import { generateMap, hasLineOfSight, raycast, rayCylinder, type MapData } from '../core/map.ts';
-import { LEAVE_WEAPON, type EndReason, type Item } from '../core/match.ts';
+import { LEAVE_WEAPON, type EndReason, type Item, type Ufo } from '../core/match.ts';
 import { stepBody, type Body } from '../core/movement.ts';
 import { poseDims, posturesOn, resolvePose } from '../core/posture.ts';
 import { bodyCapsules, hitboxConfig, rayBody, type Capsule } from '../core/hitbox.ts';
@@ -93,8 +93,12 @@ interface Pending {
   slideRate?: number;
 }
 
+/** 화면이 기억하는 UFO 보급상자 (한 번만 내는 소리 표시 포함, RC-072) */
+type UfoSeen = Ufo & { beamPlayed?: boolean; landPlayed?: boolean };
+
 interface GameState {
   map: MapData;
+  ufos: UfoSeen[];
   roster: Map<number, RosterInfo>;
   you: number | null;
   items: Map<number, Item>;
@@ -775,6 +779,8 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
     you: msg.you,
     items: new Map(msg.items.map((it) => [it.id, it])),
     planePath: msg.plane,
+    // 경기 중에 들어왔으면 이미 보낸 UFO 도 (이미 지난 소리는 다시 안 냄)
+    ufos: (msg.ufos ?? []).map((u) => ({ ...u, beamPlayed: true, landPlayed: true })),
     snaps: [],
     lastSnapTime: 0,
     lastSnapAt: performance.now(),
@@ -796,6 +802,7 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
   input.yaw = Math.atan2(x1 - x0, z1 - z0);
   const w = getWorld();
   w.build(map, msg.roster, msg.items);
+  for (const u of game.ufos) w.ufos.add(u);
   hud.setMap(map);
   hud.show(true);
   overlay.hidden = true;
@@ -970,6 +977,12 @@ function handleSnap(s: Snapshot): void {
       case 'heal':
         if (e.id === g.you) sound.play('heal');
         break;
+      case 'ufo':
+        // UFO 보급상자 (RC-072): 안내 + 지도 표시, 위치는 시각으로 계산
+        g.ufos.push({ ...e.ufo });
+        world?.ufos.add(e.ufo);
+        hud.showNotice('<i class="ufo">🛸 외계인이 보급품을 보냅니다</i>');
+        break;
       case 'zone':
         if (e.stage === 'shrink') {
           hud.showNotice('<i class="zone">자기장이 줄어듭니다!</i>');
@@ -1086,7 +1099,7 @@ net.onMessage = (msg) => {
           : msg.kind === 'helmet' ? d.gear.helmets[msg.ref]?.name : msg.kind === 'shoes' ? d.gear.shoes[msg.ref]?.name : msg.kind === 'heal' ? d.items.heals[msg.ref]?.name : d.items.ammo[msg.ref as 'light']?.name;
       const rar = pickupCard?.show(msg.trait, base ?? msg.ref);
       if (rar === 'dud') sound.play('dud');
-      else if (rar === 'rare') sound.play('rare');
+      else if (rar === 'rare' || rar === 'alien') sound.play('rare');
       break;
     }
   }
@@ -1408,6 +1421,7 @@ function frame(now: number): void {
   if (screen !== 'game' || !g || !w) {
     sound.setLoop('engine', 0);
     sound.setLoop('wind', 0);
+    sound.setLoop('ufo', 0);
     return;
   }
 
@@ -1543,7 +1557,26 @@ function frame(now: number): void {
     if (until < nowMs) revealed.delete(id);
     else if (rp) marks.push({ x: rp.x, z: rp.z });
   }
-  if (view) hud.drawMaps({ px: view.x, pz: view.z, yaw: view.yaw, zone, plane: { x0, z0, x1, z1, t: latest?.plane.t ?? 0 }, marks }, g.items.values());
+  // UFO 보급상자 (RC-072): 날고 있는 UFO 의 웅웅(가까울수록 크게) · 빛줄기·착지 소리 한 번씩 · 착지 30초 뒤까지 지도 표시
+  const ut = renderTime(g);
+  const ufoNear = view ? w.ufos.update(ut, view.x, view.z) : null;
+  if (ufoNear && view) {
+    const d = Math.hypot(ufoNear.x - view.x, ufoNear.z - view.z, ufoNear.y - view.alt);
+    sound.setLoop('ufo', Math.max(0, 1 - d / 700), soundAt(ufoNear.x, ufoNear.z).pan);
+  } else sound.setLoop('ufo', 0);
+  for (const u of g.ufos) {
+    if (!u.beamPlayed && ut >= u.t1) {
+      u.beamPlayed = true;
+      sound.play('beam', soundAt(u.x, u.z));
+    }
+    if (!u.landPlayed && ut >= u.t2) {
+      u.landPlayed = true;
+      sound.play('thud', soundAt(u.x, u.z));
+      sound.play('hiss', soundAt(u.x, u.z));
+    }
+  }
+  const ufoMarks = g.ufos.filter((u) => ut < u.t2 + 30).map((u) => ({ x: u.x, z: u.z }));
+  if (view) hud.drawMaps({ px: view.x, pz: view.z, yaw: view.yaw, zone, plane: { x0, z0, x1, z1, t: latest?.plane.t ?? 0 }, marks, ufos: ufoMarks }, g.items.values());
   hud.setLockHint(!isTouch && !input.locked && !g.ended && g.you !== null && myLife !== 'dead' && !leaveConfirmOpen);
   hud.setLeaveButton(!input.locked && !g.ended && !leaveConfirmOpen, fsOffered);
 }

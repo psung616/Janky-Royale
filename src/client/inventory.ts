@@ -4,7 +4,7 @@
  */
 import type { AmmoType, GameData } from '../core/data.ts';
 import { FISTS } from '../core/data.ts';
-import { effectsOf, gearSlotOf, healDefOf, magSizeOf, traitDisplayName } from '../core/gear.ts';
+import { effectsOf, gearSlotOf, healDefOf, magSizeOf, traitDisplayName, type Rarity } from '../core/gear.ts';
 import { describeEffects } from '../core/gear_text.ts';
 import { hitboxConfig } from '../core/hitbox.ts';
 import type { Action, InvRequest, InvSlot, Item } from '../core/match.ts';
@@ -316,7 +316,8 @@ export class Inventory {
     const base =
       it.kind === 'weapon' ? d.items.weapons[it.ref]?.name : it.kind === 'melee' ? d.items.melee[it.ref]?.name : it.kind === 'armor' ? '조끼' : it.kind === 'helmet' ? '헬멧' : it.kind === 'shoes' ? '신발' : it.kind === 'heal' ? '회복 아이템' : d.items.ammo[it.ref as AmmoType]?.name;
     if (it.trait) return traitDisplayName(d.gear, it.trait, base ?? it.ref);
-    return gearSlotOf(it.kind, it.ref, FISTS) ? `${base ?? it.ref} ???` : (base ?? it.ref);
+    const name = gearSlotOf(it.kind, it.ref, FISTS) ? `${base ?? it.ref} ???` : (base ?? it.ref);
+    return it.supply ? `📦 ${name}` : name;
   }
 }
 
@@ -335,7 +336,7 @@ export class PickupCard {
   }
 
   /** 보여 준 등급 (소리는 main 이 고른다) */
-  show(trait: string, baseName: string): 'normal' | 'silly' | 'rare' | 'dud' | null {
+  show(trait: string, baseName: string): Rarity | null {
     const t = this.data.gear.traits[trait];
     if (!t) return null;
     const r = this.data.gear.rarities[t.rarity];

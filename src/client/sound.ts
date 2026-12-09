@@ -14,7 +14,9 @@ export type Sfx =
   /** 병맛 방어구 (RC-065): 냄비 땡 · 고깔 빰빠레 · 엄살 아야 · 뽁뽁이 · 찢어짐 */
   | 'ding' | 'party' | 'ouch' | 'pop' | 'tear'
   /** 병맛 장비 F 단계 (RC-070): 꽝 · 희귀 반짝 · 폭죽 펑 · 가방에서 버림 */
-  | 'dud' | 'rare' | 'firework' | 'drop';
+  | 'dud' | 'rare' | 'firework' | 'drop'
+  /** UFO 보급상자 (RC-072): 빛줄기 '위잉' · 착지 '쿵' · 열림 '칙' */
+  | 'beam' | 'thud' | 'hiss';
 
 /** 듣는 위치 기준 소리 자리: 거리(m)·좌우(−1 왼쪽 ~ 1 오른쪽) */
 export interface SoundPos {
@@ -23,7 +25,7 @@ export interface SoundPos {
 }
 
 /** 계속 나는 소리 이름 */
-export type LoopName = 'engine' | 'wind';
+export type LoopName = 'engine' | 'wind' | 'ufo';
 
 interface Loop {
   gain: GainNode;
@@ -120,8 +122,8 @@ export class Sound {
     }
     const v = Math.max(0, Math.min(1, level));
     const t = ctx.currentTime;
-    lp.gain.gain.setTargetAtTime(v * (name === 'engine' ? 0.32 : 0.38), t, 0.12);
-    lp.filter.frequency.setTargetAtTime(name === 'engine' ? 260 + v * 900 : 450 + v * 1100, t, 0.15);
+    lp.gain.gain.setTargetAtTime(v * (name === 'engine' ? 0.32 : name === 'ufo' ? 0.3 : 0.38), t, 0.12);
+    lp.filter.frequency.setTargetAtTime(name === 'engine' ? 260 + v * 900 : name === 'ufo' ? 300 + v * 700 : 450 + v * 1100, t, 0.15);
     if (lp.pan) lp.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.1);
   }
 
@@ -161,6 +163,25 @@ export class Sound {
       const ng = ctx.createGain();
       ng.gain.value = 0.35;
       noise.connect(ng).connect(beat);
+      lfo.start();
+    } else if (name === 'ufo') {
+      // UFO 웅웅: 낮은 사인 두 개가 천천히 맥놀이 + 위아래로 흔들리는 높낮이
+      filter.type = 'lowpass';
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 0.7;
+      const depth = ctx.createGain();
+      depth.gain.value = 18;
+      lfo.connect(depth);
+      for (const f of [92, 95]) {
+        const o = ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.value = f;
+        depth.connect(o.frequency);
+        const og = ctx.createGain();
+        og.gain.value = 0.5;
+        o.connect(og).connect(filter);
+        o.start();
+      }
       lfo.start();
     } else {
       filter.type = 'bandpass';
@@ -278,6 +299,9 @@ export class Sound {
       case 'rare': [1047, 1319, 1568, 2093].forEach((f, i) => tone('sine', f, f * 1.01, 0.18, 0.18, i * 0.06)); break;
       case 'firework': burst(900, 0.8, 0.25, 0.9); burst(4000, 2, 0.4, 0.25, 0.08); break;
       case 'drop': burst(500, 0.8, 0.08, 0.5); break;
+      case 'beam': tone('sine', 200, 900, 1.2, 0.3); tone('triangle', 400, 1800, 1.2, 0.12, 0.1); break;
+      case 'thud': tone('sine', 120, 40, 0.4, 0.7); burst(300, 0.6, 0.3, 0.5); break;
+      case 'hiss': burst(5000, 0.8, 0.6, 0.35); break;
       // 낙하산 펴는 '펄럭'
       case 'chute': burst(700, 0.4, 0.5, 0.7); burst(300, 0.5, 0.35, 0.5, 0.1); break;
       // 발소리: 풀(부드러운 바스락) · 모래(서걱) · 단단한 바닥(톡)

@@ -11,7 +11,8 @@ import { weightedPick, type Rng } from './rng.ts';
 export const GEAR_SLOTS = ['gun', 'melee', 'fist', 'helmet', 'vest', 'shoes', 'heal', 'ammo'] as const;
 export type GearSlot = (typeof GEAR_SLOTS)[number];
 
-export const RARITIES = ['normal', 'silly', 'rare', 'dud'] as const;
+/** alien = UFO 보급상자 전용 (RC-072, 무게 0 — 바닥 생성에선 안 나옴) */
+export const RARITIES = ['normal', 'silly', 'rare', 'dud', 'alien'] as const;
 export type Rarity = (typeof RARITIES)[number];
 
 /** 효과 부품 (§4.4). 새 접두사가 이 조합이면 JSON 만 고치면 된다 */
@@ -104,6 +105,15 @@ export function pickTrait(rng: Rng, g: GearConfig, slot: GearSlot, ref: string):
   const list = traitsFor(g, slot, ref);
   if (list.length === 0) return null;
   return weightedPick(rng, Object.fromEntries(list.map(([id, t]) => [id, t.weight])));
+}
+
+/**
+ * 보급상자용 특성 뽑기 (RC-072): 원하는 등급 중에서만. 무게가 0 인 전용 특성(외계)도 고른다(무게 0 → 1 로 셈). 없으면 null
+ */
+export function pickTraitOf(rng: Rng, g: GearConfig, slot: GearSlot, ref: string, rarities: readonly Rarity[]): string | null {
+  const list = Object.entries(g.traits).filter(([, t]) => t.on === slot && rarities.includes(t.rarity) && (!t.refs || t.refs.includes(ref)));
+  if (list.length === 0) return null;
+  return weightedPick(rng, Object.fromEntries(list.map(([id, t]) => [id, t.weight > 0 ? t.weight : 1])));
 }
 
 /** 화면에 보일 이름: 접두사 + 원래 이름 (주먹 특성은 이름이 완성형 — 접두사가 '맨주먹'·'솜주먹') */
