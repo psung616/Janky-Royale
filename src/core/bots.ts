@@ -307,7 +307,7 @@ export function observe(m: Match, p: Player, b: BotBrain, enemy: Player | null):
     gun ? 1 : 0,
     gunDef ? gunDef.range / nm.maxRange : 0,
     gun && gunDef ? clamp((gun.mag + p.ammo[gunDef.ammo]) / (gunDef.mag * 4), 0, 1) : 0,
-    cur && curDef ? cur.mag / curDef.mag : 0,
+    cur && curDef ? clamp(cur.mag / curDef.mag, 0, 1) : 0, // 큰 탄창 특성(1.5배)도 1 로 자름
     p.melee ? 1 : 0,
     clamp(healCount / 4, 0, 1),
     usableHeal(m, p) ? 1 : 0,

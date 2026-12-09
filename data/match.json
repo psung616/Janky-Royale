@@ -11,8 +11,8 @@
   },
   "features": {
     "postures": true,
-    "gear": false,
-    "supplyDrop": false
+    "gear": true,
+    "supplyDrop": true
   },
   "audio": {
     "bgm": {

@@ -43,8 +43,9 @@ describe('움직이는 방향별 속도 (RC-058)', () => {
   });
 });
 
-function landed(): Match {
-  const m = createMatch(9, [{ name: '나', bot: false }, { name: '적', bot: false }], DATA);
+function landed(gear = DATA.match.features?.gear ?? false): Match {
+  const data = { ...DATA, match: { ...DATA.match, features: { ...DATA.match.features, gear } } };
+  const m = createMatch(9, [{ name: '나', bot: false }, { name: '적', bot: false }], data);
   const [me, foe] = m.players as [Match['players'][0], Match['players'][0]];
   for (const p of [me, foe]) {
     p.life = 'ground';
@@ -90,8 +91,8 @@ describe('줍는 시간 (RC-058)', () => {
     for (let i = 0; i < 20; i++) stepMatch(m, dt);
     expect(m.items.length).toBe(1);
   });
-  it('더 낮은 방어구는 줍기 시작도 안 함', () => {
-    const m = landed();
+  it('더 낮은 방어구는 줍기 시작도 안 함 (장비 스위치 끔 — 켜면 F 로 바꿔 입기)', () => {
+    const m = landed(false);
     const me = m.players[0]!;
     me.armor = 'vest2';
     const low = Object.entries(DATA.items.armor).find(([, a]) => a.level < DATA.items.armor.vest2!.level)![0];

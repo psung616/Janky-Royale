@@ -8,6 +8,7 @@ import { scopeOf } from '../../src/core/settings_scope.ts';
 
 const dt = 1 / DATA.match.tickRate;
 const GEAR_ON: GameData = { ...DATA, match: { ...DATA.match, features: { ...DATA.match.features, gear: true } } };
+const GEAR_OFF: GameData = { ...DATA, match: { ...DATA.match, features: { ...DATA.match.features, gear: false } } };
 const roster = (n: number, humans = 0) => Array.from({ length: n }, (_, i) => ({ name: `p${i}`, bot: i >= humans }));
 const key = (it: Item) => `${it.kind}:${it.ref}:${it.x.toFixed(3)}:${it.z.toFixed(3)}:${it.y}`;
 
@@ -60,13 +61,13 @@ describe('gear.json (RC-062)', () => {
 
 describe('장비 스위치와 바닥 생성 (RC-062)', () => {
   it('스위치가 꺼져 있으면 예전과 똑같다 (특성 없음)', () => {
-    const m = createMatch(7, roster(50), DATA);
+    const m = createMatch(7, roster(50), GEAR_OFF);
     expect(m.traits.size).toBe(0);
     expect(m.players.every((p) => p.fistTrait === null)).toBe(true);
   });
 
   it('켜도 매치 난수로 뽑은 아이템 위치·종류·자기장·수송기는 그대로 (특성·덤만 더해짐)', () => {
-    const off = createMatch(7, roster(50), DATA);
+    const off = createMatch(7, roster(50), GEAR_OFF);
     const on = createMatch(7, roster(50), GEAR_ON);
     const onKeys = new Set(on.items.map(key));
     expect(off.items.every((it) => onKeys.has(key(it)))).toBe(true);
