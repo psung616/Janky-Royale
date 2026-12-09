@@ -44,6 +44,8 @@ export class Input {
   /** 시점 회전 배율 — 조준 중 시야각에 맞춰 main 이 매 프레임 정한다 (1 = 그대로) */
   lookScale = 1;
   private rightDown = false;
+  /** 가방이 열려 있으면 조준·사격 안 함 (이동은 그대로 — F 단계) */
+  noFire = false;
 
   private readonly surface: HTMLElement;
   private skipMove = 0;
@@ -72,7 +74,7 @@ export class Input {
         this.rightDown = true;
         return;
       }
-      if (e.button !== 0) return;
+      if (e.button !== 0 || this.noFire) return;
       // 잠금이 안 되는 환경에서도 사격은 되게 한다 (시점 회전만 잠금 필요)
       if (!this.locked) this.lock();
       this.mouseDown = true;
@@ -180,12 +182,12 @@ export class Input {
   }
 
   get fire(): boolean {
-    return this.mouseDown || this.touchFire;
+    return !this.noFire && (this.mouseDown || this.touchFire);
   }
 
   /** 조준 중 (우클릭을 누르고 있거나 터치 조준 켬) */
   get aiming(): boolean {
-    return this.rightDown || this.touchAim;
+    return !this.noFire && (this.rightDown || this.touchAim);
   }
 
   get sprint(): boolean {

@@ -12,7 +12,9 @@ export type Sfx =
   /** 병맛 장비 (RC-064): 뿅망치 · 애원 · 탄 걸림 철컥 · 순간이동 */
   | 'boing' | 'plead' | 'jam' | 'teleport'
   /** 병맛 방어구 (RC-065): 냄비 땡 · 고깔 빰빠레 · 엄살 아야 · 뽁뽁이 · 찢어짐 */
-  | 'ding' | 'party' | 'ouch' | 'pop' | 'tear';
+  | 'ding' | 'party' | 'ouch' | 'pop' | 'tear'
+  /** 병맛 장비 F 단계 (RC-070): 꽝 · 희귀 반짝 · 폭죽 펑 · 가방에서 버림 */
+  | 'dud' | 'rare' | 'firework' | 'drop';
 
 /** 듣는 위치 기준 소리 자리: 거리(m)·좌우(−1 왼쪽 ~ 1 오른쪽) */
 export interface SoundPos {
@@ -271,6 +273,11 @@ export class Sound {
       case 'pop': burst(2500, 3, 0.04, 0.6); tone('sine', 1200, 300, 0.05, 0.3); break;
       case 'tear': burst(1800, 1.2, 0.35, 0.6); burst(3500, 2, 0.2, 0.3, 0.1); break;
       case 'teleport': tone('sine', 400, 1600, 0.35, 0.3); tone('sine', 800, 2400, 0.3, 0.15, 0.08); break;
+      // 꽝: 내려가는 '뿌우–' 두 번 · 희귀: 올라가는 반짝 · 폭죽: 터짐 + 지글 · 버림: 툭
+      case 'dud': tone('sawtooth', 330, 160, 0.35, 0.3); tone('sawtooth', 260, 110, 0.5, 0.3, 0.32); break;
+      case 'rare': [1047, 1319, 1568, 2093].forEach((f, i) => tone('sine', f, f * 1.01, 0.18, 0.18, i * 0.06)); break;
+      case 'firework': burst(900, 0.8, 0.25, 0.9); burst(4000, 2, 0.4, 0.25, 0.08); break;
+      case 'drop': burst(500, 0.8, 0.08, 0.5); break;
       // 낙하산 펴는 '펄럭'
       case 'chute': burst(700, 0.4, 0.5, 0.7); burst(300, 0.5, 0.35, 0.5, 0.1); break;
       // 발소리: 풀(부드러운 바스락) · 모래(서걱) · 단단한 바닥(톡)

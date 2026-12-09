@@ -40,6 +40,7 @@ import { Sound, type Sfx } from './sound.ts';
 import { World, type HeldInfo, type RenderPlayer, type ViewMode } from './world.ts';
 import { weaponIndex } from '../core/protocol.ts';
 import { Hud, deviceIcon, escapeHtml, fmtTime } from './hud.ts';
+import { Inventory, PickupCard } from './inventory.ts';
 import { countAboard, DUST_COLOR, engineGain, kmh, planeRemainingSec, windGain } from './drop.ts';
 
 /** 다른 사람을 이만큼 과거로 보간해 그린다 — 서버 지연 보정도 같은 값 (data/match.json lagComp.interpSec, RC-059) */
@@ -127,6 +128,20 @@ const net = new Net();
 const input = new Input(canvas);
 registerServiceWorker();
 document.body.classList.toggle('touch', isTouch);
+// 병맛 장비 F 단계 (RC-070): 가방·줍기 카드 — 장비 스위치를 켰을 때만
+const gearUi = DATA.match.features?.gear === true;
+document.body.classList.toggle('gear-on', gearUi);
+/** 터치 '가방' 버튼이 보내는 가상 키 */
+const BAG_TOGGLE = 'BagToggle';
+const bag = gearUi ? new Inventory(DATA, (r) => net.send({ t: 'inv', ...r }), (a) => input.pushAction(a)) : null;
+const pickupCard = gearUi ? new PickupCard(DATA) : null;
+if (bag) {
+  bag.onToggle = (open) => {
+    // 연 동안: 이동은 그대로, 조준·사격 막고 마우스를 풀어 칸을 누를 수 있게
+    input.noFire = open;
+    if (open && document.pointerLockElement) document.exitPointerLock();
+  };
+}
 const touch = isTouch ? new TouchControls(input) : null;
 if (touch) {
   // '무기' 버튼: 총1 → 총2 → 근접(주먹) 순서로, 빈 총 칸은 건너뛴다
@@ -558,6 +573,7 @@ function pollServerStatus(): void {
 
 function showLobby(): void {
   screen = 'lobby';
+  bag?.setOpen(false);
   setMusicPage('lobby');
   void fetchStatus();
   useSplash(true);
@@ -858,6 +874,8 @@ function handleSnap(s: Snapshot): void {
           sound.play(e.fx === 'boing' ? 'boing' : shotSfx(e.w), at);
           if (e.fx === 'plead') sound.play('plead', at);
         }
+        // 폭죽탄 (E 단계): 맞으면 '펑'
+        if (e.fx === 'confetti' && e.hit) sound.play('firework', soundAt(e.x1, e.z1));
         break;
       }
       case 'gearFx': {
@@ -925,6 +943,8 @@ function handleSnap(s: Snapshot): void {
           streak = { n: now - streak.at < STREAK_WINDOW ? streak.n + 1 : 1, at: now };
           hud.killBanner(weapon || '맨손', g.roster.get(e.victim)?.name ?? '?', streak.n);
         }
+        // 꽝 무기로 처치하면 특별 문구 (§8.4)
+        if (e.killer === g.you && e.victim !== g.you && e.trait && DATA.gear.traits[e.trait]?.rarity === 'dud') showToast(`꽝! ${weapon} 으로 처치했어요 — 이게 되네?!`);
         if (e.victim === g.you) g.spectate = e.killer;
         break;
       }
@@ -940,6 +960,9 @@ function handleSnap(s: Snapshot): void {
       }
       case 'pickup':
         if (e.id === g.you) sound.play('pickup');
+        break;
+      case 'drop':
+        if (e.id === g.you) sound.play('drop');
         break;
       case 'reload':
         if (e.id === g.you) sound.play('reload');
@@ -1056,11 +1079,14 @@ net.onMessage = (msg) => {
       break;
     }
     case 'gear': {
-      // 주운 장비의 정체 (RC-062). 줍기 카드(2초)·인벤토리는 F 단계 — 지금은 짧은 알림만
-      const t = DATA.gear.traits[msg.trait];
-      if (!t || t.rarity === 'normal') break;
-      const base = msg.kind === 'weapon' ? DATA.items.weapons[msg.ref]?.name : DATA.items.melee[msg.ref]?.name;
-      showToast(`${DATA.gear.rarities[t.rarity].name}! ${traitDisplayName(DATA.gear, msg.trait, base ?? msg.ref)} — ${t.desc}`);
+      // 줍기 카드 (F 단계 §8.2): 화면 위 가운데 2초. 꽝은 '뿌우', 희귀는 반짝 소리
+      const d = DATA;
+      const base =
+        msg.kind === 'weapon' ? d.items.weapons[msg.ref]?.name : msg.kind === 'melee' ? d.items.melee[msg.ref]?.name : msg.kind === 'armor' ? d.items.armor[msg.ref]?.name
+          : msg.kind === 'helmet' ? d.gear.helmets[msg.ref]?.name : msg.kind === 'shoes' ? d.gear.shoes[msg.ref]?.name : msg.kind === 'heal' ? d.items.heals[msg.ref]?.name : d.items.ammo[msg.ref as 'light']?.name;
+      const rar = pickupCard?.show(msg.trait, base ?? msg.ref);
+      if (rar === 'dud') sound.play('dud');
+      else if (rar === 'rare') sound.play('rare');
       break;
     }
   }
@@ -1082,6 +1108,15 @@ net.onClose = () => {
 
 input.onKey((code) => {
   if (screen !== 'game' || !game) return;
+  // 가방 (F 단계): 살아서 땅에 있을 때만. 열려 있으면 Esc 는 가방만 닫는다
+  if (bag && (code === cameraSettings.bagKey || code === BAG_TOGGLE)) {
+    if (bag.open || game.body?.life === 'ground') bag.toggle();
+    return;
+  }
+  if (code === 'Escape' && bag?.open) {
+    bag.setOpen(false);
+    return;
+  }
   if (code === 'Escape') openLeaveConfirm();
   if (code === 'KeyM') hud.toggleBigMap();
   if (world && (code === cameraSettings.shoulderKey || code === cameraSettings.shoulderRightKey || code === SHOULDER_TOGGLE)) {
@@ -1466,7 +1501,9 @@ function frame(now: number): void {
         bestD = d;
       }
     }
-    if (best) prompt = isTouch ? `${itemName(best)} — 줍기 버튼` : `[F] ${itemName(best)} 줍기`;
+    // 장비 스위치를 켜면 총은 맞는 탄약도 같이 줍는다 (§1.8) — 안내에 표시
+    const autoAmmo = gearUi && best?.kind === 'weapon' ? ' (+탄약 자동)' : '';
+    if (best) prompt = isTouch ? `${itemName(best)}${autoAmmo} — 줍기 버튼` : `[F] ${itemName(best)} 줍기${autoAmmo}`;
     const wpn = me.slot < 2 ? me.weapons[me.slot] : null;
     if (me.reload > 0 && wpn) progress = { label: '장전 중', k: 1 - me.reload / (DATA.items.weapons[wpn.id]!.reload * effectsOf(DATA.gear, wpn.trait).reloadMul) };
     if (me.heal > 0) {
@@ -1477,6 +1514,14 @@ function frame(now: number): void {
       progress = { label, k: total > 0 ? Math.max(0, 1 - me.heal / total) : 0.5 };
     }
     if ((me.pick ?? 0) > 0) progress = { label: '줍는 중', k: Math.max(0, 1 - me.pick / (DATA.match.player.pickupSec ?? 1)) };
+  }
+  // 가방 (F 단계): 죽거나 땅을 떠나면 닫고, 열려 있으면 내 상태·주변 6m 아이템으로 다시 그린다
+  if (bag?.open) {
+    if (myLife !== 'ground') bag.setOpen(false);
+    else if (view) {
+      const near = [...g.items.values()].filter((it) => (it.x - view.x) ** 2 + (it.z - view.z) ** 2 < 36 && Math.abs(it.y - view.alt) < 3).slice(0, 12);
+      bag.update(me, near, g.you !== null ? (lastInterp.get(g.you)?.hp ?? 100) : 100);
+    }
   }
   // 디톡스 주스 (E 단계): 마시는 동안 화면이 초록색
   document.body.classList.toggle('heal-tint', !!me?.healRef && me.heal > 0 && effectsOf(DATA.gear, me.healRef).tintScreen);

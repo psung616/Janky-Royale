@@ -33,12 +33,14 @@ const BUTTONS: ButtonDef[] = [
   { id: 'view', label: '시점', key: 'KeyV' },
   { id: 'aim', label: '조준' },
   { id: 'shoulder', label: '어깨' },
+  // 가방 (F 단계, RC-070): 장비 스위치를 켰을 때만 보임(CSS body.gear-on). main 이 가상 키 BagToggle 로 받음
+  { id: 'bag', label: '가방', key: 'BagToggle' },
   // 전체 화면 (RC-061): 홈 화면 앱이면 이미 전체 화면이라 없음. 브라우저 규칙상 손을 뗄 때 켠다
   ...(fsOffered ? [{ id: 'fs', label: '전체 화면' }] : []),
 ];
 
 /** 자주 안 쓰는 버튼 → 위 가장자리 한 줄 (RC-030). 나머지는 오른쪽 아래 엄지 범위 */
-const TOP_IDS = new Set(['shoulder', 'view', 'map', 'swap', 'heal', 'fs']);
+const TOP_IDS = new Set(['shoulder', 'view', 'map', 'swap', 'heal', 'bag', 'fs']);
 const btnHtml = (b: ButtonDef) => `<button type="button" class="tbtn t-${b.id}" data-id="${b.id}">${b.label}</button>`;
 
 type Role = { kind: 'stick'; ox: number; oy: number } | { kind: 'look' | 'fire'; lx: number; ly: number };

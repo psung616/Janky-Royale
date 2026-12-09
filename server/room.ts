@@ -11,7 +11,7 @@ import type { WebSocket } from 'ws';
 import { BRAIN_ACTIONS } from '../src/core/bot_brain.ts';
 import { botName, DATA, type GameData } from '../src/core/data.ts';
 import { createBrain } from '../src/core/bots.ts';
-import { createMatch, drainEvents, drainGearReveals, forfeitPlayer, gearOn, lootReport, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
+import { createMatch, drainEvents, drainGearReveals, forfeitPlayer, gearOn, lootReport, queueInv, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
 import { equippedSkin, type AuthService } from './auth/service.ts';
 import { matchReward } from '../src/core/economy.ts';
 import { buildSnapshot, parseClientMsg, PROTOCOL_VERSION, results, selfState, type ClientMsg, type LobbyInfo, type ClientInfo, type LobbyState, type RosterInfo, type ServerMsg } from '../src/core/protocol.ts';
@@ -427,6 +427,13 @@ export class Room {
       if (msg.n !== c.pingN) return;
       const sample = Math.min(2, (performance.now() - c.pingAt) / 1000);
       c.rtt = c.rtt === 0 ? sample : c.rtt * 0.7 + sample * 0.3;
+    } else if (msg.t === 'inv' && c.playerId !== null) {
+      // 가방 요청 (F 단계): 다음 틱에 서버가 검사해 처리
+      const p = this.match?.players[c.playerId - 1];
+      if (p && !p.bot) {
+        const { t: _t, ...req } = msg;
+        queueInv(p, req);
+      }
     } else if (msg.t === 'input' && c.playerId !== null) {
       const { t: _t, act, ...input } = msg;
       if (input.seq <= c.ack) return;

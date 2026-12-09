@@ -781,3 +781,83 @@ body.heal-tint::after {
   pointer-events: none;
   z-index: 50;
 }
+
+/* ---------- 병맛 장비 F 단계 (RC-070): 줍기 카드 · 가방 ---------- */
+/* 줍기 카드: 화면 위 가운데 2초 */
+#pickup-card {
+  position: fixed; top: calc(64px + var(--safe-t, 0px)); left: 50%; transform: translateX(-50%);
+  min-width: 240px; max-width: min(420px, 86vw); padding: 10px 18px 12px; text-align: center;
+  background: rgba(10, 16, 22, .82); border: 1.5px solid var(--hud-line); border-radius: var(--hud-radius);
+  color: var(--hud-text); pointer-events: none; z-index: 60; animation: pc-in .18s ease-out;
+}
+#pickup-card small { display: block; font-size: 11px; letter-spacing: .08em; }
+#pickup-card b { display: block; font-size: 18px; margin: 2px 0 4px; }
+#pickup-card p { margin: 0; font-size: 13px; color: var(--hud-dim); }
+#pickup-card.rar-silly { border-color: #b98cff; }
+#pickup-card.rar-rare { border-color: #ffc93c; box-shadow: 0 0 18px rgba(255, 201, 60, .55); animation: pc-in .18s ease-out, pc-shine 1s ease-in-out 2; }
+#pickup-card.rar-dud { border-color: #ff5a5a; }
+#pickup-card .stamp, #bag .stamp {
+  display: inline-block; color: #ff4040; border: 2.5px solid #ff4040; border-radius: 6px; padding: 0 6px; font-weight: 900; transform: rotate(-12deg);
+}
+#pickup-card .stamp { position: absolute; right: -10px; top: -12px; font-size: 22px; background: rgba(20, 0, 0, .7); animation: pc-stamp .25s ease-out; }
+@keyframes pc-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes pc-shine { 50% { box-shadow: 0 0 34px rgba(255, 220, 120, .95); } }
+@keyframes pc-stamp { from { transform: rotate(-12deg) scale(2.2); opacity: 0; } to { transform: rotate(-12deg) scale(1); opacity: 1; } }
+
+/* 가방: 배경 반투명, 게임은 계속 (이동 가능) */
+#bag { position: fixed; inset: 0; z-index: 55; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .35); pointer-events: none; }
+#bag[hidden] { display: none; }
+#bag .bag-panel {
+  pointer-events: auto; width: min(980px, 96vw); max-height: 90vh; overflow: auto; color: var(--hud-text);
+  background: rgba(12, 18, 26, .95); border: 1px solid var(--hud-line); border-radius: var(--hud-radius); padding: 10px 14px 12px;
+  font-size: 13px;
+}
+#bag header { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+#bag header b { font-size: 16px; }
+#bag .bag-hint { color: var(--hud-dim); font-size: 12px; flex: 1; }
+#bag .bag-close { background: none; border: 0; color: var(--hud-text); font-size: 18px; cursor: pointer; padding: 2px 6px; }
+#bag h4 { margin: 6px 0 4px; font-size: 12px; color: var(--hud-dim); font-weight: 600; }
+#bag .bag-body { display: grid; grid-template-columns: 1.15fr 1fr 1.2fr; gap: 12px; }
+#bag .bag-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#bag .bag-list { display: flex; flex-direction: column; gap: 5px; }
+#bag .bag-cell {
+  position: relative; padding: 6px 8px; border: 1px solid var(--hud-line); border-radius: var(--hud-radius-sm);
+  background: rgba(255, 255, 255, .05); cursor: pointer; user-select: none; min-height: 40px;
+}
+#bag .bag-cell:hover { background: rgba(255, 255, 255, .1); }
+#bag .bag-cell.sel { border-color: #ffd36b; background: rgba(255, 211, 107, .12); }
+#bag .bag-cell.empty { opacity: .45; }
+#bag .bag-cell small { display: block; font-size: 10px; color: var(--hud-dim); }
+#bag .bag-cell b { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 54px; }
+#bag .bag-cell em { position: absolute; right: 8px; bottom: 6px; font-style: normal; font-size: 11px; color: var(--hud-dim); }
+#bag .bag-card { border-left: 1px solid var(--hud-line); padding-left: 12px; min-height: 160px; }
+#bag .bag-name { font-size: 16px; display: block; margin-bottom: 2px; }
+#bag .bag-rarity { margin: 0 0 4px; font-size: 12px; }
+#bag .bag-rarity .stamp { font-size: 12px; margin-left: 6px; }
+#bag .bag-desc { margin: 0 0 6px; color: var(--hud-dim); }
+#bag .bag-fx { margin: 0 0 6px; padding-left: 18px; }
+#bag .bag-fx li { margin: 1px 0; }
+#bag .bag-state { margin: 4px 0; color: #ffd36b; }
+#bag .bag-base { margin: 6px 0; color: var(--hud-dim); font-size: 12px; line-height: 1.5; }
+#bag .bag-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#bag .bag-actions button { padding: 6px 12px; border-radius: var(--hud-pill); border: 1px solid var(--hud-line); background: rgba(255, 255, 255, .1); color: var(--hud-text); cursor: pointer; font-size: 12px; }
+#bag .bag-actions button:hover { background: rgba(255, 255, 255, .2); }
+#bag .dim { color: var(--hud-dim); opacity: .8; margin: 4px 0; }
+#bag footer { display: flex; align-items: center; gap: 10px; margin-top: 10px; border-top: 1px solid var(--hud-line); padding-top: 8px; }
+#bag footer h4 { margin: 0; }
+#bag .bag-near { display: flex; flex-wrap: wrap; gap: 4px 12px; list-style: none; margin: 0; padding: 0; flex: 1; color: var(--hud-dim); }
+#bag .bag-trash { border: 1.5px dashed rgba(255, 90, 90, .7); color: #ff9a9a; border-radius: var(--hud-radius-sm); padding: 6px 10px; font-size: 12px; white-space: nowrap; }
+body.touch #bag .bag-trash, body.touch #bag .bag-hint { display: none; }
+/* 휴대폰: 세 칸 → 위아래로, 화면 거의 전체 */
+@media (max-width: 760px), (max-height: 480px) {
+  #bag .bag-panel { width: 98vw; max-height: 94vh; padding: 8px 10px; font-size: 12px; }
+  #bag .bag-body { grid-template-columns: 1fr 1fr; }
+  /* 설명 카드는 맨 위에 (고른 칸 설명을 스크롤 없이), 칸은 낮게 */
+  #bag .bag-card { grid-column: 1 / -1; order: -1; border-left: 0; border-bottom: 1px solid var(--hud-line); padding: 0 0 8px; min-height: 0; }
+  #bag .bag-cell { min-height: 0; padding: 5px 8px; }
+}
+@media (max-width: 480px) {
+  #bag .bag-body { grid-template-columns: 1fr; }
+}
+/* 터치 '가방' 버튼은 장비 스위치를 켰을 때만 */
+body:not(.gear-on) #touch .t-bag { display: none; }

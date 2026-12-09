@@ -2,14 +2,14 @@
  * 서버 ↔ 클라이언트 메시지 (JSON over WebSocket).
  * 서버 권위: 클라이언트는 입력만 보내고, 서버가 상태 스냅숏과 이벤트를 보낸다.
  */
-import type { Action, EndReason, GameEvent, Item, ItemKind, Match, Player } from './match.ts';
+import type { Action, EndReason, GameEvent, InvRequest, InvSlot, Item, ItemKind, Match, Player } from './match.ts';
 import { ACTIONS, aliveCount, heldId } from './match.ts';
 import type { LifeState } from './movement.ts';
 import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 import { effectsOf } from './gear.ts';
 
-export const PROTOCOL_VERSION = 21;
+export const PROTOCOL_VERSION = 22;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -50,7 +50,9 @@ export type ClientMsg =
   /** vt = 이 입력을 보낼 때 화면이 다른 사람을 그리던 경기 시각 (지연 보정, RC-059) */
   | { t: 'input'; seq: number; mx: number; mz: number; yaw: number; pitch: number; fire: boolean; sprint: boolean; act?: Action[]; pose?: number; vt?: number }
   /** 서버 ping 에 바로 답함 (왕복 지연 재기, RC-059) */
-  | { t: 'pong'; n: number };
+  | { t: 'pong'; n: number }
+  /** 가방(인벤토리) 요청: 버리기·회복 바로 쓰기·총 칸 바꾸기 (F 단계, RC-070) */
+  | ({ t: 'inv' } & InvRequest);
 
 // ---- 서버 → 클라이언트 ----
 export interface RosterInfo {
@@ -97,7 +99,8 @@ export interface SelfState {
   ack: number;
   /** trait = 내 장비의 특성 (RC-062 — 나에게만 오는 메시지라 넣어도 된다) */
   /** magTrait = 지금 탄창의 병맛 탄약 특성 (E 단계, RC-069) */
-  weapons: ({ id: string; mag: number; trait?: string; magTrait?: string } | null)[];
+  /** brk = 고장까지 남은 탄창 수(반품 들어온), used = 다 쓴 탄창 수(무료체험) — 가방 '현재 상태' (F 단계) */
+  weapons: ({ id: string; mag: number; trait?: string; magTrait?: string; brk?: number; used?: number } | null)[];
   melee: string | null;
   meleeTrait?: string;
   fistTrait?: string;
@@ -122,6 +125,10 @@ export interface SelfState {
   buff?: [number, number, number, number];
   /** 시간당 회복 남은 초 (있을 때만) */
   hot?: number;
+  /** 가방 '현재 상태' (F 단계, 있을 때만): 뽁뽁이 남은 무효 · 택배 상자 맞은 횟수 · 근접 무기로 맞힌 횟수 */
+  negate?: number;
+  vestHits?: number;
+  meleeHits?: number;
   armor: string | null;
   reload: number;
   heal: number;
@@ -244,7 +251,9 @@ export function selfState(p: Player, ack: number): SelfState {
   return {
     ack,
     // 효과용 상태(탄 걸림 남은 발 수·고장 탄창 등)는 보내지 않는다 — 정체만
-    weapons: p.weapons.map((w) => (w ? { id: w.id, mag: w.mag, ...(w.trait ? { trait: w.trait } : {}), ...(w.magTrait ? { magTrait: w.magTrait } : {}) } : null)),
+    weapons: p.weapons.map((w) =>
+      w ? { id: w.id, mag: w.mag, ...(w.trait ? { trait: w.trait } : {}), ...(w.magTrait ? { magTrait: w.magTrait } : {}), ...(w.breakAt !== undefined ? { brk: Math.max(0, w.breakAt - (w.magsUsed ?? 0)) } : {}), ...(w.trait && w.magsUsed ? { used: w.magsUsed } : {}) } : null,
+    ),
     melee: p.melee,
     ...(p.meleeTrait ? { meleeTrait: p.meleeTrait } : {}),
     ...(p.fistTrait ? { fistTrait: p.fistTrait } : {}),
@@ -263,6 +272,9 @@ export function selfState(p: Player, ack: number): SelfState {
     ...(p.healRef && p.healLeft > 0 ? { healRef: p.healRef } : {}),
     ...(p.buffLeft > 0 || p.afterLeft > 0 ? { buff: [p.buffMul, p.buffLeft, p.afterMul, p.afterLeft] as [number, number, number, number] } : {}),
     ...(p.hotLeft > 0 ? { hot: r2(p.hotLeft) } : {}),
+    ...(p.negateLeft > 0 ? { negate: p.negateLeft } : {}),
+    ...(p.armorHits > 0 ? { vestHits: p.armorHits } : {}),
+    ...(p.meleeHits > 0 && p.meleeTrait ? { meleeHits: p.meleeHits } : {}),
     armor: p.armor,
     reload: r2(Math.max(0, p.reloadLeft)),
     heal: r2(Math.max(0, p.healLeft)),
@@ -289,6 +301,13 @@ export function results(m: Match): ResultRow[] {
   return m.players
     .map((p) => ({ id: p.id, name: p.name, bot: p.bot, placement: p.placement || 1, kills: p.kills, damage: Math.round(p.damageDealt) }))
     .sort((a, b) => a.placement - b.placement);
+}
+
+/** 가방 칸 이름 검사 (회복 키는 40자까지 — 실제로 가졌는지는 서버 match 가 본다) */
+function isInvSlot(s: string): s is InvSlot {
+  if (['gun0', 'gun1', 'melee', 'helmet', 'armor', 'shoes'].includes(s)) return true;
+  if (s.startsWith('heal:')) return s.length > 5 && s.length <= 45;
+  return s === 'ammo:light' || s === 'ammo:heavy' || s === 'ammo:shell';
 }
 
 const num = (v: unknown, lo: number, hi: number): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : null);
@@ -324,6 +343,12 @@ export function parseClientMsg(raw: string): ClientMsg | null {
   if (m.t === 'ready') return { t: 'ready', ready: m.ready === true };
   if (m.t === 'spectate') return { t: 'spectate' };
   if (m.t === 'leave') return { t: 'leave' };
+  if (m.t === 'inv') {
+    if (m.op === 'swap') return { t: 'inv', op: 'swap' };
+    if (m.op === 'use') return typeof m.key === 'string' && m.key.length <= 40 ? { t: 'inv', op: 'use', key: m.key } : null;
+    if (m.op === 'drop') return typeof m.slot === 'string' && isInvSlot(m.slot) ? { t: 'inv', op: 'drop', slot: m.slot } : null;
+    return null;
+  }
   if (m.t === 'pong') {
     const n = num(m.n, 0, Number.MAX_SAFE_INTEGER);
     return n === null ? null : { t: 'pong', n: Math.floor(n) };

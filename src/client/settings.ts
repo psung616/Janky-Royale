@@ -172,13 +172,19 @@ export interface CameraSettings {
   shoulderRightKey: string;
   /** 조준(우클릭) 중 감도를 시야각 비율만큼 낮춘다 */
   aimSensMatch: boolean;
+  /** 가방(인벤토리) 키 (F 단계, RC-070 — 기본 Tab) */
+  bagKey: string;
 }
+/** 가방 키 기본값 */
+export const BAG_KEY_DEFAULT = 'Tab';
+/** 이 키로 고를 수 있나: 다른 기능 키는 안 되지만 가방 키는 Tab 도 된다 */
+const keyOk = (code: unknown, bag = false): code is string => typeof code === 'string' && /^[A-Za-z0-9]+$/.test(code) && (!RESERVED_KEYS.has(code) || (bag && code === 'Tab'));
 /** 다른 기능이 쓰는 키 — 어깨 시점 키로 고를 수 없다 */
 export const RESERVED_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyF', 'KeyR', 'KeyH', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyX', 'KeyC', 'KeyZ', 'KeyM', 'KeyV', 'Escape', 'Tab', 'Enter']);
 /** 터치 '어깨' 버튼이 보내는 가상 키: 좌우를 번갈아 바꾼다 */
 export const SHOULDER_TOGGLE = 'ShoulderToggle';
 const CAM_KEY = 'janky_royale.camera';
-const camDefaults = (): CameraSettings => ({ fov: CAMERA.fov, distance: CAMERA.distance, shoulder: CAMERA.shoulder, lift: CAMERA.lift, shoulderKey: CAMERA.shoulderKey, shoulderRightKey: CAMERA.shoulderRightKey, aimSensMatch: true });
+const camDefaults = (): CameraSettings => ({ fov: CAMERA.fov, distance: CAMERA.distance, shoulder: CAMERA.shoulder, lift: CAMERA.lift, shoulderKey: CAMERA.shoulderKey, shoulderRightKey: CAMERA.shoulderRightKey, aimSensMatch: true, bagKey: BAG_KEY_DEFAULT });
 const clampTo = (v: unknown, [lo, hi]: readonly [number, number], d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
 
 function loadCamera(): CameraSettings {
@@ -190,8 +196,9 @@ function loadCamera(): CameraSettings {
       distance: clampTo(o.distance, CAMERA.limits.distance, d.distance),
       shoulder: clampTo(o.shoulder, CAMERA.limits.shoulder, d.shoulder),
       lift: clampTo(o.lift, CAMERA.limits.lift, d.lift),
-      shoulderKey: typeof o.shoulderKey === 'string' && /^[A-Za-z0-9]+$/.test(o.shoulderKey) && !RESERVED_KEYS.has(o.shoulderKey) ? o.shoulderKey : d.shoulderKey,
-      shoulderRightKey: typeof o.shoulderRightKey === 'string' && /^[A-Za-z0-9]+$/.test(o.shoulderRightKey) && !RESERVED_KEYS.has(o.shoulderRightKey) ? o.shoulderRightKey : d.shoulderRightKey,
+      shoulderKey: keyOk(o.shoulderKey) ? o.shoulderKey : d.shoulderKey,
+      shoulderRightKey: keyOk(o.shoulderRightKey) ? o.shoulderRightKey : d.shoulderRightKey,
+      bagKey: keyOk(o.bagKey, true) ? o.bagKey : d.bagKey,
       aimSensMatch: typeof o.aimSensMatch === 'boolean' ? o.aimSensMatch : d.aimSensMatch,
     };
   } catch {
@@ -232,13 +239,14 @@ export function cameraControlsHtml(): string {
     <div class="cam-settings">
       ${rows}
       <div class="sens cam-row"><label>왼쪽 어깨 시점 키</label><button type="button" class="ghost cam-key" id="cam-key-shoulderKey">${keyLabel(cameraSettings.shoulderKey)}</button></div>
-      <div class="sens cam-row"><label>오른쪽 어깨 시점 키</label><button type="button" class="ghost cam-key" id="cam-key-shoulderRightKey">${keyLabel(cameraSettings.shoulderRightKey)}</button><span class="cam-key-msg" id="cam-key-msg"></span></div>
+      <div class="sens cam-row"><label>오른쪽 어깨 시점 키</label><button type="button" class="ghost cam-key" id="cam-key-shoulderRightKey">${keyLabel(cameraSettings.shoulderRightKey)}</button></div>
+      <div class="sens cam-row"><label>가방(장비 목록) 키</label><button type="button" class="ghost cam-key" id="cam-key-bagKey">${keyLabel(cameraSettings.bagKey)}</button><span class="cam-key-msg" id="cam-key-msg"></span></div>
       <label class="cam-check"><input type="checkbox" id="cam-aimsens" ${cameraSettings.aimSensMatch ? 'checked' : ''} /> 조준(우클릭) 중 감도를 시야각에 맞춰 낮추기</label>
       <button type="button" class="sens-reset" id="cam-reset">카메라 기본값</button>
     </div>`;
 }
 
-const SHOULDER_KEYS = ['shoulderKey', 'shoulderRightKey'] as const;
+const SHOULDER_KEYS = ['shoulderKey', 'shoulderRightKey', 'bagKey'] as const;
 
 export function bindCameraControls(root: HTMLElement): void {
   const box = root.querySelector<HTMLElement>('.cam-settings');
@@ -267,7 +275,6 @@ export function bindCameraControls(root: HTMLElement): void {
   // 키 바꾸기: 버튼을 누르고 다음에 누르는 키로. 다른 기능 키는 거절, Esc 는 취소. 반대쪽 키와 같으면 서로 바꾼다
   const msg = box.querySelector<HTMLElement>('#cam-key-msg')!;
   for (const which of SHOULDER_KEYS) {
-  const other = which === 'shoulderKey' ? 'shoulderRightKey' : 'shoulderKey';
   const keyBtn = box.querySelector<HTMLButtonElement>(`#cam-key-${which}`)!;
   keyBtn.addEventListener('click', () => {
     keyBtn.textContent = '키를 누르세요…';
@@ -277,9 +284,10 @@ export function bindCameraControls(root: HTMLElement): void {
       e.stopPropagation();
       window.removeEventListener('keydown', onKey, true);
       if (e.code !== 'Escape') {
-        if (RESERVED_KEYS.has(e.code)) msg.textContent = `${keyLabel(e.code)} 는 다른 기능 키라 쓸 수 없어요`;
+        if (!keyOk(e.code, which === 'bagKey')) msg.textContent = `${keyLabel(e.code)} 는 다른 기능 키라 쓸 수 없어요`;
         else {
-          if (cameraSettings[other] === e.code) cameraSettings[other] = cameraSettings[which];
+          // 다른 키 설정과 같으면 서로 바꾼다
+          for (const other of SHOULDER_KEYS) if (other !== which && cameraSettings[other] === e.code) cameraSettings[other] = cameraSettings[which];
           cameraSettings[which] = e.code;
           saveCamera();
         }

@@ -18,6 +18,13 @@ export type { LifeState } from './movement.ts';
 /** helmet·shoes = 병맛 장비 D 단계(RC-065) — 장비 스위치가 켜졌을 때만 바닥에 나온다 */
 export type ItemKind = 'weapon' | 'ammo' | 'armor' | 'heal' | 'melee' | 'helmet' | 'shoes';
 /** attack = 클릭 한 번 (RC-055: 근접·주먹은 클릭마다 한 번씩 휘두른다 — 30Hz 입력 사이의 짧은 클릭도 놓치지 않게 행동으로 보냄) */
+/** 가방(인벤토리)에서 고른 칸 (F 단계, RC-070): 총 칸 2 · 근접 · 헬멧 · 조끼 · 신발 · 회복(키) · 탄약(종류) */
+export type InvSlot = 'gun0' | 'gun1' | 'melee' | 'helmet' | 'armor' | 'shoes' | `heal:${string}` | `ammo:${AmmoType}`;
+/** 가방 요청: 버리기 · 회복 바로 쓰기 · 총 두 칸 바꾸기. 서버가 검사한다 */
+export type InvRequest = { op: 'drop'; slot: InvSlot } | { op: 'use'; key: string } | { op: 'swap' };
+/** 한 사람이 쌓아 둘 수 있는 가방 요청 수 (넘치면 버림) */
+export const MAX_INV_QUEUE = 4;
+
 export type Action = 'jump' | 'pickup' | 'reload' | 'heal' | 'slot1' | 'slot2' | 'slot3' | 'attack';
 export const ACTIONS: readonly Action[] = ['jump', 'pickup', 'reload', 'heal', 'slot1', 'slot2', 'slot3', 'attack'];
 
@@ -152,6 +159,8 @@ export interface Player {
   outAt: number;
   input: PlayerInput;
   actions: Action[];
+  /** 가방 요청 (F 단계 — 사람만, 다음 틱에 처리) */
+  inv: InvRequest[];
   brain: BotBrain | null;
 }
 
@@ -171,6 +180,8 @@ export type GameEvent =
   | { e: 'jump'; id: number }
   | { e: 'land'; id: number }
   | { e: 'pickup'; id: number; kind: ItemKind; ref: string }
+  /** 가방에서 버림 (F 단계, RC-070) */
+  | { e: 'drop'; id: number }
   | { e: 'reload'; id: number }
   | { e: 'heal'; id: number; ref: string }
   | { e: 'zone'; phase: number; stage: ZoneState['stage'] }
@@ -210,7 +221,7 @@ export interface Match {
   gearRng: Rng;
   /** 떨어진 총의 효과 상태 (아이템 id → 칸 상태, 서버만 — RC-064). 다시 주우면 이어 간다 */
   gunStates: Map<number, WeaponSlot>;
-  /** 떨어진 조끼·신발의 효과 상태 (RC-065) */
+  /** 떨어진 조끼·신발의 효과 상태 (RC-065). 가방에서 버린 탄약 묶음은 빈 상태 {} (할인 배율 다시 안 붙음, RC-070) */
   wearStates: Map<number, { hits?: number; negate?: number; roll?: number }>;
   /** 주운 사람에게만 보낼 장비 정체 (서버 room 이 꺼내 보낸다, 사람만) */
   gearReveals: GearReveal[];
@@ -508,6 +519,7 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
       outAt: 0,
       input: { seq: 0, mx: 0, mz: 0, yaw: ang, pitch: 0, fire: false, sprint: false },
       actions: [],
+      inv: [],
       brain: null,
     };
     if (r.bot) p.brain = createBrain(m, p);
@@ -664,7 +676,7 @@ function takeItem(m: Match, p: Player, it: Item): void {
       break;
     }
     case 'ammo':
-      addAmmo(m, p, it.ref as AmmoType, it.amount, trait, !it.trait);
+      addAmmo(m, p, it.ref as AmmoType, it.amount, trait, !it.trait && !m.wearStates.has(it.id));
       break;
     case 'armor': {
       if (gearOn(m)) {
@@ -741,7 +753,7 @@ function takeNearbyAmmo(m: Match, p: Player, gun: Item): void {
   const reachY = m.data.match.player.pickupHeight;
   for (const a of m.items.filter((x) => x.kind === 'ammo' && x.ref === ammo && Math.abs(x.y - gun.y) <= reachY && (x.x - gun.x) ** 2 + (x.z - gun.z) ** 2 <= r * r)) {
     const t = m.traits.get(a.id);
-    addAmmo(m, p, ammo, a.amount, t, !a.trait);
+    addAmmo(m, p, ammo, a.amount, t, !a.trait && !m.wearStates.has(a.id));
     removeItem(m, a.id);
     if (t && !p.bot) m.gearReveals.push({ to: p.id, kind: 'ammo', ref: ammo, trait: t });
   }
@@ -865,6 +877,95 @@ function stepHealFx(m: Match, p: Player, dt: number): void {
 
 /** 지금 이동 배율 (카페인 버프 → 반동 둔화 → 1) */
 export const healMoveMul = (p: Pick<Player, 'buffLeft' | 'buffMul' | 'afterLeft' | 'afterMul'>): number => (p.buffLeft > 0 ? p.buffMul : p.afterLeft > 0 ? p.afterMul : 1);
+
+/** 가방 요청을 받는다 (서버 room 이 사람 연결에서). 땅에 있을 때 다음 틱에 처리 */
+export function queueInv(p: Player, r: InvRequest): void {
+  if (p.life === 'dead' || p.inv.length >= MAX_INV_QUEUE) return;
+  p.inv.push(r);
+}
+
+/**
+ * 가방 요청 처리 (F 단계, gear_design §8.3): 버린 장비는 '바꾸며 내려놓은 장비'처럼 정체를 숨긴 채 바닥에 (효과 상태는 아이템에 맡김).
+ * 줍거나 회복하는 중이면 무시
+ */
+function applyInv(m: Match, p: Player, r: InvRequest): void {
+  // 가방은 장비 스위치를 켰을 때만 (끄면 예전과 같게)
+  if (!gearOn(m) || p.life !== 'ground' || p.pickLeft > 0) return;
+  if (r.op === 'use') {
+    if (p.healLeft > 0 || (p.heals[r.key] ?? 0) <= 0) return;
+    const h = healDefOf(m.data.gear, m.data.items.heals, r.key);
+    if (!h) return;
+    if (h.fx.onlyBelowHp > 0 && p.hp > h.fx.onlyBelowHp) return;
+    // 정상 회복은 H 키와 같은 한도(붕대는 75 까지) — 넘으면 안 씀
+    if (h.normal && p.hp >= h.maxHp) return;
+    p.healRef = r.key;
+    p.healLeft = h.time;
+    p.reloadLeft = 0;
+    m.events.push({ e: 'heal', id: p.id, ref: h.normal ? r.key : 'gear' });
+    return;
+  }
+  if (r.op === 'swap') {
+    p.weapons = [p.weapons[1], p.weapons[0]];
+    if (p.slot !== 2) p.slot = p.slot === 0 ? 1 : 0; // 들고 있던 총을 계속 든다
+    p.reloadLeft = 0;
+    return;
+  }
+  if (p.healLeft > 0) return;
+  const s = r.slot;
+  if (s === 'gun0' || s === 'gun1') {
+    const i = s === 'gun0' ? 0 : 1;
+    const w = p.weapons[i];
+    if (!w) return;
+    dropGun(m, p, w, false);
+    p.weapons[i] = null;
+    if (p.slot === i) p.reloadLeft = 0;
+  } else if (s === 'melee') {
+    if (!p.melee) return;
+    dropNear(m, p, 'melee', p.melee, 1, p.meleeTrait);
+    p.melee = null;
+    p.meleeTrait = null;
+    p.meleeHits = 0;
+  } else if (s === 'helmet' || s === 'armor' || s === 'shoes') {
+    const ref = p[s];
+    if (!ref) return;
+    if (s === 'helmet') {
+      dropWear(m, p, 'helmet', ref, p.helmetTrait, false);
+      p.helmet = null;
+      p.helmetTrait = null;
+    } else if (s === 'armor') {
+      dropWear(m, p, 'armor', ref, p.armorTrait, false);
+      p.armor = null;
+      p.armorTrait = null;
+      p.armorHits = 0;
+      p.negateLeft = 0;
+    } else {
+      dropWear(m, p, 'shoes', ref, p.shoesTrait, false);
+      p.shoes = null;
+      p.shoesTrait = null;
+      p.shoeRoll = 1;
+      p.burstLeft = 0;
+      p.burstCd = 0;
+    }
+  } else if (s.startsWith('heal:')) {
+    const key = s.slice(5);
+    const n = p.heals[key] ?? 0;
+    if (n <= 0) return;
+    if (m.data.items.heals[key]) dropNear(m, p, 'heal', key, n);
+    else if (healDefOf(m.data.gear, m.data.items.heals, key)) dropNear(m, p, 'heal', Object.keys(m.data.items.heals)[0]!, n, key);
+    else return;
+    p.heals[key] = 0;
+  } else if (s.startsWith('ammo:')) {
+    // 한 묶음씩 (병맛 탄약 줄이 있으면 맨 앞 특성이 그 묶음에 붙어 같이 나감)
+    const type = s.slice(5) as AmmoType;
+    const have = p.ammo[type];
+    if (!(type in p.ammo) || have <= 0) return;
+    const n = Math.min(have, m.data.items.ammo[type]?.pickup ?? have);
+    const it = dropNear(m, p, 'ammo', type, n, p.ammoQ[type].shift());
+    m.wearStates.set(it.id, {}); // 이미 손을 탄 묶음 — 다시 주워도 할인 배율이 또 붙지 않게
+    p.ammo[type] -= n;
+  } else return;
+  m.events.push({ e: 'drop', id: p.id });
+}
 
 /** 사람이 경기 도중 나감: 그 자리에서 탈락 처리(소지품은 떨어뜨림). 이미 탈락했으면 아무것도 안 한다 */
 export function forfeitPlayer(m: Match, p: Player): void {
@@ -1357,6 +1458,7 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
     }
   }
 
+  for (const r of p.inv.splice(0)) applyInv(m, p, r);
   stepPickup(m, p, dt);
   // 병맛 장비 (C 단계): 자기장 안내견 순간이동 · 1초당 -1발 · 연사 퍼짐이 쉬면 줄어듦
   if (p.teleportAt > 0 && m.time >= p.teleportAt) {

@@ -548,7 +548,7 @@
 | **C 무기 접두사** (RC-064 구현, `features.gear` 꺼 둠 — 확인 대기) | 총·근접·주먹 효과 부품, 소리('뿅'·'철컥' 등), 킬로그 전체 이름, 주먹 이름 공개 | §4·§8.4 | `gear.ts`(효과), `match.ts`(fire·swing·reload), `src/client/sound.ts`·`hud.ts`·`feedback.ts` | 부품별 단위 테스트, 접두사 처치율 시뮬 |
 | **D 신발·헬멧·조끼** (RC-065 구현, `features.gear` 꺼 둠 — 확인 대기) | 이동을 작은 걸음으로 나눠 검사, 신발 효과·무지개 꼬리, 헬멧 칸, 조끼 몸통만, F 로 바꿔 입기 | §5·§6 | `movement.ts`, `match.ts`, `gear.ts`, `src/client/humanoid.ts`·`fx.ts` | ×5 달리기 벽 뚫림 테스트, 예측 오차, 방어구 순서 테스트 |
 | **E 회복·탄약** (RC-069 구현, `features.gear` 꺼 둠 — 확인 대기. H 키는 정상 회복 먼저 → 병맛 회복 → 카페인 순으로 자동 선택) | 회복 종류별 효과, 특수 탄창 대기열 | §7 | `match.ts`, `gear.ts`, `hud.ts` | 효과 테스트 |
-| **F 화면** | 줍기 2초 카드, Tab 인벤토리(설명 자동 생성·현재 상태·조작), 휴대폰 가방 버튼 | §8 | 새 `src/client/inventory.ts`, `hud.ts`, `style.css`, `touch.ts`, `protocol.ts`(장착·버리기·사용 요청) | 설명 문장 자동 생성 테스트, 캡처 3가지 크기(`?mute`) |
+| **F 화면** (RC-070 구현, `features.gear` 꺼 둠 — 확인 대기. 바닥 이름표는 모델 이름 그대로) | 줍기 2초 카드, Tab 인벤토리(설명 자동 생성·현재 상태·조작), 휴대폰 가방 버튼 | §8 | 새 `src/client/inventory.ts`, `hud.ts`, `style.css`, `touch.ts`, `protocol.ts`(장착·버리기·사용 요청) | 설명 문장 자동 생성 테스트, 캡처 3가지 크기(`?mute`) |
 | **G UFO 보급상자** | 2·4단계, 연출·소리, 착지 열림, 내용 규칙, '외계인이 개조한' | §11 | `match.ts`·`zone.ts`, 새 `src/client/ufo.ts`, `sound.ts`, `data/match.json`·`gear.json` | 같은 시드 같은 위치, 착지 위치 검사, 캡처 |
 | **H 봇** | 장비 판단(`botValue`), 두뇌 입력에 장비 정보 + 행동에 앉기·엎드리기, 학습 설정 고침(bots B2·B3), **50명 기준 재학습**, `gear_sim.ts` 밸런스 | §9·§12 | `bots.ts`, `bot_brain.ts`, `data/bot_brain.json`, `scripts/train_bots.ts`·`bench_bots.ts`·새 `gear_sim.ts`, `src/admin/schema.ts`(라벨) | bench·sim·gear_sim → `bots.md` §5 갱신, B1·B2·B3 해결 표시 |
 
