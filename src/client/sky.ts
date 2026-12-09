@@ -2,6 +2,8 @@
  * 하늘 (RC-027): 위아래 그라데이션 하늘 돔 + 코드로 만든 로우폴리 구름(천천히 흐름). 외부 파일 없음(D-005).
  * 돔·구름은 카메라를 따라다녀 항상 같은 거리에 보이고, 안개를 받지 않는다. 드로우콜 2개.
  * 지평선 색 = 안개 색(HORIZON) → 먼 곳이 하늘로 자연스럽게 사라진다.
+ * RC-055: 지평선에 먼 섬·산이 빙 둘러 보이는 띠(사용자가 준 파노라마 그림, D-005 예외 — public/images/bg/horizon_band.webp).
+ *   그림의 하늘 색은 미리 HORIZON 으로 옮기고 하늘 부분은 투명하게 만들어 둠(`scripts/make_bg_layers.py` 로 변환).
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -17,6 +19,11 @@ const MAX_CLOUDS = 14;
 /** 구름이 흩어진 반경·높이, 바람(m/s) */
 const CLOUD_SPREAD = 900;
 const WIND = new THREE.Vector2(2.2, 0.9);
+/** 지평선 띠: 반지름, 지평선 위·아래 각도(라디안 — 원본 파노라마 2508px = 360° 에서 땅 54px 위·바다 8px 아래) */
+const BAND_URL = './images/bg/horizon_band.webp';
+const BAND_R = 900;
+const BAND_UP = 54 / (2508 / (Math.PI * 2));
+const BAND_DOWN = 8 / (2508 / (Math.PI * 2));
 
 export class Sky {
   readonly group = new THREE.Group();
@@ -27,6 +34,7 @@ export class Sky {
   private readonly v = new THREE.Vector3();
   private readonly sc = new THREE.Vector3();
   private t = 0;
+  private readonly band: THREE.Mesh;
 
   constructor() {
     const dome = new THREE.Mesh(
@@ -58,6 +66,20 @@ export class Sky {
     dome.renderOrder = -10;
     dome.frustumCulled = false;
     this.group.add(dome);
+
+    // 지평선 띠 (RC-055): 안쪽을 보는 열린 원기둥. 그림이 없으면 그냥 안 보임(투명)
+    const top = BAND_R * Math.tan(BAND_UP);
+    const bottom = -BAND_R * Math.tan(BAND_DOWN);
+    const bandGeo = new THREE.CylinderGeometry(BAND_R, BAND_R, top - bottom, 96, 1, true);
+    bandGeo.translate(0, (top + bottom) / 2, 0);
+    const tex = new THREE.TextureLoader().load(BAND_URL);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
+    this.band = new THREE.Mesh(bandGeo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false }));
+    this.band.renderOrder = -9;
+    this.band.frustumCulled = false;
+    this.group.add(this.band);
 
     // 구름 한 덩어리 = 납작한 로우폴리 구 5개 (모든 구름이 같은 모양을 크기·회전만 달리 쓴다)
     const lumps: THREE.BufferGeometry[] = [];
@@ -91,6 +113,7 @@ export class Sky {
     this.t += dt;
     this.group.position.set(cam.x, 0, cam.z);
     this.group.children[0]!.position.y = cam.y;
+    this.band.position.y = cam.y; // 아주 먼 곳의 지평선은 늘 눈높이
     const span = CLOUD_SPREAD * 2;
     const wrap = (v: number) => ((((v + CLOUD_SPREAD) % span) + span) % span) - CLOUD_SPREAD;
     for (let i = 0; i < this.clouds.count; i++) {

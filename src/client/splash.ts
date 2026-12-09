@@ -6,11 +6,31 @@
  *   - 낮게 흐르는 흙먼지와 떠다니는 먼지 입자
  * 경기 중엔 멈춘다(main.ts useSplash).
  * RC-051: 네 모서리 원형 비네팅, 코드로 만든 필름 그레인(화질 '낮음'이면 끔), 움직임 줄이기 설정이면 정지 그림만.
+ * RC-055: 인트로가 끝나면(첫 화면·회원 메인·대기실) '장면' 모드 — 사용자가 준 그림 3겹(하늘·먼 섬·가까운 소품,
+ *   public/images/bg/title_*.webp)을 마우스(휴대폰은 천천히 흐름)에 따라 깊이별로 다르게 움직여 2.5D 처럼 보이게 한다.
+ *   그림을 아직 못 받았으면 전장 그림 그대로.
  */
 import { gfxSettings } from './settings.ts';
 
 /** 그림 파일 (vite 의 public/ → dist 루트로 복사됨) */
 const IMAGE_URL = './images/splash_battle.webp';
+
+/**
+ * 2.5D 장면 그림 3겹 (RC-055, 사용자 제공 — D-005 예외). 좌표는 하늘 그림(1672×941) 기준.
+ * depth = 마우스·흐름에 따라 움직이는 거리(하늘 그림 px) — 가까울수록 크게.
+ * 가까운 소품은 1.1배로 키워 오른쪽 아래에 걸치게 둔다(마을·철탑이 가려지지 않게 — 그림을 바꾸면 이 배치도 다시 볼 것)
+ */
+const SCENE_W = 1672;
+const SCENE_H = 941;
+const SCENE_LAYERS = [
+  { url: './images/bg/title_sky.webp', depth: 8, scale: 1, x: 0, y: 0, anchorRight: false },
+  { url: './images/bg/title_far.webp', depth: 20, scale: 1, x: 0, y: 0, anchorRight: false },
+  { url: './images/bg/title_near.webp', depth: 46, scale: 1.1, x: 0.03, y: 210, anchorRight: true },
+] as const;
+/** 장면 모드에서 그림을 덜 잘리게 보여 줄 가로 초점 (0 왼쪽 ~ 1 오른쪽) — 세로 화면은 마을·철탑 쪽 */
+const SCENE_FOCUS_X = 0.62;
+/** 인트로 → 장면 전환 시간(초) */
+const SCENE_FADE = 1.4;
 
 /**
  * 그림 속 번쩍일 지점 (그림 크기 기준 0~1 좌표)과 크기·주기.
@@ -52,6 +72,14 @@ export class Splash {
   /** 필름 그레인용 잡음 타일 (파일 없이 코드로) */
   private readonly grain = Splash.makeGrain();
   private grainPattern: CanvasPattern | null = null;
+  /** 장면 모드 (RC-055): 그림 3겹, 0 = 전장 인트로 ~ 1 = 장면 */
+  private readonly layers: HTMLImageElement[] = [];
+  private layersLoaded = 0;
+  private wantScene = false;
+  private mix = 0;
+  /** 마우스 위치(-1~1)와 부드럽게 따라가는 값 */
+  private pointer = { x: 0, y: 0 };
+  private par = { x: 0, y: 0 };
 
   /** 128×128 회색 잡음 — 낮은 투명도로 덮어 그림의 뭉개진 부분이 덜 보이게 */
   private static makeGrain(): HTMLCanvasElement {
@@ -100,6 +128,22 @@ export class Splash {
     });
     this.img.decoding = 'async';
     this.img.src = IMAGE_URL;
+    // 장면 그림은 로딩 화면이 기다리지 않는다(인트로 동안 받음). 실패하면 전장 그림 그대로
+    for (const L of SCENE_LAYERS) {
+      const im = new Image();
+      im.decoding = 'async';
+      im.onload = () => {
+        this.layersLoaded++;
+        this.drewStill = false;
+      };
+      im.src = L.url;
+      this.layers.push(im);
+    }
+    window.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return; // 휴대폰은 손가락 위치를 따라가지 않고 천천히 흐르기만
+      this.pointer.x = (e.clientX / Math.max(1, this.w)) * 2 - 1;
+      this.pointer.y = (e.clientY / Math.max(1, this.h)) * 2 - 1;
+    });
     window.addEventListener('resize', () => this.resize());
     this.resize();
   }
@@ -122,6 +166,17 @@ export class Splash {
       this.draw();
     };
     this.raf = requestAnimationFrame(loop);
+  }
+
+  /** 'intro' = 전장 그림, 'scene' = 2.5D 장면(첫 화면·메인·대기실). 바꾸면 천천히 섞인다 */
+  setMode(mode: 'intro' | 'scene'): void {
+    this.wantScene = mode === 'scene';
+    this.drewStill = false;
+    if (Splash.still()) this.mix = this.wantScene ? 1 : 0;
+  }
+
+  private get sceneReady(): boolean {
+    return this.layersLoaded === SCENE_LAYERS.length;
   }
 
   stop(): void {
@@ -160,6 +215,12 @@ export class Splash {
 
   private step(dt: number): void {
     this.t += dt;
+    const target = this.wantScene && this.sceneReady ? 1 : 0;
+    this.mix = target > this.mix ? Math.min(1, this.mix + dt / SCENE_FADE) : Math.max(0, this.mix - dt / SCENE_FADE);
+    // 시차: 마우스를 부드럽게 따라가고, 그 위에 아주 느린 흐름(가만히 있어도 살아 있게)
+    const k = 1 - Math.exp(-dt * 2.5);
+    this.par.x += (this.pointer.x * 0.8 + Math.sin(this.t * 0.11) * 0.35 - this.par.x) * k;
+    this.par.y += (this.pointer.y * 0.5 + Math.sin(this.t * 0.07 + 1) * 0.2 - this.par.y) * k;
     const { w, h } = this;
     // 낮게 흐르는 흙먼지 (화면 아래쪽 절반)
     if (this.motes.filter((m) => m.kind === 'dust').length < 14 && Math.random() < dt * 3) {
@@ -167,6 +228,8 @@ export class Splash {
       const r = h * (0.08 + Math.random() * 0.12);
       this.motes.push({ x: fromLeft ? -r : w + r, y: h * (0.55 + Math.random() * 0.4), vx: (fromLeft ? 1 : -1) * (12 + Math.random() * 18), vy: -2 - Math.random() * 4, r, life: 0, max: 14 + Math.random() * 8, kind: 'dust' });
     }
+    // 흙먼지는 전장 인트로에서만 새로 생긴다 (장면에선 햇빛 먼지만)
+    if (this.mix > 0.5) for (const m of this.motes) if (m.kind === 'dust') m.max = Math.min(m.max, m.life + 2);
     // 떠다니는 먼지 입자 (햇빛에 반짝)
     if (this.motes.filter((m) => m.kind === 'speck').length < 70 && Math.random() < dt * 25) {
       this.motes.push({ x: Math.random() * w, y: h * (0.3 + Math.random() * 0.7), vx: 6 + Math.random() * 14, vy: -6 - Math.random() * 10, r: 1 + Math.random() * 1.6, life: 0, max: 4 + Math.random() * 4, kind: 'speck' });
@@ -180,25 +243,15 @@ export class Splash {
     this.motes = this.motes.filter((m) => m.life < m.max);
   }
 
-  private draw(): void {
-    const { ctx: c, w, h } = this;
-    if (!this.loaded) {
-      // 그림을 받기 전: 로딩 화면과 같은 어두운 배경
-      const g = c.createRadialGradient(w / 2, h * 0.6, 0, w / 2, h * 0.6, Math.max(w, h));
-      g.addColorStop(0, '#2a1210');
-      g.addColorStop(0.7, '#0d0709');
-      c.fillStyle = g;
-      c.fillRect(0, 0, w, h);
-      return;
-    }
-    const L = this.layout();
+  /** 전장 인트로 그림 + 포구·폭발 섬광 */
+  private drawIntro(L: { x: number; y: number; dw: number; dh: number }): void {
+    const c = this.ctx;
     c.drawImage(this.img, L.x, L.y, L.dw, L.dh);
-
     // 포구·폭발 섬광: 지점마다 주기적으로 짧게 번쩍
     c.globalCompositeOperation = 'lighter';
     for (const s of FLASH_SPOTS) {
       const ph = (this.t / s.every + s.x * 7) % 1;
-      const a = ph < 0.08 ? 1 - ph / 0.08 : 0;
+      const a = (ph < 0.08 ? 1 - ph / 0.08 : 0) * (1 - (this.sceneReady ? this.mix : 0));
       if (a <= 0) continue;
       const x = L.x + s.x * L.dw;
       const y = L.y + s.y * L.dh;
@@ -213,6 +266,50 @@ export class Splash {
       c.fill();
     }
     c.globalCompositeOperation = 'source-over';
+  }
+
+  /**
+   * 2.5D 장면 (RC-055): 장면 전체를 화면에 꽉 차게(조금 더 크게 — 움직일 여유) 놓고, 겹마다 depth 만큼 시차 이동
+   */
+  private drawScene(): void {
+    const { ctx: c, w, h } = this;
+    const maxDepth = SCENE_LAYERS[SCENE_LAYERS.length - 1]!.depth;
+    const s = Math.max(w / (SCENE_W - maxDepth * 2), h / (SCENE_H - maxDepth * 2));
+    const sw = SCENE_W * s;
+    const sh = SCENE_H * s;
+    const ox = (w - sw) * SCENE_FOCUS_X;
+    const oy = (h - sh) * 0.5;
+    SCENE_LAYERS.forEach((L, i) => {
+      const im = this.layers[i]!;
+      const dx = -this.par.x * L.depth * s;
+      const dy = -this.par.y * L.depth * 0.6 * s;
+      const lw = SCENE_W * L.scale * s;
+      const lh = SCENE_H * L.scale * s;
+      const lx = L.anchorRight ? ox + sw - lw + L.x * sw : ox + L.x * sw;
+      c.drawImage(im, lx + dx, oy + L.y * s + dy, lw, lh);
+    });
+  }
+
+  private draw(): void {
+    const { ctx: c, w, h } = this;
+    if (!this.loaded) {
+      // 그림을 받기 전: 로딩 화면과 같은 어두운 배경
+      const g = c.createRadialGradient(w / 2, h * 0.6, 0, w / 2, h * 0.6, Math.max(w, h));
+      g.addColorStop(0, '#2a1210');
+      g.addColorStop(0.7, '#0d0709');
+      c.fillStyle = g;
+      c.fillRect(0, 0, w, h);
+      return;
+    }
+    const mix = this.sceneReady ? this.mix : 0;
+    const L = this.layout();
+    if (mix < 1) this.drawIntro(L);
+    if (mix > 0) {
+      c.globalAlpha = mix;
+      this.drawScene();
+      c.globalAlpha = 1;
+    }
+
 
     // 흙먼지·먼지 입자
     for (const m of this.motes) {

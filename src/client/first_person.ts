@@ -6,7 +6,7 @@
  * 좌표: rig 는 카메라 자식이고 y 축으로 180° 돌려 humanoid 와 같은 약속(앞 = +z, 오른쪽 = −x, 위 = +y)을 쓴다.
  */
 import * as THREE from 'three';
-import { FOREGRIP, GRIP, makeGun, makeMeleeModels, type Humanoid } from './humanoid.ts';
+import { FOREGRIP, GRIP, makeGun, makeMeleeModels, punchCurve, type Humanoid } from './humanoid.ts';
 import { reach } from './ik.ts';
 import { applySurfaces } from './outfit.ts';
 
@@ -33,6 +33,8 @@ export const FP = {
   swayReturn: 9,
   /** 펀치·휘두르기 시간(초) */
   swingTime: 0.32,
+  /** 주먹 한 번 (RC-055 — 빠르게 뻗고 돌아옴, humanoid.punchCurve) */
+  punchTime: 0.2,
 } as const;
 
 /** 팔꿈치가 아래·바깥을 향하게: 손이 굽는 쪽 = 위·안쪽·앞 */
@@ -153,7 +155,7 @@ export class FirstPersonRig {
   }
 
   attack(): void {
-    this.swing = 1;
+    this.swing = 1; // 진행 중이어도 처음부터 다시 (캔슬 연타, RC-055)
     this.punchRight = !this.punchRight;
   }
 
@@ -175,8 +177,9 @@ export class FirstPersonRig {
     const by = moveSpeed > 0.3 ? -Math.abs(Math.sin(this.phase)) * FP.bobY * walk * (sprinting ? 1.6 : 1) : Math.sin(this.breath * 1.6) * 0.004;
     this.sprintBlend += ((sprinting && moveSpeed > 5 ? 1 : 0) - this.sprintBlend) * (1 - Math.exp(-10 * dt));
     this.recoil = Math.max(0, this.recoil - dt * 6);
-    this.swing = Math.max(0, this.swing - dt / FP.swingTime);
-    const atk = this.swing > 0 ? Math.sin((1 - this.swing) * Math.PI) : 0;
+    const fists = this.held?.kind === 'fists';
+    this.swing = Math.max(0, this.swing - dt / (fists ? FP.punchTime : FP.swingTime));
+    const atk = this.swing <= 0 ? 0 : fists ? punchCurve(1 - this.swing) : Math.sin((1 - this.swing) * Math.PI);
 
     // 흔들림은 rig 전체에: 돌리는 반대쪽으로 살짝 늦게, 위치도 조금
     this.rig.rotation.set(this.sway.pitch * 0.6, Math.PI + this.sway.yaw, this.sway.yaw * 0.4);

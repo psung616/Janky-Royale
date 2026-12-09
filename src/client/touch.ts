@@ -98,6 +98,7 @@ export class TouchControls {
       btn.classList.add('down');
       if (id === 'fire') {
         this.input.touchFire = true;
+        this.input.pushAction('attack'); // 누를 때마다 주먹 한 번 (RC-055)
         this.roles.set(e.pointerId, { kind: 'fire', lx: e.clientX, ly: e.clientY });
         return;
       }

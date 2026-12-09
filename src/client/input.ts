@@ -73,6 +73,7 @@ export class Input {
       // 잠금이 안 되는 환경에서도 사격은 되게 한다 (시점 회전만 잠금 필요)
       if (!this.locked) this.lock();
       this.mouseDown = true;
+      this.queued.push('attack'); // 클릭 한 번 = 근접·주먹 한 번 (RC-055, 짧은 클릭도 놓치지 않게)
     });
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) this.mouseDown = false;

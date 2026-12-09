@@ -31,7 +31,10 @@ export interface WeaponDef {
 export interface MeleeDef {
   name: string;
   damage: number;
+  /** 누르고 있을 때 자동으로 휘두르는 간격(초) */
   interval: number;
+  /** 클릭할 때마다 휘두를 수 있는 최소 간격(초, RC-055 주먹 연타). 없으면 interval */
+  tapInterval?: number;
   /** 사거리(m, 몸 중심 기준) */
   range: number;
   /** 정면 판정 각도 폭(rad) */
@@ -260,7 +263,7 @@ export function validateData(d: GameData): string[] {
   errors.push(...validatePostures(d.match.player.postures));
   if (!d.items.melee[FISTS]) errors.push('melee.fists(주먹) 정의 없음');
   if (d.items.spawnWeights[`melee:${FISTS}`]) errors.push('주먹은 바닥에 스폰되면 안 됨');
-  for (const [id, w] of Object.entries(d.items.melee)) if (w.range <= 0 || w.interval <= 0 || w.arc <= 0) errors.push(`melee ${id}: 수치 오류`);
+  for (const [id, w] of Object.entries(d.items.melee)) if (w.range <= 0 || w.interval <= 0 || w.arc <= 0 || (w.tapInterval !== undefined && !(w.tapInterval > 0))) errors.push(`melee ${id}: 수치 오류`);
   for (const id of Object.keys(d.items.melee)) if (id in d.items.weapons) errors.push(`melee ${id}: 총기 id 와 겹침`);
   for (const key of Object.keys(d.items.spawnWeights)) {
     const [kind, ref] = key.split(':');

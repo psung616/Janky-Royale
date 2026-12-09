@@ -136,6 +136,7 @@
       "name": "주먹",
       "damage": 10,
       "interval": 0.45,
+      "tapInterval": 0.15,
       "range": 1.5,
       "arc": 1.0,
       "color": "#e0ac83"

@@ -14,8 +14,9 @@ import { createBrain, thinkBot, type BotBrain } from './bots.ts';
 export type { LifeState } from './movement.ts';
 
 export type ItemKind = 'weapon' | 'ammo' | 'armor' | 'heal' | 'melee';
-export type Action = 'jump' | 'pickup' | 'reload' | 'heal' | 'slot1' | 'slot2' | 'slot3';
-export const ACTIONS: readonly Action[] = ['jump', 'pickup', 'reload', 'heal', 'slot1', 'slot2', 'slot3'];
+/** attack = 클릭 한 번 (RC-055: 근접·주먹은 클릭마다 한 번씩 휘두른다 — 30Hz 입력 사이의 짧은 클릭도 놓치지 않게 행동으로 보냄) */
+export type Action = 'jump' | 'pickup' | 'reload' | 'heal' | 'slot1' | 'slot2' | 'slot3' | 'attack';
+export const ACTIONS: readonly Action[] = ['jump', 'pickup', 'reload', 'heal', 'slot1', 'slot2', 'slot3', 'attack'];
 
 export interface PlayerInput {
   seq: number;
@@ -73,6 +74,12 @@ export interface Player {
   ammo: Record<AmmoType, number>;
   heals: Record<string, number>;
   cooldown: number;
+  /** 클릭했지만 아직 간격이 안 돼 기다리는 휘두르기 (0 또는 1 — 1방까지만 저장, RC-055) */
+  tapPending: number;
+  /** 클릭으로 휘두른 뒤 '누르고 있기' 자동 휘두르기를 다시 시작하기까지 남은 시간 */
+  holdWait: number;
+  /** 다음 클릭 휘두르기가 가능한 경기 시각 — 틱(1/30초)에 맞춰 반올림돼도 평균 간격이 tapInterval 이 되게 */
+  tapReadyAt: number;
   reloadLeft: number;
   healLeft: number;
   healRef: string | null;
@@ -257,6 +264,9 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
       ammo: { light: 0, heavy: 0, shell: 0 },
       heals,
       cooldown: 0,
+      tapPending: 0,
+      holdWait: 0,
+      tapReadyAt: 0,
       reloadLeft: 0,
       healLeft: 0,
       healRef: null,
@@ -540,6 +550,7 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
   }
 
   p.cooldown = Math.max(0, p.cooldown - dt);
+  p.holdWait = Math.max(0, p.holdWait - dt);
   if (p.healLeft > 0) {
     p.healLeft -= dt;
     if (p.healLeft <= 0 && p.healRef) {
@@ -564,7 +575,26 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
     }
   }
   const melee = heldMelee(p);
-  if (inp.fire && melee && p.healLeft <= 0 && p.cooldown <= 0) swing(m, p, melee);
+  // 근접 (RC-055): 클릭(attack)마다 한 번 — 간격(tapInterval) 안이면 1방까지 저장했다가 간격이 끝나면 나간다.
+  // 누르고 있으면 예전처럼 interval 마다 자동(봇은 이 길만 씀 → 봇 동작·난수 순서 그대로)
+  const taps = melee ? actions.filter((a) => a === 'attack').length : 0;
+  if (!melee) p.tapPending = 0;
+  if (melee && p.healLeft <= 0) {
+    const mdef = m.data.items.melee[melee]!;
+    let pending = p.tapPending + taps;
+    if (pending > 0 && p.cooldown <= 1e-6) {
+      swing(m, p, melee);
+      // 연타 중이면 앞 간격에서 이어서 잰다(남은 자투리를 한 틱까지만 넘김) → 0.15초는 4·5틱이 섞여 평균 0.15초
+      const base = p.tapReadyAt > m.time - dt ? p.tapReadyAt : m.time; // 쉬다가 처음 누른 것이면 지금부터
+      const next = base + (mdef.tapInterval ?? mdef.interval);
+      p.tapReadyAt = next;
+      p.cooldown = Math.max(0, next - m.time);
+      p.holdWait = mdef.interval;
+      pending--;
+    }
+    p.tapPending = Math.min(1, pending);
+    if (inp.fire && taps === 0 && p.tapPending === 0 && p.cooldown <= 0 && p.holdWait <= 0) swing(m, p, melee);
+  }
   if (inp.fire && w && p.healLeft <= 0 && p.reloadLeft <= 0) {
     const def = items.weapons[w.id]!;
     const trigger = def.auto || !p.prevFire;

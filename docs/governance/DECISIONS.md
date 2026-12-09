@@ -28,6 +28,7 @@
 - 하늘 돔·구름(RC-027)도 코드로 만든다(sky.ts). 높음 화질 후처리는 three 내장 examples(jsm)만 쓴다 — 의존성 추가 아님(D-008).
 - 2026-12-07 사용자 개선 계획(`docs/design/quality_plan.md`)에서 D-005 유지를 다시 확인. GLB 캐릭터 허용안(D-015 초안)은 폐기.
 - 예외(RC-019, 사용자 결정): 첫 화면 배경 그림 `public/images/splash_battle.webp` — 사용자가 다른 이미지 AI 로 만들어 준 그림. 가상의 두 군대(실제 국기·표식 없음). 다른 외부 그림·소리를 더 넣을 때도 사람이 정한다.
+- 예외(RC-055, 사용자 결정 2026-12-09): 2.5D 배경 그림 4장 `public/images/bg/` — 첫 화면·대기실 장면 3겹(`title_sky`·`title_far`·`title_near`)과 경기 안 지평선 띠(`horizon_band`). 사용자가 이미지 AI 로 만든 그림(프롬프트 `docs/design/bg_image_prompts.md`, 실제 국기·로고·글자 없음). 원본 PNG → WebP 변환은 `scripts/make_bg_layers.py`(개발 도구, Pillow·numpy — 게임 의존성 아님)
 
 ## D-006 core 순수성 강제
 - 상태: **확정** — `tsconfig.core.json`(lib ES2022, types 없음)으로 `src/core` 를 컴파일. 서버는 `tsconfig.server.json`.

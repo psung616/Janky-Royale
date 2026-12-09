@@ -197,6 +197,26 @@ let myMoveSpeed = 0;
 let lastMyPos: { x: number; z: number } | null = null;
 /** 내 자세 (예측, RC-054). 서버 값(SelfState.pose)으로 보정 */
 let myPose = 0;
+/** 클릭으로 화면에서 먼저 휘두른 시각들 (RC-055) — 서버의 melee 사건이 오면 하나씩 지운다 */
+let predictedSwings: number[] = [];
+const PREDICT_WINDOW_MS = 700;
+/** 클릭 즉시 주먹·근접 동작 (서버 확인을 기다리지 않음 — 캔슬 연타 느낌). 실제 판정은 서버가 클릭마다 한다 */
+function predictSwing(g: GameState): void {
+  if (g.you === null || g.body?.life !== 'ground' || (g.me?.heal ?? 0) > 0) return;
+  const idx = g.snaps.at(-1)?.players.get(g.you)?.weapon;
+  const held = idx !== undefined && idx >= 0 ? HELD[idx] : undefined;
+  if (held?.kind !== 'fists' && held?.kind !== 'melee') return;
+  world?.attack(g.you, true);
+  sound.play('swing');
+  const now = performance.now();
+  predictedSwings = predictedSwings.filter((t) => now - t < PREDICT_WINDOW_MS);
+  predictedSwings.push(now);
+}
+function takePredictedSwing(): boolean {
+  const now = performance.now();
+  predictedSwings = predictedSwings.filter((t) => now - t < PREDICT_WINDOW_MS);
+  return predictedSwings.shift() !== undefined;
+}
 let shownPose = -1;
 /** 터치 앉기·엎드림 버튼 켜짐 표시 */
 function updatePoseHud(pose: number): void {
@@ -225,7 +245,9 @@ const TOUCH_HELP = `
 const splash = new Splash($('splash') as HTMLCanvasElement);
 
 /** 타이틀·대기실은 전장 그림 위에 띄운다. 경기가 시작되면 그림을 멈춘다(3D 화면에 GPU 양보) */
-function useSplash(on: boolean): void {
+/** mode: 'intro' = 전장 그림(처음 3초), 'scene' = 2.5D 장면(첫 화면·회원 메인·대기실, RC-055) */
+function useSplash(on: boolean, mode: 'intro' | 'scene' = 'scene'): void {
+  if (on) splash.setMode(mode);
   if (on) splash.start();
   else splash.stop();
   overlay.classList.toggle('on-splash', on);
@@ -238,7 +260,7 @@ async function boot(): Promise<void> {
   const loading = document.getElementById('loading');
   const text = document.getElementById('loading-text');
   if (text) text.textContent = '전장을 준비하는 중...';
-  useSplash(true);
+  useSplash(true, 'intro');
   // 전장 그림(약 350KB)을 다 받을 때까지 (느린 연결이면 최대 6초) + 깜빡이지 않게 최소 1.4초
   // 로그인 유지 확인도 함께 (만료된 토큰은 지운다)
   await Promise.all([Promise.race([splash.ready, sleep(6000)]), Promise.race([refreshProfile(), sleep(3000)]), Promise.race([fetchStatus(), sleep(3000)]), sleep(Math.max(300, 1400 - performance.now()))]);
@@ -690,8 +712,11 @@ function handleSnap(s: Snapshot): void {
         const local = e.id === g.you;
         const sp = g.snaps.at(-1)?.players.get(e.id);
         const dist = local ? 0 : sp ? soundAt(sp.x, sp.z) : 50;
-        world?.attack(e.id, local);
-        sound.play('swing', dist);
+        // 내가 클릭해서 이미 화면에서 휘두른 것이면 동작·휘두르는 소리는 건너뛴다 (명중 소리만)
+        if (!(local && takePredictedSwing())) {
+          world?.attack(e.id, local);
+          sound.play('swing', dist);
+        }
         if (e.hit) sound.play(e.w === 'fists' ? 'punch' : e.w === 'machete' ? 'clang' : 'punch', dist);
         break;
       }
@@ -1001,6 +1026,7 @@ function sendInput(g: GameState): void {
   const jump = jumpKey && pose === 0 && myPose === 0;
   myPose = pose;
   net.send({ t: 'input', seq, mx, mz, yaw: aim.yaw, pitch: aim.pitch, fire: input.fire, sprint: input.sprint, ...(act.length ? { act } : {}), ...(input.pose ? { pose: input.pose } : {}) });
+  if (act.includes('attack')) predictSwing(g);
   if (b && (b.life === 'ground' || b.life === 'air')) {
     const p: Pending = { seq, mx, mz, sprint: input.sprint, healing: (g.me?.heal ?? 0) > 0, jump, pose };
     g.prevPos = { x: b.x, z: b.z, alt: b.alt };

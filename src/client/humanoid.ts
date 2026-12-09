@@ -15,6 +15,22 @@ const ATTACK_TIME = 0.32;
 const GUARD_HOLD = 1.5;
 /** 자세 전환 따라가는 빠르기(1/초) — 클수록 빠르게 */
 const POSE_BLEND = 18;
+/** 주먹 내지르는 동안은 관절 따라가기를 빠르게 (부드럽게 하면 빠른 잽이 무뎌짐, RC-055) */
+const PUNCH_BLEND = 70;
+/** 주먹 한 번 시간(초): 앞 22% 에 쭉 뻗고 나머지에 돌아온다. 다시 누르면 바로 반대 손으로 새로 시작(캔슬) */
+const PUNCH_TIME = 0.2;
+const PUNCH_OUT = 0.22;
+
+/** 주먹 진행(0~1) → 뻗은 정도(0~1): 빠르게 나가고 천천히 돌아온다 */
+export function punchCurve(t: number): number {
+  if (t <= 0 || t >= 1) return 0;
+  if (t < PUNCH_OUT) {
+    const u = t / PUNCH_OUT;
+    return 1 - (1 - u) * (1 - u);
+  }
+  const u = (t - PUNCH_OUT) / (1 - PUNCH_OUT);
+  return 1 - u * u * (3 - 2 * u);
+}
 /** 쓰러질 때: 주저앉는 시간 · 전체 시간(초) */
 export const DEATH_KNEEL = 0.3;
 export const DEATH_TIME = 0.8;
@@ -141,6 +157,7 @@ export class Humanoid {
   private readonly meleeHolder = new THREE.Group();
   private held: HeldKind = null;
   private attackT = 0;
+  private attackDur = ATTACK_TIME;
   /** 맨손: 때린 뒤 가드를 올리고 있는 시간 · 가드 정도(0 내림 ~ 1 올림) */
   private guardHold = 0;
   private guard = 0;
@@ -284,7 +301,8 @@ export class Humanoid {
 
   /** 주먹·근접 공격 동작 시작 */
   attack(): void {
-    this.attackT = ATTACK_TIME;
+    this.attackDur = this.held === 'fists' ? PUNCH_TIME : ATTACK_TIME;
+    this.attackT = this.attackDur;
     this.guardHold = GUARD_HOLD;
     this.punchRight = !this.punchRight;
   }
@@ -317,7 +335,7 @@ export class Humanoid {
     }
     this.prevHipsY = this.hips.position.y;
     this.targetPose(dt, movedDist, pose, aimPitch);
-    const k = 1 - Math.exp(-POSE_BLEND * dt);
+    const k = 1 - Math.exp(-(this.held === 'fists' && this.attackT > 0 ? PUNCH_BLEND : POSE_BLEND) * dt);
     for (let i = 0; i < J.length; i++) {
       const r = J[i]!.rotation;
       r.set(this.prevRot[i * 3]! + (r.x - this.prevRot[i * 3]!) * k, this.prevRot[i * 3 + 1]! + (r.y - this.prevRot[i * 3 + 1]!) * k, this.prevRot[i * 3 + 2]! + (r.z - this.prevRot[i * 3 + 2]!) * k);
@@ -534,7 +552,8 @@ export class Humanoid {
     }
 
     // 공격 진행도: 0 → 1 (앞으로 뻗음) → 0
-    const atk = this.attackT > 0 ? Math.sin((1 - this.attackT / ATTACK_TIME) * Math.PI) : 0;
+    const prog = this.attackT > 0 ? 1 - this.attackT / this.attackDur : 0;
+    const atk = this.attackT <= 0 ? 0 : this.held === 'fists' ? punchCurve(prog) : Math.sin(prog * Math.PI);
     if (this.held === 'fists') {
       // 평소엔 팔을 자연스럽게 내리고(손만 가볍게 쥠) 걸음에 맞춰 흔든다.
       // 때리면 가드를 올리고 한 손을 뻗었다가, 잠시(GUARD_HOLD) 뒤 다시 내린다 (RC-029)
