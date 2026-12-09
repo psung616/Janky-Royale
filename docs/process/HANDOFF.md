@@ -38,6 +38,7 @@
 - 앱 설치는 HTTPS 필요 → 배포 주소 https://janky-royale.onrender.com 에서 휴대폰으로 '홈 화면에 추가' 해서 `(앱·모바일)` 로그가 찍히는지 확인
 
 ## 다음 할 일
+- **진행 순서(2026-12-09 사용자 확정)**: ① 첫 화면 완성도(RC-051, `title_screen_plan.md`) → ② 병맛 장비 구현 A1~H (`docs/design/gear_design.md` §10 — 단계마다 `features` 스위치로 꺼 두고 main, 단계 끝날 때마다 사용자에게 보고·확인). 설계서의 확정 내용이 quality_plan 9~13단계·'기획 결정 모음'보다 우선
 - **작업 절차**(RC-052, 사용자 지시): 모든 작업은 `docs/process/orchestration.md` — 브리핑에 영역 문서(`docs/areas/bots.md`·`admin.md`)의 알려진 이슈를 대조, 커밋 전 `task-verifier` 독립 검증
 - 👤 **봇 재학습 여부**(P6-15d): 50명 경기 기준 두뇌 우위가 줄었다(`docs/areas/bots.md` §5·B1·B2). 다시 학습할지, 학습 설정(판 수·개체)을 어떻게 할지 사람이 정함
 - **첫 화면 완성도 작업 요청**(RC-051, 사용자 작성): `docs/design/title_screen_plan.md` — 1~8절 체크리스트. 진행 방식은 문서 머리말대로 **계획 → 사용자 승인 → 구현 → 전/후 캡처(`?mute`) → check → 커밋**. 4절(서버 `/api/status`)·5절 랜덤 닉네임 단어·6절 BGM 은 하기 전에 사용자 확인
