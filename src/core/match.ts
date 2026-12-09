@@ -6,6 +6,7 @@
 import { FISTS, type AmmoType, type GameData } from './data.ts';
 import { generateMap, raycast, rayCylinder, isBlocked, hasLineOfSight, groundHeight, type MapData } from './map.ts';
 import { stepBody, type LifeState } from './movement.ts';
+import { bodyCapsules, BROAD_HEIGHT, BROAD_RADIUS, hitboxConfig, PART_HEAD, PART_KEYS, PART_TORSO, rayBody, type Capsule, type Part } from './hitbox.ts';
 import { poseChangeSec, poseDims, posturesOn, resolvePose, POSE_STAND, type Pose } from './posture.ts';
 import { createRng, weightedPick, type Rng } from './rng.ts';
 import { createZone, isOutsideZone, stepZone, type ZoneState } from './zone.ts';
@@ -95,10 +96,11 @@ export interface Player {
 }
 
 export type GameEvent =
-  | { e: 'shot'; id: number; w: string; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; hit: boolean; head: boolean }
+  /** part = 맞은 부위 (0 머리 · 1 몸통 · 2 팔 · 3 다리, RC-056), 빗나가면 −1 */
+  | { e: 'shot'; id: number; w: string; x0: number; y0: number; z0: number; x1: number; y1: number; z1: number; hit: boolean; head: boolean; part: number }
   | { e: 'melee'; id: number; w: string; hit: boolean }
   | { e: 'hit'; id: number; by: number; dmg: number }
-  | { e: 'kill'; victim: number; killer: number | null; weapon: string | null }
+  | { e: 'kill'; victim: number; killer: number | null; weapon: string | null; head?: boolean }
   | { e: 'itemAdd'; item: Item }
   | { e: 'itemDel'; id: number }
   | { e: 'jump'; id: number }
@@ -407,7 +409,7 @@ export function forfeitPlayer(m: Match, p: Player): void {
 /** kill 이벤트의 weapon 값: 나가기로 인한 탈락 */
 export const LEAVE_WEAPON = 'leave';
 
-function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: string | null): void {
+function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: string | null, head = false): void {
   victim.life = 'dead';
   victim.hp = 0;
   victim.placement = aliveCount(m) + 1;
@@ -415,7 +417,7 @@ function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: str
   victim.healLeft = 0;
   victim.reloadLeft = 0;
   if (killer && killer !== victim) killer.kills++;
-  m.events.push({ e: 'kill', victim: victim.id, killer: killer?.id ?? null, weapon });
+  m.events.push({ e: 'kill', victim: victim.id, killer: killer?.id ?? null, weapon, ...(head ? { head: true } : {}) });
   // 소지품을 그 자리에 떨어뜨린다
   for (const w of victim.weapons) if (w) dropNear(m, victim, 'weapon', w.id, w.mag);
   for (const [ammo, n] of Object.entries(victim.ammo)) if (n > 0) dropNear(m, victim, 'ammo', ammo, n);
@@ -427,7 +429,8 @@ function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: str
   victim.armor = null;
 }
 
-function applyDamage(m: Match, victim: Player, raw: number, by: Player | null, weapon: string | null, armorApplies: boolean): void {
+/** armorApplies = 조끼가 막는 피격인가 (몸통·근접). head = 머리 명중(처치되면 킬로그에 표시) */
+function applyDamage(m: Match, victim: Player, raw: number, by: Player | null, weapon: string | null, armorApplies: boolean, head = false): void {
   if (victim.life === 'dead') return;
   const red = armorApplies && victim.armor ? m.data.items.armor[victim.armor]!.reduction : 0;
   const dmg = raw * (1 - red);
@@ -436,7 +439,24 @@ function applyDamage(m: Match, victim: Player, raw: number, by: Player | null, w
     by.damageDealt += dmg;
     m.events.push({ e: 'hit', id: victim.id, by: by.id, dmg: Math.round(dmg) });
   }
-  if (victim.hp <= 0) killPlayer(m, victim, by, weapon);
+  if (victim.hp <= 0) killPlayer(m, victim, by, weapon, head);
+}
+
+/** 부위 판정에 쓰는 캡슐 (매번 새로 만들지 않게 하나를 다시 씀) */
+const CAPS: Capsule[] = [];
+
+/**
+ * 부위별 피해 (RC-056, gear_design §2.2): 머리 피해 × 부위 배율 → (머리 한 방 처치면 끝) → 방어구(조끼 = 몸통만, 헬멧 = 머리만 — 헬멧은 D 단계) → 체력
+ */
+function hitPart(m: Match, victim: Player, headDamage: number, headshotKill: boolean, part: Part, by: Player, weapon: string): void {
+  const zones = hitboxConfig(m.data.match.player).zones;
+  const raw = headDamage * zones[PART_KEYS[part]];
+  const helmet = false; // 헬멧은 D 단계(§6)에서 — 쓰고 있으면 한 방 처치 없이 보통 계산
+  if (part === PART_HEAD && headshotKill && !helmet) {
+    applyDamage(m, victim, Math.max(raw, victim.hp), by, weapon, false, true);
+    return;
+  }
+  applyDamage(m, victim, raw, by, weapon, part === PART_TORSO, part === PART_HEAD);
 }
 
 function fire(m: Match, p: Player): void {
@@ -450,6 +470,7 @@ function fire(m: Match, p: Player): void {
   const oy = p.alt + myPose.eye;
   const oz = p.z;
   const spread = def.spread * myPose.spreadMul; // 앉으면 ×0.8, 엎드리면 ×0.6 (RC-054)
+  const hb = hitboxConfig(cfg);
   for (let k = 0; k < def.pellets; k++) {
     const yaw = p.yaw + (m.rng.next() * 2 - 1) * spread;
     const pitch = p.pitch + (m.rng.next() * 2 - 1) * spread * 0.6;
@@ -457,20 +478,24 @@ function fire(m: Match, p: Player): void {
     const dx = Math.sin(yaw) * cp;
     const dy = Math.sin(pitch);
     const dz = Math.cos(yaw) * cp;
+    // 벽·건물이 먼저면 피해 없음. 사람은 부위 캡슐(hitbox.ts)로 — 넓은 원기둥으로 먼저 거른 뒤 정밀하게 (RC-056)
     let best = raycast(m.map, ox, oy, oz, dx, dy, dz, def.range);
     let target: Player | null = null;
+    let part: Part = PART_TORSO;
     for (const o of m.players) {
       if (o === p || o.life !== 'ground') continue;
-      const t = rayCylinder(ox, oy, oz, dx, dy, dz, o.x, o.z, cfg.radius, o.alt, o.alt + poseDims(cfg, o.pose).height);
-      if (t < best) {
-        best = t;
+      if (rayCylinder(ox, oy, oz, dx, dy, dz, o.x, o.z, BROAD_RADIUS, o.alt, o.alt + BROAD_HEIGHT) >= best) continue;
+      const hit = rayBody(ox, oy, oz, dx, dy, dz, bodyCapsules(CAPS, o.x, o.z, o.alt, o.yaw, o.pitch, o.pose, currentWeapon(o) ? 'gun' : 'other', hb));
+      if (hit.t < best) {
+        best = hit.t;
         target = o;
+        part = hit.part;
       }
     }
     const hy = oy + dy * best;
-    const head = !!target && hy >= target.alt + poseDims(cfg, target.pose).head;
-    m.events.push({ e: 'shot', id: p.id, w: w.id, x0: ox, y0: oy, z0: oz, x1: ox + dx * best, y1: hy, z1: oz + dz * best, hit: !!target, head });
-    if (target) applyDamage(m, target, def.damage * (head ? cfg.headshotMult : 1), p, w.id, true);
+    const head = !!target && part === PART_HEAD;
+    m.events.push({ e: 'shot', id: p.id, w: w.id, x0: ox, y0: oy, z0: oz, x1: ox + dx * best, y1: hy, z1: oz + dz * best, hit: !!target, head, part: target ? part : -1 });
+    if (target) hitPart(m, target, def.headDamage, def.headshotKill === true, part, p, w.id);
   }
 }
 

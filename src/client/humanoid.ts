@@ -493,10 +493,11 @@ export class Humanoid {
       reach(this.armL, this.elbowL, _t.copy(FOREGRIP).applyMatrix4(this.gun.matrix), POLE);
     } else {
       // 맨손·근접: 팔꿈치를 땅에 대고 팔뚝을 앞으로
-      AL.set(-2.5, 0, -0.35);
-      AR.set(-2.5, 0, 0.35);
-      this.elbowL.rotation.set(-1.3 + Math.max(0, -cs) * 0.5 * crawl, 0, 0);
-      this.elbowR.rotation.set(-1.3 + Math.max(0, cs) * 0.5 * crawl, 0, 0);
+      // 위팔은 어깨에서 조금 앞쪽 아래로(팔꿈치가 땅), 아래팔은 땅 위로 앞으로 뻗는다 — 손이 위로 들리지 않게
+      AL.set(-1.5, 0, -0.25);
+      AR.set(-1.5, 0, 0.25);
+      this.elbowL.rotation.set(-1.2 + Math.max(0, -cs) * 0.4 * crawl, 0, 0);
+      this.elbowR.rotation.set(-1.2 + Math.max(0, cs) * 0.4 * crawl, 0, 0);
     }
   }
 

@@ -14,6 +14,7 @@ import { generateMap, hasLineOfSight, raycast, rayCylinder, type MapData } from 
 import { LEAVE_WEAPON, type EndReason, type Item } from '../core/match.ts';
 import { stepBody, type Body } from '../core/movement.ts';
 import { poseDims, posturesOn, resolvePose } from '../core/posture.ts';
+import { bodyCapsules, hitboxConfig, rayBody, type Capsule } from '../core/hitbox.ts';
 import { LIFE_CODES, MAX_PITCH, PLAYER_FIELDS, PROTOCOL_VERSION, type LobbyInfo, type LobbyPlayer, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
 import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
@@ -24,7 +25,7 @@ import { MusicPlayer } from './music.ts';
 import { cleanBgm, type BgmPage } from '../core/music_catalog.ts';
 import { MAX_NAME, randomNickname } from './nickname.ts';
 import { NEWS } from './news.ts';
-import { hitAngle, isHeadHit, stepLength, STREAK_WINDOW, surfaceAt } from './feedback.ts';
+import { hitAngle, stepLength, STREAK_WINDOW, surfaceAt } from './feedback.ts';
 import { CAMERA } from './camera_config.ts';
 import { aimAt } from './camera_rig.ts';
 import { Splash } from './splash.ts';
@@ -179,7 +180,10 @@ document.addEventListener('pointerover', (e) => {
   hoverBtn = b ?? null;
 });
 /** 손맛 상태: 마지막 내 사격 탄착점(머리 명중 추정), 연속 처치, 발소리, 낙하산·빈 탄창 */
-let lastMyShot: { y1: number; at: number } | null = null;
+/** 3인칭 조준점 보정에 쓰는 캡슐 (매 프레임 다시 씀) */
+const AIM_CAPS: Capsule[] = [];
+/** 내가 방금 쏜 총알: 맞은 부위(서버가 정함, RC-056 — 0 머리 · 1 몸통 · 2 팔 · 3 다리, −1 빗나감) */
+let lastMyShot: { y1: number; at: number; part: number } | null = null;
 let streak = { n: 0, at: -99 };
 const stepAcc = new Map<number, { x: number; z: number; acc: number }>();
 let chuteSounded = false;
@@ -702,7 +706,11 @@ function handleSnap(s: Snapshot): void {
         world?.addTracer(e.x0, e.y0, e.z0, e.x1, e.y1, e.z1, e.id, e.w);
         if (e.id === g.you) {
           world?.kick(e.w);
-          lastMyShot = { y1: e.y1, at: performance.now() };
+          // 산탄은 알갱이가 여러 개 — 맞은 것 중 가장 좋은 부위(머리 > 몸통 > 팔·다리)를 남긴다
+          const now = performance.now();
+          const prevPart = lastMyShot && now - lastMyShot.at < 30 ? lastMyShot.part : -1;
+          const better = (a: number, b: number) => (a < 0 ? b : b < 0 ? a : Math.min(a, b));
+          lastMyShot = { y1: e.y1, at: now, part: better(prevPart, e.part ?? -1) };
           sound.play(shotSfx(e.w));
           sound.play('shell');
         } else sound.play(shotSfx(e.w), soundAt(e.x0, e.z0));
@@ -723,9 +731,10 @@ function handleSnap(s: Snapshot): void {
       case 'hit': {
         const victim = g.snaps.at(-1)?.players.get(e.id);
         if (e.by === g.you && e.id !== g.you) {
-          // 머리 명중 추정: 방금 내 사격의 탄착점 높이 (서버 사건에는 머리 여부가 없다)
-          const head = !!victim && !!lastMyShot && performance.now() - lastMyShot.at < 400 && isHeadHit(lastMyShot.y1, victim.alt, poseDims(DATA.match.player, victim.pose).head);
-          hud.hitMarker(head ? 'head' : 'body');
+          // 부위: 방금 내 총알이 맞은 부위(서버의 shot 사건, RC-056). 근접은 몸통
+          const part = lastMyShot && performance.now() - lastMyShot.at < 400 ? lastMyShot.part : 1;
+          const head = part === 0;
+          hud.hitMarker(head ? 'head' : part === 2 || part === 3 ? 'limb' : 'body');
           sound.play(head ? 'hit-head' : 'hit');
           if (fxSettings.dmgNumbers && victim) hud.addDamage(victim.x, victim.alt + 2.05, victim.z, e.dmg, head);
         }
@@ -746,6 +755,7 @@ function handleSnap(s: Snapshot): void {
           victim: feedName(e.victim),
           weaponId: leave ? LEAVE_WEAPON : e.killer ? e.weapon : null,
           weaponName: leave ? '나감' : e.killer ? (weapon ?? '') : '자기장',
+          head: e.head === true,
           mine: e.killer === g.you && e.victim !== g.you ? 'kill' : e.victim === g.you ? 'death' : null,
         });
         if (e.killer === g.you && e.victim !== g.you) {
@@ -980,9 +990,11 @@ function crosshairAim(g: GameState, w: World, view: { x: number; z: number; alt:
   w.camera.getWorldDirection(aimDir);
   const pl = DATA.match.player;
   let t = raycast(g.map, cam.x, cam.y, cam.z, aimDir.x, aimDir.y, aimDir.z, 400);
+  // 사람은 서버와 같은 부위 캡슐로 (RC-056) — 팔·다리 사이 빈 곳을 겨누면 그 뒤의 벽이 조준점
+  const hb = hitboxConfig(pl);
   for (const p of lastInterp.values()) {
     if (p.id === g.you || p.life !== 2) continue;
-    const tc = rayCylinder(cam.x, cam.y, cam.z, aimDir.x, aimDir.y, aimDir.z, p.x, p.z, pl.radius, p.alt, p.alt + poseDims(pl, p.pose).height);
+    const tc = rayBody(cam.x, cam.y, cam.z, aimDir.x, aimDir.y, aimDir.z, bodyCapsules(AIM_CAPS, p.x, p.z, p.alt, p.yaw, p.pitch, p.pose, HELD[p.weapon]?.kind === 'gun' ? 'gun' : 'other', hb)).t;
     if (tc < t) t = tc;
   }
   // 카메라 바로 앞이 막혀 있으면(벽에 붙음) 광선 위 몇 m 앞을 목표로

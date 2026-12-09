@@ -10,6 +10,7 @@ import brainJson from '../../data/bot_brain.json' with { type: 'json' };
 import typeBrainsJson from '../../data/bot_type_brains.json' with { type: 'json' };
 import { validateBgm } from './music_catalog.ts';
 import { validatePostures, type PostureConfig } from './posture.ts';
+import { validateHitbox, type HitboxConfig } from './hitbox.ts';
 import { loadNet, validateNet, validateTuning, validateTypes, type BotType, type BrainNet, type BrainTuning, type TrainingConfig } from './bot_brain.ts';
 
 export type AmmoType = 'light' | 'heavy' | 'shell';
@@ -17,7 +18,10 @@ export type AmmoType = 'light' | 'heavy' | 'shell';
 export interface WeaponDef {
   name: string;
   ammo: AmmoType;
-  damage: number;
+  /** 머리 한 발 피해 — 부위 배율(player.hitbox.zones: 머리 1 · 몸통 0.5 · 팔·다리 0.25)을 곱한다 (RC-056, gear_design §3.2) */
+  headDamage: number;
+  /** 머리에 맞으면 헬멧이 없을 때 한 방에 처치 (저격, §2.6 Q2) */
+  headshotKill?: boolean;
   pellets: number;
   interval: number;
   mag: number;
@@ -106,9 +110,8 @@ export interface MatchConfig {
     height: number;
     /** 눈높이 — 총알·시야가 나가는 높이 */
     eyeHeight: number;
-    /** 이 높이 이상 맞으면 머리 */
-    headHeight: number;
-    headshotMult: number;
+    /** 피격 부위 캡슐 굵기·부위 배율 (RC-056, hitbox.ts) */
+    hitbox?: HitboxConfig;
     /** 걸어서 올라설 수 있는 턱 높이 */
     stepHeight: number;
     /** 앉기·엎드리기 수치 (RC-054, posture.ts) */
@@ -261,6 +264,7 @@ export function validateData(d: GameData): string[] {
   const kinds = { weapon: d.items.weapons, ammo: d.items.ammo, armor: d.items.armor, heal: d.items.heals, melee: d.items.melee } as Record<string, Record<string, unknown>>;
   errors.push(...validateBgm(d.match.audio?.bgm));
   errors.push(...validatePostures(d.match.player.postures));
+  errors.push(...validateHitbox(d.match.player.hitbox));
   if (!d.items.melee[FISTS]) errors.push('melee.fists(주먹) 정의 없음');
   if (d.items.spawnWeights[`melee:${FISTS}`]) errors.push('주먹은 바닥에 스폰되면 안 됨');
   for (const [id, w] of Object.entries(d.items.melee)) if (w.range <= 0 || w.interval <= 0 || w.arc <= 0 || (w.tapInterval !== undefined && !(w.tapInterval > 0))) errors.push(`melee ${id}: 수치 오류`);
@@ -272,6 +276,7 @@ export function validateData(d: GameData): string[] {
   for (const [id, w] of Object.entries(d.items.weapons)) {
     if (!(w.ammo in d.items.ammo)) errors.push(`weapon ${id}: 탄약 ${w.ammo} 없음`);
     if (w.mag <= 0 || w.interval <= 0 || w.pellets <= 0) errors.push(`weapon ${id}: 수치 오류`);
+    if (typeof w.headDamage !== 'number' || !(w.headDamage >= 0)) errors.push(`weapon ${id}: headDamage(머리 한 발 피해) 없음 — RC-056 부터 damage 대신`);
   }
   let r = d.match.zone.startRadius;
   for (const [i, p] of d.match.zone.phases.entries()) {

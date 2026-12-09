@@ -1,9 +1,9 @@
 {
   "weapons": {
     "pistol": {
-      "name": "권총",
+      "name": "K5 권총",
       "ammo": "light",
-      "damage": 18,
+      "headDamage": 40,
       "pellets": 1,
       "interval": 0.25,
       "mag": 12,
@@ -14,9 +14,9 @@
       "color": "#9aa3ad"
     },
     "smg": {
-      "name": "기관단총",
+      "name": "K7 기관단총",
       "ammo": "light",
-      "damage": 12,
+      "headDamage": 26,
       "pellets": 1,
       "interval": 0.08,
       "mag": 30,
@@ -27,9 +27,9 @@
       "color": "#5fa8d3"
     },
     "rifle": {
-      "name": "돌격소총",
+      "name": "K2 소총",
       "ammo": "heavy",
-      "damage": 21,
+      "headDamage": 44,
       "pellets": 1,
       "interval": 0.11,
       "mag": 30,
@@ -40,9 +40,9 @@
       "color": "#e0a458"
     },
     "shotgun": {
-      "name": "산탄총",
+      "name": "펌프 산탄총",
       "ammo": "shell",
-      "damage": 11,
+      "headDamage": 24,
       "pellets": 8,
       "interval": 0.9,
       "mag": 5,
@@ -53,9 +53,10 @@
       "color": "#c0504d"
     },
     "sniper": {
-      "name": "저격소총",
+      "name": "K14 저격총",
       "ammo": "heavy",
-      "damage": 80,
+      "headDamage": 100,
+      "headshotKill": true,
       "pellets": 1,
       "interval": 1.4,
       "mag": 5,

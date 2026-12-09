@@ -20,7 +20,7 @@ describe('자세 수치 (RC-054, gear_design §12)', () => {
   });
 
   it('서기는 기존 값 그대로', () => {
-    expect(poseDims(cfg, POSE_STAND)).toEqual({ speed: cfg.walkSpeed, eye: cfg.eyeHeight, height: cfg.height, head: cfg.headHeight, spreadMul: 1, footstepMul: 1 });
+    expect(poseDims(cfg, POSE_STAND)).toEqual({ speed: cfg.walkSpeed, eye: cfg.eyeHeight, height: cfg.height, spreadMul: 1, footstepMul: 1 });
   });
 
   it('바꾸는 시간: 앉기 0.25 · 엎드리기 0.6 · 엎드림에서 일어서기 0.7', () => {

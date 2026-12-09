@@ -2,6 +2,8 @@
  * three.js 3D 장면. 판정은 core 가 하고, 여기서는 보여 주기만 한다.
  * 모든 모델은 기본 도형으로 직접 만든 오리지널 로우폴리 스타일이다.
  */
+import { HitboxDebug } from './hitbox_debug.ts';
+import { hitboxConfig, type HeldShape } from '../core/hitbox.ts';
 import * as THREE from 'three';
 import type { Item } from '../core/match.ts';
 import { raycast, type MapData } from '../core/map.ts';
@@ -480,6 +482,11 @@ export class World {
       }
       pm.human.animate(dt, life === 2 ? moved : 0, pose, rp.pitch);
     }
+    // 피격 부위 디버그 (개발 서버 ?hitbox, RC-056)
+    if (this.hitboxDebug) {
+      const people = list.filter((rp) => rp.life === 2).map((rp) => ({ x: rp.x, z: rp.z, alt: rp.alt, yaw: rp.yaw, pitch: rp.pitch, pose: rp.pose, held: (held[rp.weapon]?.kind === 'gun' ? 'gun' : 'other') as HeldShape }));
+      this.hitboxDebug.update(people, this.camera.position, hitboxConfig(this.data.match.player));
+    }
     // 가까운 후보 중 가장 가까운 LOD_NEAR_MAX 명만 고해상
     near.sort((a, b) => a.d2 - b.d2);
     near.forEach((n, i) => n.pm.human.setLod(i < LOD_NEAR_MAX ? 0 : 1));
@@ -610,6 +617,8 @@ export class World {
   private readonly fp = new FirstPersonRig();
   private bobPhase = 0;
   private fov = 70;
+  /** 피격 부위 캡슐 표시 — 개발 서버에서 주소에 ?hitbox (RC-056) */
+  private readonly hitboxDebug = import.meta.env.DEV && typeof location !== 'undefined' && new URLSearchParams(location.search).has('hitbox') ? new HitboxDebug(this.scene) : null;
   /** 내 자세만큼 카메라를 낮춘다 (서 있을 때 눈높이 − 자세 눈높이, 부드럽게 — main 이 정한다, RC-054) */
   viewDrop = 0;
 

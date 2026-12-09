@@ -1,16 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { decayShake, hitAngle, isHeadHit, stepLength, surfaceAt } from '../../src/client/feedback.ts';
+import { decayShake, hitAngle, stepLength, surfaceAt } from '../../src/client/feedback.ts';
 import { FX_DEFAULTS, parseFx } from '../../src/client/fx_settings.ts';
 import { distGain } from '../../src/client/sound.ts';
 
 describe('손맛 (RC-031)', () => {
-  it('머리 명중 추정: 탄착 높이가 발 기준 머리 높이(1.45m) 이상이면 머리', () => {
-    expect(isHeadHit(1.6, 0, 1.45)).toBe(true);
-    expect(isHeadHit(1.2, 0, 1.45)).toBe(false);
-    expect(isHeadHit(11.5, 10, 1.45)).toBe(true); // 2층 바닥(alt 10)
-    expect(isHeadHit(11.3, 10, 1.45)).toBe(false);
-  });
-
   it('맞은 방향: 앞 0, 오른쪽 +π/2, 왼쪽 −π/2, 뒤 ±π (yaw 0 = +z 앞, 오른쪽 = −x)', () => {
     expect(hitAngle(0, 0, 0, 0, 10)).toBeCloseTo(0);
     expect(hitAngle(0, 0, 0, -10, 0)).toBeCloseTo(Math.PI / 2);

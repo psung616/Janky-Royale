@@ -34,6 +34,8 @@ export interface KillLine {
   weaponName: string;
   /** 내가 처치(kill)·내가 당함(death) — 눈에 띄게 */
   mine: 'kill' | 'death' | null;
+  /** 머리를 맞혀 처치 (RC-056) */
+  head?: boolean;
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -261,10 +263,12 @@ export class Hud {
   }
 
   /** 명중 표시: 몸 흰색 · 머리 주황 · 처치 빨강, 맞을 때마다 살짝 커졌다 줄어든다 (RC-031) */
-  hitMarker(kind: 'body' | 'head' | 'kill'): void {
+  /** limb = 팔·다리 (작은 표시, RC-056) */
+  hitMarker(kind: 'body' | 'head' | 'limb' | 'kill'): void {
     this.hitTimer = kind === 'kill' ? 0.3 : 0.18;
     this.hit.classList.toggle('kill', kind === 'kill');
     this.hit.classList.toggle('head', kind === 'head');
+    this.hit.classList.toggle('limb', kind === 'limb');
     this.hit.classList.remove('pop');
     void this.hit.offsetWidth;
     this.hit.classList.add('pop');
@@ -344,7 +348,8 @@ export class Hud {
   /** 킬로그 한 줄 (처치 소식만). 무기는 작은 아이콘, 내가 처치·당함이면 강조 (RC-030) */
   addKill(k: KillLine): void {
     const icon = weaponIcon(k.weaponId, k.weaponName) || `<span class="w">${escapeHtml(k.weaponName)}</span>`;
-    this.addFeed(k.killer ? `${k.killer} ${icon} ${k.victim}` : `${icon} ${k.victim}`, k.mine);
+    const headMark = k.head ? ' <span class="hs" title="머리">머리</span>' : '';
+    this.addFeed(k.killer ? `${k.killer} ${icon}${headMark} ${k.victim}` : `${icon} ${k.victim}`, k.mine);
   }
 
   addFeed(html: string, mine: 'kill' | 'death' | null = null): void {

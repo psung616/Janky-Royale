@@ -541,7 +541,7 @@
 | 단계 | 내용 | 설계 § | 주요 파일 | 단계 끝 검증 |
 |---|---|---|---|---|
 | **A1 자세** (RC-054 구현, 확인 대기) | C 앉기·Z 엎드리기, 자세별 속도·높이·퍼짐, 화면 동작·카메라, 휴대폰 버튼, 봇 조준 높이 | §12 | `src/core/movement.ts`·`match.ts`·`protocol.ts`(입력·스냅숏 자세, v10), `data/match.json`, `src/client/input.ts`·`touch.ts`·`humanoid.ts`·`camera_rig.ts`·`first_person.ts`·`main.ts`, `src/core/bots.ts`(조준), `scripts/smoke.ts` | 이동 예측 오차 테스트, 자세별 캡처, sim 기준선 |
-| **A2 피격 부위** | 머리·몸통·팔·다리 캡슐(자세별), 머리 피해 + 배율, 조끼=몸통, 저격 머리 한 방(헬멧 없을 때), `?hitbox` 디버그 | §2·§3 | 새 `src/core/hitbox.ts`, `match.ts`(fire·applyDamage), `data/items.json`(headDamage·headshotKill), `data/match.json`(부위 배율), `src/client/world.ts`(디버그) | 더미 부위별 피해 테스트, bench·sim 비교 |
+| **A2 피격 부위** (RC-056 구현, 확인 대기) | 머리·몸통·팔·다리 캡슐(자세별), 머리 피해 + 배율, 조끼=몸통, 저격 머리 한 방(헬멧 없을 때), `?hitbox` 디버그 | §2·§3 | 새 `src/core/hitbox.ts`, `match.ts`(fire·applyDamage), `data/items.json`(headDamage·headshotKill), `data/match.json`(부위 배율), `src/client/world.ts`(디버그) | 더미 부위별 피해 테스트, bench·sim 비교 |
 | **A3 지연 보정** | 1초 위치 기록, 핑 측정, 최대 250ms 되돌림 | §2.4 | `match.ts`, `server/room.ts`, `protocol.ts`(핑), `src/client/net.ts` | 되돌림 상한 테스트, 인위 지연으로 명중 확인 |
 | **B 장비 공통** | `data/gear.json`, 특성(따로 둔 Map·따로 만든 난수), 주운 사람에게만 `gear` 메시지, 죽어서 떨어진 장비 공개, 바닥 생성 규칙·검사, 자리마다 꾸러미·자리 늘리기, 총 줍기 때 탄약 자동 줍기, validateData, 어드민 범위 | §1 | 새 `src/core/gear.ts`, `data.ts`, `match.ts`(spawnLoot·pickup·drop), `map.ts`·`building.ts`(자리 수), `protocol.ts`, `server/room.ts`, `settings_scope.ts`, `src/admin/schema.ts` | **줍기 전 정체가 통신에 없는지 테스트**, 정상 비율·탄약 동반 검사, 시작 메시지 크기·프레임 시간 |
 | **C 무기 접두사** | 총·근접·주먹 효과 부품, 소리('뿅'·'철컥' 등), 킬로그 전체 이름, 주먹 이름 공개 | §4·§8.4 | `gear.ts`(효과), `match.ts`(fire·swing·reload), `src/client/sound.ts`·`hud.ts`·`feedback.ts` | 부품별 단위 테스트, 접두사 처치율 시뮬 |

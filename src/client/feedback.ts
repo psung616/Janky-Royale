@@ -7,10 +7,6 @@
 import type { MapData } from '../core/map.ts';
 import { gait } from './humanoid.ts';
 
-/** 탄착점 높이(hitY)가 맞은 사람 발(alt) 기준 머리 높이 이상이면 머리 명중 (경계 여유 margin) */
-export function isHeadHit(hitY: number, victimAlt: number, headHeight: number, margin = 0.05): boolean {
-  return hitY - victimAlt >= headHeight - margin;
-}
 
 /**
  * 공격한 사람이 화면 어느 쪽인가: 0 = 앞(화면 위쪽), +π/2 = 오른쪽, ±π = 뒤(화면 아래).

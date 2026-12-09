@@ -463,6 +463,11 @@ body.touch #perf { top: auto; bottom: 6px; left: calc(8px + env(safe-area-inset-
 
 /* ---- 손맛 (RC-031) ---- */
 #hitmark.head::before, #hitmark.head::after { background: #ffa53a; }
+/* 팔·다리 명중: 작고 흐린 표시 (RC-056) */
+#hitmark.limb { width: 18px; height: 18px; opacity: .75; }
+#hitmark.limb::before { left: 8px; height: 18px; }
+#hitmark.limb::after { top: 8px; width: 18px; }
+#feed .hs { font-size: 10px; font-weight: 800; color: #2a1a00; background: #ffa53a; border-radius: 3px; padding: 0 4px; }
 #hitmark.pop { animation: hit-pop .16s ease-out; }
 @keyframes hit-pop { from { transform: translate(-50%,-50%) rotate(45deg) scale(1.45); } to { transform: translate(-50%,-50%) rotate(45deg) scale(1); } }
 /* 맞은 방향: 화면 가운데를 중심으로 도는 붉은 호 (위 = 앞) */

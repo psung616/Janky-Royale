@@ -15,10 +15,8 @@ export interface PostureDef {
   /** 이동 속도 (m/s) — 달리기 없음 */
   speed: number;
   eyeHeight: number;
-  /** 맞는 몸 높이 (총알 판정 원기둥) */
+  /** 몸 높이 (총알 판정의 넓게 거르기·화면 조준 — 실제 부위는 hitbox.ts 캡슐) */
   height: number;
-  /** 이 높이 위를 맞으면 머리 (A2 피격 부위 전까지 임시) */
-  headHeight: number;
   spreadMul: number;
   footstepMul: number;
   /** 이 자세로 바꾸는 데 걸리는 시간 (그동안 사격 불가) */
@@ -36,7 +34,6 @@ export interface PoseDims {
   speed: number;
   eye: number;
   height: number;
-  head: number;
   spreadMul: number;
   footstepMul: number;
 }
@@ -49,8 +46,8 @@ export const posturesOn = (m: Pick<MatchConfig, 'features'> & { player: PlayerCf
 export function poseDims(cfg: PlayerCfg, pose: number): PoseDims {
   const pc = cfg.postures;
   const d = pose === POSE_CROUCH ? pc?.crouch : pose === POSE_PRONE ? pc?.prone : undefined;
-  if (!d) return { speed: cfg.walkSpeed, eye: cfg.eyeHeight, height: cfg.height, head: cfg.headHeight, spreadMul: 1, footstepMul: 1 };
-  return { speed: d.speed, eye: d.eyeHeight, height: d.height, head: d.headHeight, spreadMul: d.spreadMul, footstepMul: d.footstepMul };
+  if (!d) return { speed: cfg.walkSpeed, eye: cfg.eyeHeight, height: cfg.height, spreadMul: 1, footstepMul: 1 };
+  return { speed: d.speed, eye: d.eyeHeight, height: d.height, spreadMul: d.spreadMul, footstepMul: d.footstepMul };
 }
 
 /** from → to 로 바꾸는 시간 (초) */
@@ -82,10 +79,10 @@ export function validatePostures(pc: unknown): string[] {
       errs.push(`player.postures.${k} 없음`);
       continue;
     }
-    for (const f of ['speed', 'eyeHeight', 'height', 'headHeight', 'spreadMul', 'footstepMul', 'enterSec'] as const) {
+    for (const f of ['speed', 'eyeHeight', 'height', 'spreadMul', 'footstepMul', 'enterSec'] as const) {
       if (typeof d[f] !== 'number' || !(d[f] >= 0)) errs.push(`player.postures.${k}.${f}: 0 이상의 숫자`);
     }
-    if (d.eyeHeight > d.height || d.headHeight > d.height) errs.push(`player.postures.${k}: 눈·머리 높이가 몸 높이보다 높음`);
+    if (d.eyeHeight > d.height) errs.push(`player.postures.${k}: 눈높이가 몸 높이보다 높음`);
   }
   if (typeof o?.proneStandSec !== 'number' || o.proneStandSec < 0) errs.push('player.postures.proneStandSec: 0 이상의 숫자');
   return errs;

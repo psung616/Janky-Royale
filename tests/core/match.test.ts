@@ -96,7 +96,8 @@ describe('사람 플레이어 행동', () => {
     foe.armor = 'vest2';
     me.input = { seq: 1, mx: 0, mz: 0, yaw: 0, pitch: CHEST, fire: true, sprint: false };
     stepMatch(m, dt);
-    const dmg = DATA.items.weapons.sniper!.damage * (1 - DATA.items.armor.vest2!.reduction);
+    // 가슴(몸통) 명중: 머리 피해 × 몸통 배율 × (1 − 조끼 감소) (RC-056)
+    const dmg = DATA.items.weapons.sniper!.headDamage * DATA.match.player.hitbox!.zones.torso * (1 - DATA.items.armor.vest2!.reduction);
     expect(foe.hp).toBeCloseTo(DATA.match.player.maxHp - dmg);
   });
 
@@ -340,14 +341,15 @@ describe('3D 판정', () => {
     m.players[0]!.input = { seq: 1, mx: 0, mz: 0, yaw: 0, pitch, fire: true, sprint: false };
     stepMatch(m, dt);
   };
-  const sniper = DATA.items.weapons.sniper!.damage;
+  const sniper = DATA.items.weapons.sniper!.headDamage;
   const maxHp = DATA.match.player.maxHp;
   const eye = DATA.match.player.eyeHeight;
 
-  it('머리를 맞히면 피해가 커진다', () => {
+  it('저격총으로 맨머리를 맞히면 한 방 처치 (RC-056)', () => {
     const m = duel();
-    fireAt(m, Math.atan2(1.65 - eye, 10));
-    expect(m.players[1]!.hp).toBeCloseTo(Math.max(0, maxHp - sniper * DATA.match.player.headshotMult));
+    fireAt(m, Math.atan2(1.62 - eye, 10));
+    expect(m.players[1]!.hp).toBe(0);
+    expect(sniper).toBe(100);
   });
 
   it('머리 위로 쏘면 빗나간다', () => {
