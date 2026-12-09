@@ -29,36 +29,45 @@ class FakeWs extends EventEmitter {
 const asWs = (f: FakeWs) => f as unknown as WebSocket;
 
 function fake(over: Partial<RoomLike> & { id: string }): RoomLike & { id: string } {
-  return { phase: 'lobby', humanCount: 0, matchTime: null, lobbyHasRoom: () => false, planeSeatOpen: () => false, ...over };
+  return { isPrivate: false, phase: 'lobby', humanCount: 0, matchTime: null, lobbyHasRoom: () => false, planeSeatOpen: () => false, ...over };
 }
+
+const pick = (r: 'new' | 'full' | { id: string }) => (typeof r === 'string' ? r : r.id);
 
 describe('빠른 매칭 방 고르기 (RC-066)', () => {
   it('대기실에 자리가 있으면 사람이 가장 많은 대기실', () => {
     const a = fake({ id: 'a', humanCount: 1, lobbyHasRoom: () => true });
     const b = fake({ id: 'b', humanCount: 3, lobbyHasRoom: () => true });
     const c = fake({ id: 'c', phase: 'match', planeSeatOpen: () => true });
-    expect(chooseRoom([a, b, c], 3)?.id).toBe('b');
+    expect(pick(chooseRoom([a, b, c], 3))).toBe('b');
   });
   it('대기실이 없으면 수송기가 날고 있는 방', () => {
     const a = fake({ id: 'a', phase: 'match', matchTime: 200 });
     const b = fake({ id: 'b', phase: 'match', matchTime: 5, planeSeatOpen: () => true });
-    expect(chooseRoom([a, b], 3)?.id).toBe('b');
+    expect(pick(chooseRoom([a, b], 3))).toBe('b');
   });
   it('들어갈 곳이 없고 방 수가 한도 아래면 새 방(null)', () => {
     const a = fake({ id: 'a', phase: 'match', matchTime: 200 });
-    expect(chooseRoom([a], 3)).toBeNull();
-    expect(chooseRoom([], 3)).toBeNull();
+    expect(chooseRoom([a], 3)).toBe('new');
+    expect(chooseRoom([], 3)).toBe('new');
   });
   it('방 수가 한도면 결과 화면 방 → 가장 오래 진행된 경기 방에서 기다림', () => {
     const a = fake({ id: 'a', phase: 'match', matchTime: 100 });
     const b = fake({ id: 'b', phase: 'match', matchTime: 400 });
-    expect(chooseRoom([a, b], 2)?.id).toBe('b');
+    expect(pick(chooseRoom([a, b], 2))).toBe('b');
     const c = fake({ id: 'c', phase: 'post' });
-    expect(chooseRoom([a, b, c], 3)?.id).toBe('c');
+    expect(pick(chooseRoom([a, b, c], 3))).toBe('c');
+  });
+  it('친구 방에는 넣지 않고, 친구 방만 꽉 차 있으면 full (RC-067)', () => {
+    const f = fake({ id: 'f', isPrivate: true, humanCount: 2, lobbyHasRoom: () => true, planeSeatOpen: () => true });
+    expect(chooseRoom([f], 3)).toBe('new');
+    expect(chooseRoom([f], 1)).toBe('full');
+    const a = fake({ id: 'a', phase: 'match', matchTime: 9 });
+    expect(pick(chooseRoom([f, a], 2))).toBe('a');
   });
   it('한도는 최소 1', () => {
     const a = fake({ id: 'a', phase: 'match', matchTime: 1 });
-    expect(chooseRoom([a], 0)?.id).toBe('a');
+    expect(pick(chooseRoom([a], 0))).toBe('a');
   });
 });
 
@@ -162,5 +171,70 @@ describe('방 여러 개 (RC-066)', () => {
     expect(mgr.stats()).toMatchObject({ humans: 0, rooms: 0, state: 'lobby', matchTime: null });
     expect(mgr.matchRunning).toBe(false);
     expect(mgr.maxRooms).toBe(3);
+  });
+
+  it('친구 방: 만들기 → 코드로 참가 → 방장 시작 (RC-067)', () => {
+    const mgr = new RoomManager();
+    const host = new FakeWs();
+    mgr.connect(asWs(host));
+    host.emit('message', Buffer.from(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, name: '방장', client: { kind: 'web', device: 'pc' }, join: { mode: 'create', bots: false } })));
+    const fr = host.last('lobby')!.friend!;
+    expect(fr.code).toMatch(/^[A-Z2-9]{6}$/);
+    expect(fr.hostId).toBe(host.last('welcome')!.id);
+    expect(fr.bots).toBe(false);
+    expect(host.last('lobby')!.countdown).toBeNull(); // 카운트다운 없이 방장을 기다림
+    // 빠른 매칭은 친구 방에 들어가지 않는다
+    const q = new FakeWs();
+    mgr.connect(asWs(q));
+    q.hello('모르는사람');
+    expect(q.last('lobby')!.friend).toBeUndefined();
+    expect(mgr.roomCount).toBe(2);
+    // 봇 없이 혼자면 시작 못 함
+    host.emit('message', Buffer.from(JSON.stringify({ t: 'begin' })));
+    expect(host.last('notice')).toBeTruthy();
+    expect(host.last('lobby')!.countdown).toBeNull();
+    // 친구가 소문자·공백 섞인 코드로 참가
+    const friend = new FakeWs();
+    mgr.connect(asWs(friend));
+    friend.emit('message', Buffer.from(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, name: '친구', client: { kind: 'web', device: 'mobile' }, join: { mode: 'code', code: fr.code.toLowerCase().slice(0, 3) + ' ' + fr.code.slice(3) } })));
+    expect(friend.last('lobby')!.friend!.code).toBe(fr.code);
+    expect(friend.last('lobby')!.players.length).toBe(2);
+    // 방장 아닌 사람의 시작·봇 설정은 무시
+    friend.emit('message', Buffer.from(JSON.stringify({ t: 'roomBots', bots: true })));
+    expect(friend.last('lobby')!.friend!.bots).toBe(false);
+    host.emit('message', Buffer.from(JSON.stringify({ t: 'begin' })));
+    expect(host.last('lobby')!.countdown).toBe(DATA.match.readyCountdownSec);
+    // 방장이 나가면 친구가 방장
+    host.close();
+    expect(friend.last('lobby')!.friend!.hostId).toBe(friend.last('welcome')!.id);
+    friend.close();
+    q.close();
+    expect(mgr.roomCount).toBe(0);
+  });
+
+  it('친구 방: 없는 코드·한도 초과는 오류, 같은 접속으로 다시 시도 가능 (RC-067)', () => {
+    const mgr = new RoomManager(null, { current: () => ({ ...DATA, match: { ...DATA.match, maxRooms: 1 } }) });
+    const a = new FakeWs();
+    mgr.connect(asWs(a));
+    a.emit('message', Buffer.from(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, name: '가', client: { kind: 'web', device: 'pc' }, join: { mode: 'code', code: 'ZZZZZZ' } })));
+    expect(a.last('error')!.message).toContain('없는 방 코드');
+    expect(mgr.roomCount).toBe(0);
+    a.hello('가'); // 같은 연결로 빠른 매칭
+    expect(mgr.roomCount).toBe(1);
+    const b = new FakeWs();
+    mgr.connect(asWs(b));
+    b.emit('message', Buffer.from(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, name: '나', client: { kind: 'web', device: 'pc' }, join: { mode: 'create', bots: true } })));
+    expect(b.last('error')!.message).toContain('방을 더 만들 수 없습니다');
+    a.close();
+  });
+
+  it('친구 방: 봇 채우기를 끄면 사람만으로 경기 (RC-067)', () => {
+    const room = new Room(null, undefined, 1, { code: 'ABCDEF', bots: false });
+    opened.push(room);
+    const ws = [new FakeWs(), new FakeWs()];
+    ws.forEach((w, i) => room.adopt(asWs(w), i + 1, { t: 'hello', v: PROTOCOL_VERSION, name: `사람${i}`, client: { kind: 'web', device: 'pc' } }));
+    (room as unknown as { startMatch(): void }).startMatch();
+    expect(ws[0]!.last('start')!.roster.length).toBe(2);
+    expect(room.planeSeatOpen()).toBe(false); // 이어받을 봇이 없다
   });
 });

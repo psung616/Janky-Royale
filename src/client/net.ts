@@ -7,6 +7,12 @@ export class Net {
   onClose: () => void = () => {};
 
   connect(): Promise<void> {
+    // 전에 연 연결은 닫는다 (방 코드가 틀려 다시 시도할 때 등 — 닫힘 알림은 띄우지 않게 먼저 뗀다, RC-067)
+    if (this.ws) {
+      this.ws.onclose = null;
+      this.ws.onmessage = null;
+      this.ws.close();
+    }
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${proto}//${location.host}/ws`);
     this.ws = ws;

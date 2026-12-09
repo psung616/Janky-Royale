@@ -9,7 +9,7 @@ import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 import { effectsOf } from './gear.ts';
 
-export const PROTOCOL_VERSION = 18;
+export const PROTOCOL_VERSION = 19;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -20,9 +20,27 @@ export interface ClientInfo {
   device: 'pc' | 'mobile';
 }
 
+/** 친구 방 코드에 쓰는 글자 (RC-067): 헷갈리는 0·O·1·I·L 빼고 */
+export const ROOM_CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export const ROOM_CODE_LEN = 6;
+
+/** 방 코드 정리: 대문자·공백 제거. 형식이 아니면 '' */
+export function cleanRoomCode(v: unknown): string {
+  if (typeof v !== 'string') return '';
+  const s = v.toUpperCase().replace(/[\s-]/g, '');
+  return s.length === ROOM_CODE_LEN && [...s].every((ch) => ROOM_CODE_CHARS.includes(ch)) ? s : '';
+}
+
+/** 어느 방에 들어갈지 (RC-067): 빠른 매칭 · 친구 방 만들기(봇 채우기 여부) · 코드로 참가 */
+export type JoinIntent = { mode: 'quick' } | { mode: 'create'; bots: boolean } | { mode: 'code'; code: string };
+
 export type ClientMsg =
-  /** token: 로그인한 회원의 세션 토큰 (있으면 서버가 계정 닉네임을 이름으로 쓴다) */
-  | { t: 'hello'; v: number; name: string; client: ClientInfo; token?: string }
+  /** token: 로그인한 회원의 세션 토큰 (있으면 서버가 계정 닉네임을 이름으로 쓴다). join 이 없으면 빠른 매칭 */
+  | { t: 'hello'; v: number; name: string; client: ClientInfo; token?: string; join?: JoinIntent }
+  /** 친구 방: 방장이 경기 시작 (RC-067) */
+  | { t: 'begin' }
+  /** 친구 방: 방장이 빈 자리 봇 채우기를 켜고 끔 (RC-067) */
+  | { t: 'roomBots'; bots: boolean }
   /** 대기실 준비 / 준비 취소 */
   | { t: 'ready'; ready: boolean }
   /** 진행 중인 경기를 관전 */
@@ -67,6 +85,8 @@ export interface LobbyInfo {
   maxPlayers: number;
   /** 방 번호 (RC-066 — 방이 여러 개라 화면에 '방 n' 으로 표시) */
   room: number;
+  /** 친구 방이면 (RC-067): 코드 · 방장 접속 번호 · 빈 자리 봇 채우기 */
+  friend?: { code: string; hostId: number | null; bots: boolean };
   /** 진행 중인 경기 요약 (경기가 없으면 null) */
   match: { time: number; aliveHumans: number; aliveBots: number; ended: boolean } | null;
 }
@@ -139,7 +159,9 @@ export type ServerMsg =
   /** 방금 주운 장비의 정체 (RC-062, 주운 사람에게만) */
   | { t: 'gear'; kind: ItemKind; ref: string; trait: string }
   /** 경기 중 참가자 정보가 바뀜 (RC-066: 늦게 온 사람이 수송기의 봇 자리를 이어받음) — 이름표·처치 알림·스킨을 고친다 */
-  | { t: 'roster'; entry: RosterInfo };
+  | { t: 'roster'; entry: RosterInfo }
+  /** 화면을 바꾸지 않는 짧은 알림 (RC-067 — 예: 봇 없이 시작하려면 2명 이상) */
+  | { t: 'notice'; message: string };
 
 export const PLAYER_FIELDS = 12;
 export const LIFE_CODES: readonly LifeState[] = ['plane', 'air', 'ground', 'dead'];
@@ -259,8 +281,17 @@ export function parseClientMsg(raw: string): ClientMsg | null {
     const ci = typeof m.client === 'object' && m.client !== null ? (m.client as Record<string, unknown>) : {};
     const client: ClientInfo = { kind: ci.kind === 'app' ? 'app' : 'web', device: ci.device === 'mobile' ? 'mobile' : 'pc' };
     const token = typeof m.token === 'string' && /^[0-9a-f]{64}$/.test(m.token) ? m.token : undefined;
-    return { t: 'hello', v: typeof m.v === 'number' ? m.v : 0, name: name || '이름없음', client, ...(token ? { token } : {}) };
+    const j = typeof m.join === 'object' && m.join !== null ? (m.join as Record<string, unknown>) : null;
+    let join: JoinIntent | undefined;
+    if (j?.mode === 'create') join = { mode: 'create', bots: j.bots !== false };
+    else if (j?.mode === 'code') {
+      const code = cleanRoomCode(j.code);
+      join = code ? { mode: 'code', code } : { mode: 'code', code: '' };
+    }
+    return { t: 'hello', v: typeof m.v === 'number' ? m.v : 0, name: name || '이름없음', client, ...(token ? { token } : {}), ...(join ? { join } : {}) };
   }
+  if (m.t === 'begin') return { t: 'begin' };
+  if (m.t === 'roomBots') return { t: 'roomBots', bots: m.bots === true };
   if (m.t === 'ready') return { t: 'ready', ready: m.ready === true };
   if (m.t === 'spectate') return { t: 'spectate' };
   if (m.t === 'leave') return { t: 'leave' };

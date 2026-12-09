@@ -16,7 +16,7 @@ import { LEAVE_WEAPON, type EndReason, type Item } from '../core/match.ts';
 import { stepBody, type Body } from '../core/movement.ts';
 import { poseDims, posturesOn, resolvePose } from '../core/posture.ts';
 import { bodyCapsules, hitboxConfig, rayBody, type Capsule } from '../core/hitbox.ts';
-import { LIFE_CODES, MAX_PITCH, PLAYER_FIELDS, PROTOCOL_VERSION, type LobbyInfo, type LobbyPlayer, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
+import { cleanRoomCode, LIFE_CODES, MAX_PITCH, PLAYER_FIELDS, PROTOCOL_VERSION, type JoinIntent, type LobbyInfo, type LobbyPlayer, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
 import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
 import { clientInfo, isTouch, registerServiceWorker } from './platform.ts';
@@ -341,17 +341,79 @@ const pcHelp = () => `
       </div>`;
 
 /** 서버에 접속해 대기실로. 회원은 토큰을 실어 보내 계정 닉네임·스킨으로 들어간다 */
-async function joinGame(name: string, token: string | null): Promise<void> {
+async function joinGame(name: string, token: string | null, join: JoinIntent = { mode: 'quick' }): Promise<void> {
   sound.unlock();
   sound.play('click');
   enterAutoFullscreen();
   try {
     await net.connect();
-    net.send({ t: 'hello', v: PROTOCOL_VERSION, name, client: clientInfo, ...(token ? { token } : {}) });
+    net.send({ t: 'hello', v: PROTOCOL_VERSION, name, client: clientInfo, ...(token ? { token } : {}), join });
     showLobby();
   } catch {
     showTitle('서버에 연결할 수 없습니다. 게임 서버가 켜져 있는지 확인하세요 (npm run dev).');
   }
+}
+
+/** 친구 방 초대 링크(?room=코드, RC-067) — 시작을 누르면 고르는 화면 없이 그 방으로. 한 번 쓰면 주소에서 지운다 */
+let pendingRoomCode = cleanRoomCode(new URLSearchParams(location.search).get('room'));
+
+/**
+ * 게임 시작을 누른 뒤 (RC-067): 초대 링크로 왔으면 바로 그 방, 아니면 고르기 화면
+ * (빠른 매칭 · 친구 방 만들기 · 코드로 참가). back = 뒤로 가기
+ */
+function startPlay(name: string, token: string | null, back: () => void): void {
+  if (pendingRoomCode) {
+    const code = pendingRoomCode;
+    pendingRoomCode = '';
+    history.replaceState(null, '', location.pathname);
+    void joinGame(name, token, { mode: 'code', code });
+    return;
+  }
+  showPlayChooser(name, token, back);
+}
+
+function showPlayChooser(name: string, token: string | null, back: () => void): void {
+  screen = 'title';
+  overlay.hidden = false;
+  overlay.innerHTML = `
+    <div class="panel play-choose">
+      <h2>어떻게 할까요?</h2>
+      <button id="pc-quick" class="primary wide">빠른 매칭<small>모르는 사람들과 바로 한 판</small></button>
+      <div class="pc-friend">
+        <h3>친구와 함께</h3>
+        <button id="pc-create" class="primary ghost wide">친구 방 만들기<small>코드·초대 링크를 친구에게 보내요</small></button>
+        <label class="pc-check"><input type="checkbox" id="pc-bots" checked /> 빈 자리를 봇으로 채우기</label>
+        <div class="pc-code">
+          <input id="pc-code" maxlength="7" placeholder="방 코드 6자리" autocomplete="off" spellcheck="false" aria-label="방 코드" />
+          <button id="pc-join" class="ghost" disabled>참가</button>
+        </div>
+      </div>
+      <button id="pc-back" class="ghost small">뒤로</button>
+    </div>`;
+  const codeEl = $('pc-code') as HTMLInputElement;
+  const joinBtn = $('pc-join') as HTMLButtonElement;
+  codeEl.addEventListener('keydown', (e) => e.stopPropagation()); // 입력칸 키가 게임 조작으로 가지 않게
+  codeEl.addEventListener('input', () => {
+    codeEl.value = codeEl.value.toUpperCase();
+    joinBtn.disabled = !cleanRoomCode(codeEl.value);
+  });
+  const go = (join: JoinIntent) => {
+    for (const b of overlay.querySelectorAll<HTMLButtonElement>('button')) b.disabled = true;
+    void joinGame(name, token, join);
+  };
+  $('pc-quick').onclick = () => go({ mode: 'quick' });
+  $('pc-create').onclick = () => go({ mode: 'create', bots: ($('pc-bots') as HTMLInputElement).checked });
+  joinBtn.onclick = () => {
+    const code = cleanRoomCode(codeEl.value);
+    if (code) go({ mode: 'code', code });
+  };
+  codeEl.addEventListener('keyup', (e) => {
+    if (e.key === 'Enter' && !joinBtn.disabled) joinBtn.click();
+  });
+  $('pc-back').onclick = () => {
+    sound.play('click');
+    back();
+  };
 }
 
 /** 관리자가 보낸 비밀번호 재설정 링크(?reset=표) — 한 번만 쓰고 주소에서 지운다 (RC-040) */
@@ -378,7 +440,7 @@ function showTitle(error = ''): void {
     setMusicPage('home');
     void fetchStatus(); // 어드민이 곡을 바꿨으면 회원도 새로고침 없이 (RC-051)
     showHome(overlay, {
-      onStart: () => void joinGame(me.nickname, authToken()),
+      onStart: () => startPlay(me.nickname, authToken(), () => showTitle()),
       onLogout: () => showTitle(),
       onChangePassword: () => showAuthScreen(overlay, 'reset-pw', () => showTitle()),
       controlsHtml: isTouch ? TOUCH_HELP : pcHelp(),
@@ -464,7 +526,7 @@ function showTitle(error = ''): void {
     btn.disabled = true;
     btn.classList.add('loading');
     btn.querySelector('.btn-label')!.textContent = '접속 중…';
-    void joinGame(name, null);
+    startPlay(name, null, () => showTitle());
   };
   $('join').onclick = join;
   // 중괄호 필수: on* 속성 핸들러가 false 를 반환하면 브라우저가 기본 동작(글자 입력)을 취소한다
@@ -519,13 +581,21 @@ function renderLobby(): void {
       <div class="panel lobby" id="lobby-root">
         <h2 id="lobby-title">대기실</h2>
         <div id="lobby-status"></div>
+        <div id="friend-box" class="friend-box" hidden>
+          <div class="fb-code"><span>방 코드</span><b id="fb-code"></b><button id="fb-copy" class="ghost small">초대 링크 보내기</button></div>
+          <div id="fb-host" class="fb-host" hidden>
+            <label class="pc-check"><input type="checkbox" id="fb-bots" /> 빈 자리를 봇으로 채우기</label>
+            <button id="fb-start" class="primary">경기 시작</button>
+          </div>
+          <p id="fb-wait" class="sub" hidden>방장이 시작하면 경기가 시작됩니다</p>
+        </div>
         <ul class="lobby-list" id="lobby-list"></ul>
         <p class="sub" id="lobby-next"></p>
         <div class="row">
           <button id="ready" class="primary">준비</button>
           <button id="spectate" class="primary ghost" hidden>경기 관전</button>
         </div>
-        <p class="sub small">같은 네트워크의 친구는 이 페이지 주소의 localhost 대신 이 PC 의 IP 로 접속하면 함께 할 수 있어요.</p>
+        <p class="sub small" id="lobby-tip">친구와 하려면 메인 화면에서 '친구 방 만들기' → 초대 링크를 보내세요.</p>
       </div>`;
     $('ready').onclick = () => {
       sound.play('click');
@@ -536,10 +606,42 @@ function renderLobby(): void {
       sound.play('click');
       net.send({ t: 'spectate' });
     };
+    // 친구 방 (RC-067): 초대 링크 보내기(휴대폰은 공유 창, 아니면 복사) · 방장 조작
+    $('fb-copy').onclick = () => {
+      const code = lobby?.friend?.code;
+      if (!code) return;
+      sound.play('click');
+      const url = `${location.origin}${location.pathname}?room=${code}`;
+      const text = `${GAME_TITLE} 같이 하자! 방 코드 ${code}`;
+      if (isTouch && navigator.share) {
+        navigator.share({ title: GAME_TITLE, text, url }).catch(() => {});
+        return;
+      }
+      navigator.clipboard
+        ?.writeText(`${text} ${url}`)
+        .then(() => showToast('초대 링크를 복사했습니다 — 친구에게 붙여 넣어 보내세요'))
+        .catch(() => showToast(`초대 링크: ${url}`));
+    };
+    $('fb-bots').onchange = (e) => net.send({ t: 'roomBots', bots: (e.target as HTMLInputElement).checked });
+    $('fb-start').onclick = () => {
+      sound.play('click');
+      net.send({ t: 'begin' });
+    };
   }
   const l = lobby;
   // 방이 여러 개 (RC-066): 내가 들어간 방 번호
-  $('lobby-title').textContent = l?.room ? `대기실 · 방 ${l.room}` : '대기실';
+  $('lobby-title').textContent = l?.friend ? `친구 방 · 방 ${l.room}` : l?.room ? `대기실 · 방 ${l.room}` : '대기실';
+  const fr = l?.friend ?? null;
+  const amHost = !!fr && fr.hostId === myClientId;
+  $('friend-box').hidden = !fr;
+  $('lobby-tip').hidden = !!fr;
+  if (fr) {
+    $('fb-code').textContent = fr.code;
+    const lobbyIdle = !l?.matchRunning && l?.countdown == null;
+    $('fb-host').hidden = !amHost || !lobbyIdle;
+    $('fb-wait').hidden = amHost || !lobbyIdle;
+    ($('fb-bots') as HTMLInputElement).checked = fr.bots;
+  }
   const players = l?.players ?? [];
   const max = l?.maxPlayers ?? DATA.match.maxPlayers;
   const me = players.find((p) => p.id === myClientId);
@@ -572,8 +674,10 @@ function renderLobby(): void {
   status += players.length ? `<div class="device-count"><span title="컴퓨터로 접속">🖥️ 컴퓨터 ${pcs}명</span><span title="휴대폰·태블릿으로 접속">📱 모바일 ${mobiles}명</span></div>` : '';
   setHtml('lobby-status', status);
   setHtml('lobby-list', list);
-  $('lobby-next').textContent = `다음 판: 사람 ${humansNext} + 봇 ${Math.max(0, max - humansNext)} (최대 ${max}명)`;
+  const botsNext = fr && !fr.bots ? 0 : Math.max(0, max - humansNext);
+  $('lobby-next').textContent = `다음 판: 사람 ${humansNext} + 봇 ${botsNext} (최대 ${max}명)`;
   const ready = $('ready');
+  ready.hidden = !!fr; // 친구 방은 방장이 시작
   ready.textContent = iAmReady ? '준비 취소' : '준비';
   ready.classList.toggle('on', iAmReady);
   $('spectate').hidden = !(m && l?.matchRunning && !m.ended);
@@ -914,6 +1018,9 @@ net.onMessage = (msg) => {
       break;
     case 'start':
       startGame(msg);
+      break;
+    case 'notice':
+      showToast(msg.message);
       break;
     case 'roster':
       // 늦게 온 사람이 수송기의 봇 자리를 이어받음 (RC-066): 이름표·처치 알림 이름·스킨을 고친다

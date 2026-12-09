@@ -3,6 +3,8 @@
  * 빈 자리는 봇으로 채우고, 매치 중 연결이 끊긴 사람은 봇이 이어받는다.
  * 방은 여러 개일 수 있다 (RC-066): 접속·방 고르기는 server/rooms.ts(RoomManager), 이 파일은 방 하나의 경기만.
  * 수송기가 아직 날고 있으면 늦게 온 사람이 봇 자리를 이어받아 같이 뛰어내린다 (takeOver).
+ * 친구 방 (RC-067): 코드가 있는 방. 빠른 매칭에 안 나오고, 대기실 카운트다운 없이 방장이 시작(begin)한다.
+ *   방장이 나가면 다음 사람이 방장. 빈 자리 봇 채우기는 방장이 켜고 끈다 (끄면 2명 이상이어야 시작).
  */
 import { randomInt } from 'node:crypto';
 import type { WebSocket } from 'ws';
@@ -78,6 +80,12 @@ export interface SettingsSource {
 export class Room {
   /** 방 번호 (1부터, 화면·로그에 표시) */
   readonly id: number;
+  /** 친구 방 코드 (빠른 매칭 방은 null) */
+  readonly code: string | null;
+  /** 친구 방: 빈 자리를 봇으로 채울지 (빠른 매칭 방은 항상 true — 실제로는 match.fillWithBots 도 켜져 있어야) */
+  private fillBots = true;
+  /** 친구 방 방장의 접속 번호 */
+  private hostId: number | null = null;
   private readonly clients = new Set<Client>();
   private state: 'lobby' | 'match' | 'post' = 'lobby';
   private countdown: number | null = null;
@@ -109,10 +117,12 @@ export class Room {
   /** 마지막 사람이 나가 방이 비었을 때 (RoomManager 가 방을 닫는다) */
   onEmpty: (() => void) | null = null;
 
-  constructor(auth: AuthService | null = null, settings: SettingsSource = { current: () => DATA }, id = 1) {
+  constructor(auth: AuthService | null = null, settings: SettingsSource = { current: () => DATA }, id = 1, friend: { code: string; bots: boolean } | null = null) {
     this.auth = auth;
     this.settings = settings;
     this.id = id;
+    this.code = friend?.code ?? null;
+    if (friend) this.fillBots = friend.bots;
     this.timers.push(setInterval(() => this.update(), 1000 / DATA.match.tickRate / 2));
     this.timers.push(setInterval(() => this.pingAll(), PING_EVERY_MS));
   }
@@ -136,6 +146,16 @@ export class Room {
   /** 진행 중인 경기 시간(초). 경기가 없으면 null */
   get matchTime(): number | null {
     return this.match ? this.match.time : null;
+  }
+
+  /** 친구 방인가 (빠른 매칭에서 빼고, 코드로만 들어온다) */
+  get isPrivate(): boolean {
+    return this.code !== null;
+  }
+
+  /** 사람 자리가 남았나 (코드로 참가) */
+  hasSpace(): boolean {
+    return this.humans().length < this.data.match.maxPlayers;
   }
 
   /** 대기실에 자리가 있나 (빠른 매칭) */
@@ -237,6 +257,10 @@ export class Room {
     ws.on('error', () => ws.close());
     this.send(c, { t: 'welcome', v: PROTOCOL_VERSION, id: c.id });
     this.handle(c, hello);
+    if (this.isPrivate && this.hostId === null && c.name !== null) {
+      this.hostId = c.id;
+      this.broadcastLobby();
+    }
     if (c.name !== null && this.planeSeatOpen()) this.takeOver(c);
   }
 
@@ -316,12 +340,26 @@ export class Room {
       c.accountId = acc ? acc.id : null;
       c.client = msg.client;
       if (first) console.log(`[room ${this.id}] 접속: ${c.name} (${clientLabel(c.client)}${acc ? `, 회원 ${acc.loginId}` : ', 게스트'}) — 접속 중 ${this.humans().length}명`);
-      if (this.state === 'lobby' && this.countdown === null) this.countdown = this.data.match.lobbyCountdownSec;
+      // 친구 방은 방장이 시작할 때까지 기다린다
+      if (this.state === 'lobby' && this.countdown === null && !this.isPrivate) this.countdown = this.data.match.lobbyCountdownSec;
       this.broadcastLobby();
     } else if (msg.t === 'ready') {
       if (c.name === null) return;
       c.ready = msg.ready;
       this.checkAllReady();
+      this.broadcastLobby();
+    } else if (msg.t === 'begin') {
+      // 친구 방: 방장만, 대기실에서만. 봇 없이는 2명 이상
+      if (!this.isPrivate || c.id !== this.hostId || this.state !== 'lobby' || this.countdown !== null) return;
+      if (!this.botsOn() && this.humans().length < 2) {
+        this.send(c, { t: 'notice', message: '봇 없이 시작하려면 2명 이상 있어야 합니다. 친구를 부르거나 봇 채우기를 켜세요' });
+        return;
+      }
+      this.countdown = this.data.match.readyCountdownSec;
+      this.broadcastLobby();
+    } else if (msg.t === 'roomBots') {
+      if (!this.isPrivate || c.id !== this.hostId || this.state !== 'lobby' || this.countdown !== null) return;
+      this.fillBots = msg.bots;
       this.broadcastLobby();
     } else if (msg.t === 'spectate') {
       if (c.name !== null && c.playerId === null && this.state === 'match' && this.match) this.sendStart(c);
@@ -363,6 +401,7 @@ export class Room {
         p.brain.tz = p.z;
       }
     }
+    if (c.id === this.hostId) this.hostId = this.humans()[0]?.id ?? null; // 방장이 나가면 다음 사람
     if (this.humans().length === 0) {
       this.countdown = null;
       if (this.state !== 'lobby') this.toLobby();
@@ -373,7 +412,7 @@ export class Room {
 
   /** 대기실의 사람이 모두 준비하면 곧바로(3초 뒤) 시작 */
   private checkAllReady(): void {
-    if (this.state !== 'lobby') return;
+    if (this.state !== 'lobby' || this.isPrivate) return;
     const humans = this.humans();
     if (humans.length > 0 && humans.every((c) => c.ready)) this.countdown = Math.min(this.countdown ?? this.data.match.readyCountdownSec, this.data.match.readyCountdownSec);
   }
@@ -398,6 +437,7 @@ export class Room {
       countdown: this.countdown === null ? null : Math.ceil(this.countdown),
       matchRunning: this.state !== 'lobby',
       room: this.id,
+      ...(this.code ? { friend: { code: this.code, hostId: this.hostId, bots: this.fillBots } } : {}),
       maxPlayers: this.data.match.maxPlayers,
       match,
     };
@@ -440,7 +480,7 @@ export class Room {
     const data = this.data;
     const humans = this.humans().slice(0, data.match.maxPlayers);
     const roster = humans.map((c) => ({ name: c.name!, bot: false }));
-    for (let n = 1; data.match.fillWithBots && roster.length < data.match.maxPlayers; n++) roster.push({ name: botName(data, n), bot: true });
+    for (let n = 1; this.botsOn() && roster.length < data.match.maxPlayers; n++) roster.push({ name: botName(data, n), bot: true });
     this.match = createMatch(randomInt(1, 2 ** 31), roster, data);
     this.matchStartedAt = Date.now();
     this.matchHumans = humans.length;
@@ -467,6 +507,11 @@ export class Room {
     const apps = humans.filter((c) => c.client?.kind === 'app').length;
     const mobiles = humans.filter((c) => c.client?.device === 'mobile').length;
     console.log(`[room ${this.id}] 매치 시작: 사람 ${humans.length}명(웹 ${humans.length - apps} · 앱 ${apps}, 모바일 ${mobiles}) + 봇 ${roster.length - humans.length}명, 시드 ${this.match.seed}`);
+  }
+
+  /** 이번 경기에 빈 자리를 봇으로 채우나: 서버 설정(match.fillWithBots)과 친구 방 선택 둘 다 */
+  private botsOn(): boolean {
+    return this.data.match.fillWithBots && this.fillBots;
   }
 
   /** 회원에게 경기 보상(코인) 지급. 중간에 나갔어도 최종 순위로 받는다 */
@@ -518,7 +563,7 @@ export class Room {
       c.playerId = null;
       c.queue = [];
     }
-    this.countdown = this.humans().length > 0 ? this.data.match.lobbyCountdownSec : null;
+    this.countdown = this.humans().length > 0 && !this.isPrivate ? this.data.match.lobbyCountdownSec : null;
     this.checkAllReady();
     this.broadcastLobby();
   }

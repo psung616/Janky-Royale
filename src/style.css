@@ -752,3 +752,21 @@ button.primary.loading:disabled { opacity: .85; }
 .fs-guide-card h3 { margin: 0 0 8px; font-size: 17px; }
 .fs-guide-card p { margin: 0 0 14px; font-size: 14px; }
 .fs-guide-card button { width: 100%; }
+
+/* ---- 방 고르기 · 친구 방 (RC-067) ---- */
+.panel.play-choose { width: min(420px, 92vw); display: flex; flex-direction: column; gap: 12px; text-align: center; }
+.panel.play-choose h2 { margin: 0 0 4px; }
+.panel.play-choose button small { display: block; margin-top: 3px; font-size: 12px; font-weight: 500; opacity: .75; }
+.pc-friend { border-top: 1px solid rgba(255,255,255,.12); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.pc-friend h3 { margin: 0; font-size: 14px; color: #c9d3dc; font-weight: 700; letter-spacing: .04em; }
+.pc-check { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 14px; color: #d8e0e7; cursor: pointer; }
+.pc-check input { width: 18px; height: 18px; accent-color: #ffd166; }
+.pc-code { display: flex; gap: 8px; }
+.pc-code input { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: .25em; text-align: center; font-size: 18px; font-weight: 700; }
+#pc-back { align-self: center; }
+.friend-box { margin: 6px 0 10px; padding: 12px 14px; border-radius: 12px; background: rgba(255,209,102,.08); border: 1px solid rgba(255,209,102,.3); display: flex; flex-direction: column; gap: 10px; }
+.fb-code { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.fb-code span { font-size: 13px; color: #c9d3dc; }
+.fb-code b { font-size: 26px; letter-spacing: .22em; color: #ffd166; font-family: var(--logo-font, sans-serif); }
+.fb-host { display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap; }
+.friend-box .sub { margin: 0; }

@@ -7,11 +7,14 @@
  *  2. 수송기가 아직 날고 있는 방 — 봇 자리를 이어받아 같이 뛰어내림 (Room.takeOver)
  *  3. 방 수가 '동시 방 수 최대'(match.maxRooms, 어드민 전역 설정) 아래면 새 방
  *  4. 꽉 찼으면 곧 끝날 방(결과 화면 → 가장 오래 진행된 경기)의 대기실에서 다음 판을 기다림 (관전 가능)
+ * 친구 방 (RC-067): hello.join 이 create 면 6자리 코드가 붙은 새 방(방 수 한도 안에서), code 면 그 코드의 방.
+ *   친구 방은 빠른 매칭에 나오지 않는다. 한도에 친구 방도 센다(서버 부담은 같다).
  * 사람이 모두 나간 방은 닫는다. 어드민·/api/status 에는 모든 방을 합친 통계를 준다 (AdminRoomView).
  */
+import { randomInt } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { DATA } from '../src/core/data.ts';
-import { parseClientMsg, PROTOCOL_VERSION, type ClientMsg } from '../src/core/protocol.ts';
+import { parseClientMsg, PROTOCOL_VERSION, ROOM_CODE_CHARS, ROOM_CODE_LEN, type ClientMsg } from '../src/core/protocol.ts';
 import type { AuthService } from './auth/service.ts';
 import { Room, type RoomStats, type SettingsSource } from './room.ts';
 
@@ -24,6 +27,7 @@ type Hello = Extract<ClientMsg, { t: 'hello' }>;
 
 /** 방 고르기에 필요한 것만 (테스트에서 가짜 방으로 검사) */
 export interface RoomLike {
+  readonly isPrivate: boolean;
   readonly phase: 'lobby' | 'match' | 'post';
   readonly humanCount: number;
   readonly matchTime: number | null;
@@ -32,21 +36,32 @@ export interface RoomLike {
 }
 
 /**
- * 빠른 매칭: 들어갈 방을 고른다. null = 새 방을 연다.
- * maxRooms 는 동시에 열 수 있는 방 수 (1 이상).
+ * 빠른 매칭: 들어갈 방을 고른다. 'new' = 새 방을 연다, 'full' = 들어갈 곳이 없음(모든 방이 친구 방이고 한도가 참).
+ * maxRooms 는 동시에 열 수 있는 방 수 (1 이상, 친구 방 포함). 친구 방에는 넣지 않는다.
  */
-export function chooseRoom<R extends RoomLike>(rooms: readonly R[], maxRooms: number): R | null {
-  const lobbies = rooms.filter((r) => r.lobbyHasRoom());
+export function chooseRoom<R extends RoomLike>(rooms: readonly R[], maxRooms: number): R | 'new' | 'full' {
+  const open = rooms.filter((r) => !r.isPrivate);
+  const lobbies = open.filter((r) => r.lobbyHasRoom());
   if (lobbies.length) return lobbies.reduce((a, b) => (b.humanCount > a.humanCount ? b : a));
-  const plane = rooms.find((r) => r.planeSeatOpen());
+  const plane = open.find((r) => r.planeSeatOpen());
   if (plane) return plane;
-  if (rooms.length < Math.max(1, maxRooms)) return null;
+  if (rooms.length < Math.max(1, maxRooms)) return 'new';
   // 꽉 참: 결과 화면인 방(곧 대기실) → 가장 오래 진행된 경기 → 아무 방
-  const post = rooms.find((r) => r.phase === 'post');
+  const post = open.find((r) => r.phase === 'post');
   if (post) return post;
-  const running = rooms.filter((r) => r.phase === 'match');
+  const running = open.filter((r) => r.phase === 'match');
   if (running.length) return running.reduce((a, b) => ((b.matchTime ?? 0) > (a.matchTime ?? 0) ? b : a));
-  return rooms.reduce((a, b) => (b.humanCount < a.humanCount ? b : a));
+  if (open.length) return open.reduce((a, b) => (b.humanCount < a.humanCount ? b : a));
+  return 'full';
+}
+
+/** 겹치지 않는 친구 방 코드 */
+export function newRoomCode(taken: ReadonlySet<string>, rand: (n: number) => number = randomInt): string {
+  for (;;) {
+    let code = '';
+    for (let i = 0; i < ROOM_CODE_LEN; i++) code += ROOM_CODE_CHARS[rand(ROOM_CODE_CHARS.length)];
+    if (!taken.has(code)) return code;
+  }
 }
 
 export class RoomManager {
@@ -81,34 +96,52 @@ export class RoomManager {
         ws.send(JSON.stringify({ t: 'error', message: '게임 버전이 서버와 다릅니다. 새로고침 해 주세요.' }));
         return;
       }
-      ws.off('message', onFirst);
-      this.place(ws, msg);
+      if (this.place(ws, msg)) ws.off('message', onFirst);
     };
     ws.on('message', onFirst);
     ws.on('error', () => ws.close());
   }
 
-  private place(ws: WebSocket, hello: Hello): void {
+  /** 방을 정해 넘긴다. 못 들어가면 오류 메시지를 보내고 false (접속은 그대로 — 화면이 다시 hello 를 보낼 수 있다) */
+  private place(ws: WebSocket, hello: Hello): boolean {
+    const fail = (message: string) => {
+      ws.send(JSON.stringify({ t: 'error', message }));
+      return false;
+    };
+    const join = hello.join ?? { mode: 'quick' };
+    let room: Room;
+    if (join.mode === 'code') {
+      const found = this.rooms.find((r) => r.code !== null && r.code === join.code);
+      if (!found) return fail('없는 방 코드입니다. 코드를 다시 확인하거나, 방이 이미 닫혔는지 친구에게 물어보세요.');
+      if (!found.hasSpace()) return fail('친구 방이 가득 찼습니다.');
+      room = found;
+    } else if (join.mode === 'create') {
+      if (this.rooms.length >= this.maxRooms) return fail(`지금은 방을 더 만들 수 없습니다 (동시에 ${this.maxRooms}판까지). 잠시 후 다시 시도하거나 빠른 매칭을 이용하세요.`);
+      room = this.open({ code: newRoomCode(new Set(this.rooms.flatMap((r) => (r.code ? [r.code] : [])))), bots: join.bots });
+    } else {
+      const pick = chooseRoom(this.rooms, this.maxRooms);
+      if (pick === 'full') return fail('지금은 모든 방이 친구 방이라 빠른 매칭 자리가 없습니다. 잠시 후 다시 시도하세요.');
+      room = pick === 'new' ? this.open() : pick;
+    }
     // 같은 계정이 다른 방에 있으면 그쪽을 끊는다 (보상 중복 방지 — 방 안에서는 Room 도 막는다)
     const acc = this.auth?.accountFor(hello.token);
     if (acc) for (const r of this.rooms) r.kickAccount(acc.id, ws);
-    let room = chooseRoom(this.rooms, this.maxRooms);
-    if (!room) room = this.open();
     room.adopt(ws, this.nextClientId++, hello);
+    return true;
   }
 
-  private open(): Room {
+  private open(friend: { code: string; bots: boolean } | null = null): Room {
     const used = new Set(this.rooms.map((r) => r.id));
     let id = 1;
     while (used.has(id)) id++;
-    const room = new Room(this.auth, this.settings, id);
+    const room = new Room(this.auth, this.settings, id, friend);
     room.onMatchEnd(() => {
       this.lastSamples = room.brainSamples();
       for (const fn of this.matchEndListeners) fn();
     });
     room.onEmpty = () => this.close(room);
     this.rooms.push(room);
-    console.log(`[rooms] 방 ${id} 열림 — 열린 방 ${this.rooms.length}/${this.maxRooms}`);
+    console.log(`[rooms] 방 ${id} 열림${friend ? ` (친구 방 ${friend.code}, 봇 ${friend.bots ? '채움' : '없음'})` : ''} — 열린 방 ${this.rooms.length}/${this.maxRooms}`);
     return room;
   }
 
