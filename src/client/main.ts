@@ -18,8 +18,10 @@ import { bodyCapsules, hitboxConfig, rayBody, type Capsule } from '../core/hitbo
 import { LIFE_CODES, MAX_PITCH, PLAYER_FIELDS, PROTOCOL_VERSION, type LobbyInfo, type LobbyPlayer, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
 import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
-import { clientInfo, enterMobileFullscreen, isTouch, registerServiceWorker } from './platform.ts';
+import { clientInfo, isTouch, registerServiceWorker } from './platform.ts';
+import { bindFullscreenControls, enterAutoFullscreen, fsOffered, fullscreenControlsHtml, isFullscreen, onFullscreenChange, toggleFullscreen } from './fullscreen.ts';
 import { TouchControls } from './touch.ts';
+import { applyCrosshair, bindCrosshairControls, crosshairControlsHtml, onCrosshairChange } from './crosshair.ts';
 import { bindCameraControls, bindFxControls, bindGfxControls, bindSensControls, cameraControlsHtml, cameraSettings, fxControlsHtml, fxSettings, gfxControlsHtml, keyLabel, onFxChange, sensControlsHtml, setFx, SHOULDER_TOGGLE } from './settings.ts';
 import { MusicPlayer } from './music.ts';
 import { cleanBgm, type BgmPage } from '../core/music_catalog.ts';
@@ -335,7 +337,7 @@ const pcHelp = () => `
 async function joinGame(name: string, token: string | null): Promise<void> {
   sound.unlock();
   sound.play('click');
-  enterMobileFullscreen();
+  enterAutoFullscreen();
   try {
     await net.connect();
     net.send({ t: 'hello', v: PROTOCOL_VERSION, name, client: clientInfo, ...(token ? { token } : {}) });
@@ -403,6 +405,7 @@ function showTitle(error = ''): void {
     <div class="title-corner tr">
       <span id="srv" class="srv-pill" data-state="wait"><i aria-hidden="true"></i><span>연결 확인 중</span></span>
       <button type="button" id="mute" class="icon-btn" aria-pressed="false"></button>
+      ${fsOffered ? '<button type="button" id="title-fs" class="icon-btn" aria-label="전체 화면" title="전체 화면"><span class="fs-ico" aria-hidden="true"></span></button>' : ''}
     </div>
     <div class="title-corner br">
       <details class="news"><summary>새 소식</summary><ul>${news}</ul></details>
@@ -434,6 +437,9 @@ function showTitle(error = ''): void {
     showMute();
     sound.unlock();
   };
+  // 전체 화면 (RC-061): 게스트 첫 화면에서도 바로 켤 수 있게
+  const titleFs = document.getElementById('title-fs');
+  if (titleFs) titleFs.onclick = () => toggleFullscreen();
   pollServerStatus();
   for (const b of overlay.querySelectorAll<HTMLButtonElement>('[data-auth]')) {
     b.onclick = () => {
@@ -961,12 +967,14 @@ function openLeaveConfirm(): void {
         <button id="leave-yes" class="primary danger">나가기</button>
         <button id="leave-no" class="primary">계속하기</button>
       </div>
-      <div class="settings-box">${sensControlsHtml(isTouch ? 'touch' : 'mouse')}${gfxControlsHtml()}${cameraControlsHtml()}${fxControlsHtml()}</div>
+      <div class="settings-box">${fullscreenControlsHtml()}${sensControlsHtml(isTouch ? 'touch' : 'mouse')}${gfxControlsHtml()}${cameraControlsHtml()}${crosshairControlsHtml()}${fxControlsHtml()}</div>
     </div>`;
   bindSensControls(overlay);
   bindGfxControls(overlay);
   bindCameraControls(overlay);
   bindFxControls(overlay);
+  bindCrosshairControls(overlay);
+  bindFullscreenControls(overlay);
   $('leave-yes').onclick = () => leaveGame();
   $('leave-no').onclick = () => {
     leaveConfirmOpen = false;
@@ -978,6 +986,18 @@ function openLeaveConfirm(): void {
 }
 
 $('leave-btn').onclick = () => openLeaveConfirm();
+
+// 경기 화면 전체 화면 버튼 (RC-061): 전체 화면이 아닐 때만 '게임 나가기' 오른쪽에 (휴대폰은 위 버튼 줄의 '전체 화면')
+const fsBtn = $('fs-btn') as HTMLButtonElement;
+fsBtn.onclick = (e) => {
+  e.stopPropagation();
+  toggleFullscreen();
+};
+function syncFsBtn(): void {
+  fsBtn.classList.toggle('on', isFullscreen());
+  document.body.classList.toggle('is-fs', isFullscreen()); // 휴대폰 위 줄 '전체 화면' 버튼도 숨김
+}
+onFullscreenChange(syncFsBtn);
 
 function cycleSpectate(): void {
   const g = game;
@@ -1031,6 +1051,9 @@ function crosshairAim(g: GameState, w: World, view: { x: number; z: number; alt:
   return { yaw: a.yaw, pitch: Math.max(-lim, Math.min(lim, a.pitch)) };
 }
 
+// 조준점 모양·색 (RC-060): 처음과 설정이 바뀔 때마다 다시 그림
+applyCrosshair(document.getElementById('crosshair'));
+onCrosshairChange(() => applyCrosshair(document.getElementById('crosshair')));
 let crosshairBlocked = false;
 function setCrosshairBlocked(v: boolean): void {
   if (v === crosshairBlocked) return;
@@ -1284,7 +1307,7 @@ function frame(now: number): void {
   );
   if (view) hud.drawMaps({ px: view.x, pz: view.z, yaw: view.yaw, zone, plane: { x0, z0, x1, z1, t: latest?.plane.t ?? 0 } }, g.items.values());
   hud.setLockHint(!isTouch && !input.locked && !g.ended && g.you !== null && myLife !== 'dead' && !leaveConfirmOpen);
-  hud.setLeaveButton(!input.locked && !g.ended && !leaveConfirmOpen);
+  hud.setLeaveButton(!input.locked && !g.ended && !leaveConfirmOpen, fsOffered);
 }
 
 let dropSpeed = 0;

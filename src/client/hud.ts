@@ -128,8 +128,16 @@ export class Hud {
   }
 
   /** 경기 중 '나가기' 버튼 (마우스 잠금이 풀렸을 때만 보임) */
-  setLeaveButton(visible: boolean): void {
+  /** showFs: '전체 화면' 버튼도 같이 (main 이 전체 화면을 쓸 수 있는지 판단해 넘김, RC-061) */
+  setLeaveButton(visible: boolean, showFs = false): void {
     $('leave-btn').hidden = !visible;
+    // 전체 화면 버튼도 같은 때 보인다 (홈 화면 앱이면 이미 전체 화면이라 안 보임 — main 이 showFs 로 알림)
+    const fs = $('fs-btn');
+    fs.hidden = !visible || !showFs;
+    if (fs.hidden === false) {
+      const lb = $('leave-btn');
+      fs.style.left = `${lb.offsetLeft + lb.offsetWidth + 8}px`;
+    }
   }
 
   setMap(map: MapData): void {

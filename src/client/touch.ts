@@ -5,6 +5,7 @@
  */
 import type { Input } from './input.ts';
 import { SHOULDER_TOGGLE, settings } from './settings.ts';
+import { fsOffered, toggleFullscreen } from './fullscreen.ts';
 
 /** 시점 회전: 화면 1px 당 라디안 (설정의 터치 감도 배율을 곱한다) */
 const LOOK_SENS = 0.0055;
@@ -32,10 +33,12 @@ const BUTTONS: ButtonDef[] = [
   { id: 'view', label: '시점', key: 'KeyV' },
   { id: 'aim', label: '조준' },
   { id: 'shoulder', label: '어깨' },
+  // 전체 화면 (RC-061): 홈 화면 앱이면 이미 전체 화면이라 없음. 브라우저 규칙상 손을 뗄 때 켠다
+  ...(fsOffered ? [{ id: 'fs', label: '전체 화면' }] : []),
 ];
 
 /** 자주 안 쓰는 버튼 → 위 가장자리 한 줄 (RC-030). 나머지는 오른쪽 아래 엄지 범위 */
-const TOP_IDS = new Set(['shoulder', 'view', 'map', 'swap', 'heal']);
+const TOP_IDS = new Set(['shoulder', 'view', 'map', 'swap', 'heal', 'fs']);
 const btnHtml = (b: ButtonDef) => `<button type="button" class="tbtn t-${b.id}" data-id="${b.id}">${b.label}</button>`;
 
 type Role = { kind: 'stick'; ox: number; oy: number } | { kind: 'look' | 'fire'; lx: number; ly: number };
@@ -46,6 +49,8 @@ export class TouchControls {
   private readonly knob: HTMLElement;
   private readonly roles = new Map<number, Role>();
   private readonly input: Input;
+  /** '전체 화면' 버튼을 누른 손가락 (pointerup 은 setPointerCapture 때문에 #touch 로 오므로 번호로 짝지음) */
+  private fsPointer = -1;
   /** '무기' 버튼: 다음 칸으로 (main 이 현재 칸을 알고 있다) */
   onSwap: () => void = () => {};
 
@@ -65,8 +70,17 @@ export class TouchControls {
 
     root.addEventListener('pointerdown', (e) => this.down(e));
     root.addEventListener('pointermove', (e) => this.move(e));
-    root.addEventListener('pointerup', (e) => this.up(e));
-    root.addEventListener('pointercancel', (e) => this.up(e));
+    root.addEventListener('pointerup', (e) => {
+      if (e.pointerId === this.fsPointer) {
+        this.fsPointer = -1;
+        toggleFullscreen();
+      }
+      this.up(e);
+    });
+    root.addEventListener('pointercancel', (e) => {
+      if (e.pointerId === this.fsPointer) this.fsPointer = -1;
+      this.up(e);
+    });
     root.addEventListener('contextmenu', (e) => e.preventDefault());
     // iOS Safari 의 확대(핀치) 제스처 막기
     document.addEventListener('gesturestart', (e) => e.preventDefault());
@@ -100,6 +114,12 @@ export class TouchControls {
         this.input.touchFire = true;
         this.input.pushAction('attack'); // 누를 때마다 주먹 한 번 (RC-055)
         this.roles.set(e.pointerId, { kind: 'fire', lx: e.clientX, ly: e.clientY });
+        return;
+      }
+      if (id === 'fs') {
+        this.fsPointer = e.pointerId;
+        // 터치의 pointerdown 은 '사용자 동작'으로 치지 않아 전체 화면 요청이 거절된다 → pointerup 에서 (아래)
+        setTimeout(() => btn.classList.remove('down'), 120);
         return;
       }
       if (id === 'swap') this.onSwap();

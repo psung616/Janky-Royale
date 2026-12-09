@@ -7,6 +7,8 @@ import type { AccountProfile } from '../core/account.ts';
 import { DATA } from '../core/data.ts';
 import { authProfile, logout } from './auth.ts';
 import { escapeHtml } from './hud.ts';
+import { bindCrosshairControls, crosshairControlsHtml } from './crosshair.ts';
+import { bindFullscreenControls, fsOffered, fullscreenButtonLabel, fullscreenControlsHtml, onFullscreenChange, toggleFullscreen } from './fullscreen.ts';
 import { bindCameraControls, bindFxControls, bindGfxControls, bindSensControls, cameraControlsHtml, fxControlsHtml, gfxControlsHtml, sensControlsHtml } from './settings.ts';
 import { coinText, earnHelp, mountShop } from './shop.ts';
 import { GAME_TITLE } from '../branding.ts';
@@ -44,7 +46,7 @@ export function showHome(root: HTMLElement, opts: HomeOptions): void {
   clearPane();
   root.innerHTML = `
     <div class="screen home">
-      <header class="home-top"><span class="home-logo">${escapeHtml(GAME_TITLE)}</span></header>
+      <header class="home-top"><span class="home-logo">${escapeHtml(GAME_TITLE)}</span>${fsOffered ? `<button type="button" class="home-fs" id="home-fs"><span class="fs-ico" aria-hidden="true"></span><span id="home-fs-label">${fullscreenButtonLabel()}</span></button>` : ''}</header>
       <aside class="sidebar">
         <button type="button" class="game-start" id="home-start"><span class="gs-text">GAME START</span></button>
         ${opts.error ? `<p class="error side-error">${escapeHtml(opts.error)}</p>` : ''}
@@ -72,6 +74,14 @@ export function showHome(root: HTMLElement, opts: HomeOptions): void {
   };
   for (const b of root.querySelectorAll<HTMLButtonElement>('.side-tab')) b.onclick = () => select(b.dataset.tab as HomeTab);
 
+  const fsBtn = root.querySelector<HTMLButtonElement>('#home-fs');
+  if (fsBtn) {
+    fsBtn.onclick = () => toggleFullscreen();
+    onFullscreenChange(() => {
+      const label = fsBtn.querySelector('#home-fs-label');
+      if (label) label.textContent = fullscreenButtonLabel();
+    }, fsBtn);
+  }
   const start = root.querySelector<HTMLButtonElement>('#home-start')!;
   start.onclick = () => {
     start.disabled = true;
@@ -86,6 +96,11 @@ function renderSettings(pane: HTMLElement, opts: HomeOptions): void {
     <div class="settings">
       <header class="pane-head"><h2>설정</h2></header>
       <section class="card">
+        <h3>전체 화면</h3>
+        ${fullscreenControlsHtml()}
+        <p class="note">주소창·탭 같은 브라우저 화면을 숨기고 게임만 보이게 해요. 경기 중에는 Esc 메뉴나 '게임 나가기' 옆 버튼으로도 켤 수 있어요.</p>
+      </section>
+      <section class="card">
         <h3>시점 감도</h3>
         ${sensControlsHtml(opts.sensKind)}
         <p class="note">값은 이 기기 브라우저에 저장됩니다. 경기 중에도 Esc 메뉴에서 바꿀 수 있어요.</p>
@@ -94,6 +109,11 @@ function renderSettings(pane: HTMLElement, opts: HomeOptions): void {
         <h3>3인칭 카메라</h3>
         ${cameraControlsHtml()}
         <p class="note">우클릭(휴대폰은 '조준' 버튼)으로 확대 조준, 어깨 전환 키로 카메라를 왼쪽·오른쪽 어깨로 옮겨요. 경기 중에도 Esc 메뉴에서 바꿀 수 있어요.</p>
+      </section>
+      <section class="card">
+        <h3>조준점</h3>
+        ${crosshairControlsHtml()}
+        <p class="note">모양·색·크기를 골라요. 가운데 빈 틈을 키우면 조준점 가운데의 적이 잘 보여요. 바로 적용되고 경기 중에도 Esc 메뉴에서 바꿀 수 있어요.</p>
       </section>
       <section class="card">
         <h3>소리·손맛</h3>
@@ -114,6 +134,8 @@ function renderSettings(pane: HTMLElement, opts: HomeOptions): void {
   bindGfxControls(pane);
   bindCameraControls(pane);
   bindFxControls(pane);
+  bindCrosshairControls(pane);
+  bindFullscreenControls(pane);
 }
 
 /** 내 경기 기록 (RC-040) */

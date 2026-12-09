@@ -24,11 +24,3 @@ export function registerServiceWorker(): void {
   if (import.meta.env.DEV || !('serviceWorker' in navigator)) return;
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
-
-/** 모바일 웹에서 경기 시작 전에 전체 화면을 시도한다. 세로·가로 모두 지원하므로 방향은 고정하지 않는다 (RC-047) */
-export function enterMobileFullscreen(): void {
-  if (!isTouch || isApp) return;
-  const el = document.documentElement;
-  if (document.fullscreenElement || !el.requestFullscreen) return;
-  el.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
-}
