@@ -5,6 +5,7 @@
  */
 import type { MatchConfig } from './data.ts';
 import { groundHeight, isBlocked, resolveCollision, type BodyDims, type MapData } from './map.ts';
+import { poseDims, POSE_STAND } from './posture.ts';
 
 export type LifeState = 'plane' | 'air' | 'ground' | 'dead';
 
@@ -26,6 +27,8 @@ export interface MoveIntent {
   healing: boolean;
   /** 이번 틱에 점프 (바닥에 서 있을 때만) */
   jump?: boolean;
+  /** 자세 (RC-054): 0 서기 · 1 앉기 · 2 엎드리기 — 앉거나 엎드리면 느리고 달리기·점프 없음 */
+  pose?: number;
 }
 
 export const bodyDims = (cfg: MatchConfig['player']): BodyDims => ({ r: cfg.radius, height: cfg.height, step: cfg.stepHeight });
@@ -55,7 +58,9 @@ export function stepBody(b: Body, intent: MoveIntent, map: MapData, cfg: MatchCo
     b.life = 'ground';
     return true;
   }
-  const speed = intent.healing ? cfg.healingSpeed : intent.sprint ? cfg.sprintSpeed : cfg.walkSpeed;
+  const pose = intent.pose ?? POSE_STAND;
+  // 충돌 높이는 자세와 상관없이 그대로 — 낮은 물체 밑으로 기어들어가지 않는다(일어설 때 끼는 문제가 없음)
+  const speed = pose !== POSE_STAND ? Math.min(poseDims(cfg, pose).speed, intent.healing ? cfg.healingSpeed : Infinity) : intent.healing ? cfg.healingSpeed : intent.sprint ? cfg.sprintSpeed : cfg.walkSpeed;
   const p = resolveCollision(map, b.x + mx * speed * dt, b.z + mz * speed * dt, b.alt, dims);
   b.x = p.x;
   b.z = p.z;
@@ -65,7 +70,7 @@ export function stepBody(b: Body, intent: MoveIntent, map: MapData, cfg: MatchCo
     const floor = groundHeight(map, b.x, b.z, cfg.radius, b.alt, cfg.stepHeight);
     if (floor >= b.alt - cfg.stepHeight) {
       b.alt = floor;
-      if (!intent.jump) return false;
+      if (!intent.jump || pose !== POSE_STAND) return false;
       vy = cfg.jumpSpeed;
     }
   }

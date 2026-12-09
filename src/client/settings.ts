@@ -174,7 +174,7 @@ export interface CameraSettings {
   aimSensMatch: boolean;
 }
 /** 다른 기능이 쓰는 키 — 어깨 시점 키로 고를 수 없다 */
-export const RESERVED_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyF', 'KeyR', 'KeyH', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyX', 'KeyM', 'KeyV', 'Escape', 'Tab', 'Enter']);
+export const RESERVED_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyF', 'KeyR', 'KeyH', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'KeyX', 'KeyC', 'KeyZ', 'KeyM', 'KeyV', 'Escape', 'Tab', 'Enter']);
 /** 터치 '어깨' 버튼이 보내는 가상 키: 좌우를 번갈아 바꾼다 */
 export const SHOULDER_TOGGLE = 'ShoulderToggle';
 const CAM_KEY = 'janky_royale.camera';

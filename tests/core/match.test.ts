@@ -261,7 +261,7 @@ describe('프로토콜', () => {
     const m = createMatch(4, bots(2), DATA);
     m.players[1]!.pitch = 0.4321;
     const s = buildSnapshot(m, []);
-    expect(s.p[PLAYER_FIELDS + PLAYER_FIELDS - 1]).toBe(0.43);
+    expect(s.p[PLAYER_FIELDS + 9]).toBe(0.43);
   });
 });
 

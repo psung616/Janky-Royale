@@ -2,6 +2,9 @@
   "tickRate": 30,
   "snapshotRate": 15,
   "maxPlayers": 50,
+  "features": {
+    "postures": true
+  },
   "audio": {
     "bgm": {
       "title": "march",
@@ -182,6 +185,11 @@
     "headHeight": 1.45,
     "headshotMult": 1.75,
     "stepHeight": 0.5,
+    "postures": {
+      "crouch": { "speed": 2.7, "eyeHeight": 1.1, "height": 1.2, "headHeight": 1.0, "spreadMul": 0.8, "footstepMul": 0.4, "enterSec": 0.25 },
+      "prone": { "speed": 1.2, "eyeHeight": 0.35, "height": 0.5, "headHeight": 0.38, "spreadMul": 0.6, "footstepMul": 0.1, "enterSec": 0.6 },
+      "proneStandSec": 0.7
+    },
     "fallSpeed": 14,
     "pickupHeight": 1.2,
     "meleeHeight": 1.2,

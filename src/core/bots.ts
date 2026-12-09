@@ -10,6 +10,7 @@ import { BRAIN_ACTIONS, combineTuning, decideTuned, hash01, personaFor, pickType
 import type { AmmoType } from './data.ts';
 import { buildingAt, hasLineOfSight, type MapData } from './map.ts';
 import type { Item, Match, Player } from './match.ts';
+import { poseDims } from './posture.ts';
 import { aliveCount, currentWeapon, heldMelee, nearestItem, usableHeal } from './match.ts';
 
 export interface BotBrain {
@@ -171,8 +172,9 @@ function findEnemy(m: Match, p: Player, range: number): Player | null {
   for (const o of m.players) {
     if (o === p || o.life !== 'ground') continue;
     const d = (o.x - p.x) ** 2 + (o.z - p.z) ** 2;
-    const eye = m.data.match.player.eyeHeight;
-    if (d < bestD && hasLineOfSight(m.map, p.x, p.alt + eye, p.z, o.x, o.alt + eye * 0.8, o.z)) {
+    const pc = m.data.match.player;
+    // 상대 자세에 맞는 가슴 높이 (엎드린 사람도 보고 겨눈다 — RC-054)
+    if (d < bestD && hasLineOfSight(m.map, p.x, p.alt + poseDims(pc, p.pose).eye, p.z, o.x, o.alt + poseDims(pc, o.pose).eye * 0.8, o.z)) {
       best = o;
       bestD = d;
     }
@@ -521,8 +523,8 @@ export function thinkBot(m: Match, p: Player, dt: number): void {
     const ez = enemy.z - p.z;
     inp.yaw = Math.atan2(ex, ez) + b.aimErr;
     // 위아래 조준: 상대 가슴 높이
-    const eye = m.data.match.player.eyeHeight;
-    inp.pitch = Math.atan2(enemy.alt + eye * 0.8 - (p.alt + eye), Math.hypot(ex, ez)) + b.aimErr * 0.5;
+    const pc = m.data.match.player;
+    inp.pitch = Math.atan2(enemy.alt + poseDims(pc, enemy.pose).eye * 0.8 - (p.alt + poseDims(pc, p.pose).eye), Math.hypot(ex, ez)) + b.aimErr * 0.5;
     const def = m.data.items.weapons[w.id]!;
     const inRange = Math.hypot(ex, ez) < def.range * 0.9;
     if (inRange && !b.holdFire && b.seenFor >= reaction) inp.fire = def.auto ? true : !p.prevFire;

@@ -41,10 +41,15 @@ export interface RenderPlayer {
   life: number; // LIFE_CODES 인덱스
   weapon: number;
   armor: number;
+  /** 자세 (RC-054): 0 서기 · 1 앉기 · 2 엎드리기 */
+  pose: number;
   color: number;
 }
 
 const ITEM_HEIGHT = 0.35;
+/** 엎드린 몸: 뒤로 미는 거리·땅에서 띄우는 높이 (몸 두께) */
+const PRONE_BACK = 0.85;
+const PRONE_LIFT = 0.13;
 const FILL_UP = new THREE.Vector3(0, 6, 0);
 const ITEM_DRAW_DIST2 = 120 * 120;
 
@@ -455,6 +460,7 @@ export class World {
       pm.human.setArmor(rp.armor > 0 && life !== 3);
       const h = life === 2 ? held[rp.weapon] : undefined;
       pm.human.setHeld((h?.kind ?? null) as HeldKind, h?.id ?? null, h?.color ?? null);
+      pm.human.stance = life === 2 ? rp.pose : 0;
       if (life === 3) {
         // 주저앉은 뒤(DEATH_KNEEL) 옆으로 기울며 눕는다 — 가속하듯 (DEATH_TIME 에 끝)
         const t = Math.max(0, Math.min(1, (pm.human.deathT - DEATH_KNEEL) / (DEATH_TIME - DEATH_KNEEL)));
@@ -464,6 +470,13 @@ export class World {
         pm.human.body.color.lerp(new THREE.Color(0x777777), 0.02);
       } else if (pose === 'fall') {
         g.rotation.set(Math.PI / 2.3, rp.yaw, 0, 'YXZ');
+      } else if (pose === 'ground' && pm.human.proneW > 0) {
+        // 엎드리기 (RC-054): 몸 전체를 앞으로 눕히고, 발 대신 몸 가운데가 서 있던 자리에 오게 뒤로 민다
+        const pw = pm.human.proneW;
+        const e = pw * pw * (3 - 2 * pw);
+        g.rotation.set((Math.PI / 2) * e, rp.yaw, 0, 'YXZ');
+        const back = PRONE_BACK * e;
+        g.position.set(rp.x - Math.sin(rp.yaw) * back, rp.alt + PRONE_LIFT * e, rp.z - Math.cos(rp.yaw) * back);
       }
       pm.human.animate(dt, life === 2 ? moved : 0, pose, rp.pitch);
     }
@@ -597,6 +610,8 @@ export class World {
   private readonly fp = new FirstPersonRig();
   private bobPhase = 0;
   private fov = 70;
+  /** 내 자세만큼 카메라를 낮춘다 (서 있을 때 눈높이 − 자세 눈높이, 부드럽게 — main 이 정한다, RC-054) */
+  viewDrop = 0;
 
   /** 1인칭: 눈높이에서 pitch 각도(라디안)로 본다. moving 이면 화면이 살짝 흔들린다 */
   updateFirstPerson(x: number, z: number, alt: number, yaw: number, pitch: number, dt: number, moveSpeed: number, sprinting: boolean): void {
@@ -604,7 +619,7 @@ export class World {
     const fz = Math.cos(yaw);
     this.bobPhase += dt * moveSpeed * 1.7;
     const bob = moveSpeed > 0.3 ? Math.sin(this.bobPhase * 2) * 0.03 * Math.min(1, moveSpeed / 4.5) : 0;
-    const eye = alt + this.data.match.player.eyeHeight + bob;
+    const eye = alt + this.data.match.player.eyeHeight - this.viewDrop + bob;
     this.camera.position.set(x + fx * 0.15, eye, z + fz * 0.15);
     const cp = Math.cos(pitch);
     this.camera.lookAt(x + fx * 0.15 + fx * cp * 10, eye + Math.sin(pitch) * 10, z + fz * 0.15 + fz * cp * 10);
@@ -684,7 +699,7 @@ export class World {
     if (ground) {
       const ray: RayFn = (ox, oy, oz, dx, dy, dz, max) => raycast(map, ox, oy, oz, dx, dy, dz, max);
       // 카메라를 조금 더 올린다(천장이 낮으면 그만큼만) — 방향은 그대로라 조준점은 맞고 캐릭터만 화면 아래로
-      const head = alt + C.height;
+      const head = alt + C.height - this.viewDrop;
       const lift = Math.max(0, Math.min(cameraSettings.lift, ray(x, head, z, 0, 1, 0, cameraSettings.lift + 0.3) - 0.3));
       const pivot = { x, y: head + lift, z };
       const wantDist = cameraSettings.distance + (C.aimDistance - cameraSettings.distance) * k;

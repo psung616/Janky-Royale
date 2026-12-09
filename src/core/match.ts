@@ -6,6 +6,7 @@
 import { FISTS, type AmmoType, type GameData } from './data.ts';
 import { generateMap, raycast, rayCylinder, isBlocked, hasLineOfSight, groundHeight, type MapData } from './map.ts';
 import { stepBody, type LifeState } from './movement.ts';
+import { poseChangeSec, poseDims, posturesOn, resolvePose, POSE_STAND, type Pose } from './posture.ts';
 import { createRng, weightedPick, type Rng } from './rng.ts';
 import { createZone, isOutsideZone, stepZone, type ZoneState } from './zone.ts';
 import { createBrain, thinkBot, type BotBrain } from './bots.ts';
@@ -26,6 +27,8 @@ export interface PlayerInput {
   pitch: number;
   fire: boolean;
   sprint: boolean;
+  /** 원하는 자세 (RC-054) — 서버가 resolvePose 로 정한다 */
+  pose?: number;
 }
 
 export interface WeaponSlot {
@@ -60,6 +63,8 @@ export interface Player {
   pitch: number;
   hp: number;
   armor: string | null;
+  /** 지금 자세 (RC-054): 0 서기 · 1 앉기 · 2 엎드리기 */
+  pose: Pose;
   weapons: [WeaponSlot | null, WeaponSlot | null];
   /** 근접 무기 칸 (null = 맨손) */
   melee: string | null;
@@ -245,6 +250,7 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
       pitch: 0,
       hp: data.match.player.maxHp,
       armor: null,
+      pose: POSE_STAND,
       weapons: [null, null],
       melee: null,
       slot: 0,
@@ -430,11 +436,13 @@ function fire(m: Match, p: Player): void {
   p.cooldown = def.interval;
   const cfg = m.data.match.player;
   const ox = p.x;
-  const oy = p.alt + cfg.eyeHeight;
+  const myPose = poseDims(cfg, p.pose);
+  const oy = p.alt + myPose.eye;
   const oz = p.z;
+  const spread = def.spread * myPose.spreadMul; // 앉으면 ×0.8, 엎드리면 ×0.6 (RC-054)
   for (let k = 0; k < def.pellets; k++) {
-    const yaw = p.yaw + (m.rng.next() * 2 - 1) * def.spread;
-    const pitch = p.pitch + (m.rng.next() * 2 - 1) * def.spread * 0.6;
+    const yaw = p.yaw + (m.rng.next() * 2 - 1) * spread;
+    const pitch = p.pitch + (m.rng.next() * 2 - 1) * spread * 0.6;
     const cp = Math.cos(pitch);
     const dx = Math.sin(yaw) * cp;
     const dy = Math.sin(pitch);
@@ -443,14 +451,14 @@ function fire(m: Match, p: Player): void {
     let target: Player | null = null;
     for (const o of m.players) {
       if (o === p || o.life !== 'ground') continue;
-      const t = rayCylinder(ox, oy, oz, dx, dy, dz, o.x, o.z, cfg.radius, o.alt, o.alt + cfg.height);
+      const t = rayCylinder(ox, oy, oz, dx, dy, dz, o.x, o.z, cfg.radius, o.alt, o.alt + poseDims(cfg, o.pose).height);
       if (t < best) {
         best = t;
         target = o;
       }
     }
     const hy = oy + dy * best;
-    const head = !!target && hy >= target.alt + cfg.headHeight;
+    const head = !!target && hy >= target.alt + poseDims(cfg, target.pose).head;
     m.events.push({ e: 'shot', id: p.id, w: w.id, x0: ox, y0: oy, z0: oz, x1: ox + dx * best, y1: hy, z1: oz + dz * best, hit: !!target, head });
     if (target) applyDamage(m, target, def.damage * (head ? cfg.headshotMult : 1), p, w.id, true);
   }
@@ -473,8 +481,8 @@ function swing(m: Match, p: Player, id: string): void {
     da = Math.atan2(Math.sin(da), Math.cos(da));
     if (Math.abs(da) > def.arc / 2 && d > m.data.match.player.radius * 2) continue;
     if (Math.abs(o.alt - p.alt) > m.data.match.player.meleeHeight) continue;
-    const eye = m.data.match.player.eyeHeight;
-    if (!hasLineOfSight(m.map, p.x, p.alt + eye, p.z, o.x, o.alt + eye, o.z)) continue;
+    const pc = m.data.match.player;
+    if (!hasLineOfSight(m.map, p.x, p.alt + poseDims(pc, p.pose).eye, p.z, o.x, o.alt + poseDims(pc, o.pose).eye, o.z)) continue;
     target = o;
     best = d;
   }
@@ -504,7 +512,16 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
   }
 
   const healing = p.healLeft > 0;
-  const landed = stepBody(p, { mx: inp.mx, mz: inp.mz, sprint: inp.sprint, healing, jump: actions.includes('jump') }, m.map, cfg, dt);
+  // 자세 (RC-054): 땅에 서 있을 때만. 달리기·점프를 누르면 일어선다 (점프는 그 틱엔 일어서기만)
+  const jumpKey = actions.includes('jump');
+  const wasDown = p.pose !== POSE_STAND;
+  const pose = resolvePose(p.pose, inp.pose ?? POSE_STAND, { enabled: posturesOn(m.data.match), onGround: p.life === 'ground' && (p.vy ?? 0) === 0, sprint: inp.sprint, jump: jumpKey });
+  if (pose !== p.pose) {
+    p.cooldown = Math.max(p.cooldown, poseChangeSec(cfg, p.pose, pose)); // 바꾸는 동안 사격 불가
+    p.pose = pose;
+  }
+  const jump = jumpKey && pose === POSE_STAND && !wasDown;
+  const landed = stepBody(p, { mx: inp.mx, mz: inp.mz, sprint: inp.sprint, healing, jump, pose }, m.map, cfg, dt);
   if (landed) m.events.push({ e: 'land', id: p.id });
   if (p.life !== 'ground') return;
 

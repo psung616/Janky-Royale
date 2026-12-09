@@ -36,6 +36,8 @@ export class Input {
   touchSprint = false;
   /** 터치 '조준' 버튼 (누를 때마다 켜고 끔) */
   touchAim = false;
+  /** 원하는 자세 (RC-054): 0 서기 · 1 앉기(C) · 2 엎드리기(Z). 같은 키를 다시 누르면 일어선다, Space·Shift 도 일어서기 */
+  pose = 0;
   /** 시점 회전 배율 — 조준 중 시야각에 맞춰 main 이 매 프레임 정한다 (1 = 그대로) */
   lookScale = 1;
   private rightDown = false;
@@ -123,6 +125,11 @@ export class Input {
 
   /** 키를 한 번 누른 것과 같다 (키보드와 터치 버튼이 함께 쓴다) */
   press(code: string): void {
+    if (code === 'KeyC') this.pose = this.pose === 1 ? 0 : 1;
+    else if (code === 'KeyZ') this.pose = this.pose === 2 ? 0 : 2;
+    else if ((code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight') && this.pose !== 0) {
+      this.pose = 0; // 일어서기만 (서버도 이 틱엔 점프하지 않는다)
+    }
     const a = ACTION_KEYS[code];
     if (a) this.queued.push(a);
     for (const h of this.keyHandlers) h(code);
@@ -173,7 +180,8 @@ export class Input {
   }
 
   get sprint(): boolean {
-    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint;
+    // 터치 막대를 끝까지 민 달리기는 앉거나 엎드려 있으면 무시 — 휴대폰에서도 자세를 유지한 채 움직이게 (RC-054). 일어서려면 같은 버튼·점프
+    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (this.touchSprint && this.pose === 0);
   }
 
   takeActions(): Action[] {

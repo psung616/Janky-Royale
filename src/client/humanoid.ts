@@ -39,6 +39,8 @@ export type Pose = 'ground' | 'fall' | 'chute' | 'dead';
 
 // 팔 IK (ik.ts)
 const _t = new THREE.Vector3();
+/** 엎드렸을 때 팔꿈치로 상체를 드는 각 (라디안) */
+const PRONE_CHEST = 0.42;
 const POLE = new THREE.Vector3(0, 0.25, 1);
 /** 총에서 손이 갈 곳 (총 좌표): 오른손 = 손잡이, 왼손 = 총열 아래 */
 export const GRIP = new THREE.Vector3(0, -0.1, -0.06);
@@ -289,6 +291,11 @@ export class Humanoid {
 
   /** 착지한 뒤 지난 시간(초) — world 가 정한다. LAND_TIME 동안 무릎을 굽혔다 편다 (RC-034) */
   landT = 99;
+  /** 자세 (RC-054): 0 서기 · 1 앉기 · 2 엎드리기 — world 가 매 프레임 정한다 */
+  stance = 0;
+  /** 앉기·엎드리기 정도 0~1 (바꾸는 시간 동안 천천히 — 서버의 enterSec 과 비슷하게) */
+  crouchW = 0;
+  proneW = 0;
   /** 쓰러진 뒤 지난 시간(초) — world 가 정한다 (처음 보는 쓰러진 몸은 큰 값 → 동작 없이 누운 채) */
   deathT = 99;
   private readonly blendJoints: THREE.Object3D[] = [];
@@ -403,6 +410,76 @@ export class Humanoid {
       this.armR.rotation.z -= 0.35 * land;
     }
     this.applyAim(Math.max(-1.2, Math.min(1.2, aimPitch)));
+    this.applyStance(dt, aimPitch);
+  }
+
+  /**
+   * 앉기·엎드리기 (RC-054). 진지한 자세: 앉으면 한쪽 무릎을 꿇고(움직이면 낮게 걷기), 엎드리면 팔꿈치로 상체를 받치고 총을 앞으로 겨눈다.
+   * 몸 전체를 눕히는 회전은 world 가 proneW 로 한다
+   */
+  private applyStance(dt: number, aimPitch: number): void {
+    const toward = (v: number, want: number, sec: number) => (want > v ? Math.min(want, v + dt / sec) : Math.max(want, v - dt / sec));
+    this.crouchW = toward(this.crouchW, this.stance === 1 ? 1 : 0, 0.25);
+    this.proneW = toward(this.proneW, this.stance === 2 ? 1 : 0, this.stance === 2 ? 0.6 : 0.7);
+    const L = this.legL.rotation;
+    const R = this.legR.rotation;
+    const cw = this.crouchW * (1 - this.proneW);
+    if (cw > 0) {
+      const mv = Math.max(0, Math.min(1, this.speed / 1.5));
+      const sw = Math.sin(this.phase) * 0.35 * mv;
+      // 멈춤: 왼발 딛고 오른 무릎 꿇기 / 이동: 두 다리 굽혀 낮게 걷기
+      const lx = -1.4 + 0.4 * mv - sw;
+      const rx = -0.2 - 0.8 * mv + sw;
+      const lk = 1.5 + 0.1 * mv;
+      const rk = 1.9 - 0.3 * mv;
+      L.x += (lx - L.x) * cw;
+      R.x += (rx - R.x) * cw;
+      L.z *= 1 - cw;
+      R.z *= 1 - cw;
+      this.kneeL.rotation.x += (lk - this.kneeL.rotation.x) * cw;
+      this.kneeR.rotation.x += (rk - this.kneeR.rotation.x) * cw;
+      this.hips.position.y -= 0.4 * cw;
+      this.hips.rotation.z *= 1 - cw;
+      this.torso.rotation.x += 0.18 * cw;
+      this.head.rotation.x -= 0.12 * cw; // 숙인 만큼 고개를 들어 앞을 본다
+    }
+    const pw = this.proneW;
+    if (pw <= 0) return;
+    // 엎드림: 다리는 곧게 조금 벌리고(기어갈 때 번갈아 굽힘), 상체는 팔꿈치로 받쳐 든다
+    const crawl = Math.max(0, Math.min(1, this.speed / 0.8));
+    const cs = Math.sin(this.phase * 0.8);
+    const lerp = (a: number, b: number) => a + (b - a) * pw;
+    L.x = lerp(L.x, 0);
+    R.x = lerp(R.x, 0);
+    L.z = lerp(L.z, 0.14 + Math.max(0, cs) * 0.35 * crawl);
+    R.z = lerp(R.z, -0.14 - Math.max(0, -cs) * 0.35 * crawl);
+    this.kneeL.rotation.x = lerp(this.kneeL.rotation.x, Math.max(0, cs) * 0.9 * crawl);
+    this.kneeR.rotation.x = lerp(this.kneeR.rotation.x, Math.max(0, -cs) * 0.9 * crawl);
+    this.hips.position.y = lerp(this.hips.position.y, 0.95);
+    this.hips.rotation.set(lerp(this.hips.rotation.x, 0), lerp(this.hips.rotation.y, 0), lerp(this.hips.rotation.z, 0));
+    const look = Math.max(-0.5, Math.min(0.6, aimPitch));
+    const lift = PRONE_CHEST + look * 0.3;
+    this.torso.rotation.set(lerp(this.torso.rotation.x, -lift), lerp(this.torso.rotation.y, 0), lerp(this.torso.rotation.z, 0));
+    // 머리: 누운 몸에서 앞(진행 방향)을 보도록 크게 든다
+    this.head.rotation.set(lerp(this.head.rotation.x, -(Math.PI / 2 - lift) - look * 0.7), lerp(this.head.rotation.y, 0), 0);
+    if (pw < 0.5) return;
+    const AL = this.armL.rotation;
+    const AR = this.armR.rotation;
+    if (this.held === 'gun') {
+      // 총을 머리 앞·땅 조금 위에 놓고 두 손을 IK 로 (총구 = 진행 방향 + 조준 상하 각)
+      this.aiming = true;
+      this.gun.position.set(-0.12, 0.7, 0.07);
+      this.gun.rotation.set(-(Math.PI / 2 - lift) - look * 0.7, 0, 0);
+      this.gun.updateMatrix();
+      reach(this.armR, this.elbowR, _t.copy(GRIP).applyMatrix4(this.gun.matrix), POLE);
+      reach(this.armL, this.elbowL, _t.copy(FOREGRIP).applyMatrix4(this.gun.matrix), POLE);
+    } else {
+      // 맨손·근접: 팔꿈치를 땅에 대고 팔뚝을 앞으로
+      AL.set(-2.5, 0, -0.35);
+      AR.set(-2.5, 0, 0.35);
+      this.elbowL.rotation.set(-1.3 + Math.max(0, -cs) * 0.5 * crawl, 0, 0);
+      this.elbowR.rotation.set(-1.3 + Math.max(0, cs) * 0.5 * crawl, 0, 0);
+    }
   }
 
   /**

@@ -9,6 +9,7 @@ import economyJson from '../../data/economy.json' with { type: 'json' };
 import brainJson from '../../data/bot_brain.json' with { type: 'json' };
 import typeBrainsJson from '../../data/bot_type_brains.json' with { type: 'json' };
 import { validateBgm } from './music_catalog.ts';
+import { validatePostures, type PostureConfig } from './posture.ts';
 import { loadNet, validateNet, validateTuning, validateTypes, type BotType, type BrainNet, type BrainTuning, type TrainingConfig } from './bot_brain.ts';
 
 export type AmmoType = 'light' | 'heavy' | 'shell';
@@ -53,6 +54,8 @@ export type BuildingKindName = 'house' | 'shop' | 'warehouse' | 'office' | 'apar
 export interface MatchConfig {
   /** 배경음악 선택 (RC-051) — 화면은 /api/status 로 받는다 */
   audio?: { bgm?: Record<string, string> };
+  /** 단계별 기능 스위치 (gear_design.md §10.2) — 덜 된 기능은 꺼 둔다 */
+  features?: { postures?: boolean };
   tickRate: number;
   snapshotRate: number;
   maxPlayers: number;
@@ -105,6 +108,8 @@ export interface MatchConfig {
     headshotMult: number;
     /** 걸어서 올라설 수 있는 턱 높이 */
     stepHeight: number;
+    /** 앉기·엎드리기 수치 (RC-054, posture.ts) */
+    postures?: PostureConfig;
     /** 발밑이 비었을 때 떨어지는 속도 (m/s) */
     fallSpeed: number;
     /** 점프 처음 속도(m/s)와 중력(m/s²) */
@@ -252,6 +257,7 @@ export function validateData(d: GameData): string[] {
   const errors: string[] = [];
   const kinds = { weapon: d.items.weapons, ammo: d.items.ammo, armor: d.items.armor, heal: d.items.heals, melee: d.items.melee } as Record<string, Record<string, unknown>>;
   errors.push(...validateBgm(d.match.audio?.bgm));
+  errors.push(...validatePostures(d.match.player.postures));
   if (!d.items.melee[FISTS]) errors.push('melee.fists(주먹) 정의 없음');
   if (d.items.spawnWeights[`melee:${FISTS}`]) errors.push('주먹은 바닥에 스폰되면 안 됨');
   for (const [id, w] of Object.entries(d.items.melee)) if (w.range <= 0 || w.interval <= 0 || w.arc <= 0) errors.push(`melee ${id}: 수치 오류`);

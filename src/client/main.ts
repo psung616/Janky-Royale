@@ -13,6 +13,7 @@ import { DATA } from '../core/data.ts';
 import { generateMap, hasLineOfSight, raycast, rayCylinder, type MapData } from '../core/map.ts';
 import { LEAVE_WEAPON, type EndReason, type Item } from '../core/match.ts';
 import { stepBody, type Body } from '../core/movement.ts';
+import { poseDims, posturesOn, resolvePose } from '../core/posture.ts';
 import { LIFE_CODES, MAX_PITCH, PLAYER_FIELDS, PROTOCOL_VERSION, type LobbyInfo, type LobbyPlayer, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
 import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
@@ -66,6 +67,7 @@ interface Pending {
   sprint: boolean;
   healing: boolean;
   jump: boolean;
+  pose: number;
 }
 
 interface GameState {
@@ -193,6 +195,16 @@ let lastFrame = performance.now();
 let viewMode: ViewMode = localStorage.getItem(VIEW_KEY) === 'first' ? 'first' : 'third';
 let myMoveSpeed = 0;
 let lastMyPos: { x: number; z: number } | null = null;
+/** 내 자세 (예측, RC-054). 서버 값(SelfState.pose)으로 보정 */
+let myPose = 0;
+let shownPose = -1;
+/** 터치 앉기·엎드림 버튼 켜짐 표시 */
+function updatePoseHud(pose: number): void {
+  if (pose === shownPose) return;
+  shownPose = pose;
+  document.querySelector('#touch .t-crouch')?.classList.toggle('on', pose === 1);
+  document.querySelector('#touch .t-prone')?.classList.toggle('on', pose === 2);
+}
 
 function getWorld(): World {
   world ??= new World(canvas, DATA);
@@ -565,8 +577,8 @@ function showResults(winner: number | null, rows: ResultRow[], reason: EndReason
 function parseSnap(s: Snapshot): ParsedSnap {
   const players: ParsedSnap['players'] = new Map();
   for (let i = 0; i + PLAYER_FIELDS <= s.p.length; i += PLAYER_FIELDS) {
-    const [id, x, z, alt, yaw, hp, life, weapon, armor, pitch] = s.p.slice(i, i + PLAYER_FIELDS) as number[] as [number, number, number, number, number, number, number, number, number, number];
-    players.set(id, { id, x, z, alt, yaw, hp, life, weapon, armor, pitch });
+    const [id, x, z, alt, yaw, hp, life, weapon, armor, pitch, pose] = s.p.slice(i, i + PLAYER_FIELDS) as number[] as [number, number, number, number, number, number, number, number, number, number, number];
+    players.set(id, { id, x, z, alt, yaw, hp, life, weapon, armor, pitch, pose });
   }
   const zz = s.zone;
   return {
@@ -687,7 +699,7 @@ function handleSnap(s: Snapshot): void {
         const victim = g.snaps.at(-1)?.players.get(e.id);
         if (e.by === g.you && e.id !== g.you) {
           // 머리 명중 추정: 방금 내 사격의 탄착점 높이 (서버 사건에는 머리 여부가 없다)
-          const head = !!victim && !!lastMyShot && performance.now() - lastMyShot.at < 400 && isHeadHit(lastMyShot.y1, victim.alt, DATA.match.player.headHeight);
+          const head = !!victim && !!lastMyShot && performance.now() - lastMyShot.at < 400 && isHeadHit(lastMyShot.y1, victim.alt, poseDims(DATA.match.player, victim.pose).head);
           hud.hitMarker(head ? 'head' : 'body');
           sound.play(head ? 'hit-head' : 'hit');
           if (fxSettings.dmgNumbers && victim) hud.addDamage(victim.x, victim.alt + 2.05, victim.z, e.dmg, head);
@@ -761,6 +773,8 @@ function handleSnap(s: Snapshot): void {
       const prev = g.body;
       const body: Body = { life, x: sp.x, z: sp.z, alt: sp.alt, vy: s.me.vy };
       g.pending = g.pending.filter((p) => p.seq > s.me!.ack);
+      // 자세 보정 (RC-054): 확인 안 된 입력이 없으면 서버 자세, 있으면 그 마지막 예측 자세
+      myPose = g.pending.at(-1)?.pose ?? s.me.pose ?? 0;
       if (life === 'ground' || life === 'air') {
         for (const p of g.pending) stepBody(body, p, g.map, DATA.match.player, 1 / DATA.match.tickRate);
       }
@@ -943,12 +957,13 @@ function crosshairAim(g: GameState, w: World, view: { x: number; z: number; alt:
   let t = raycast(g.map, cam.x, cam.y, cam.z, aimDir.x, aimDir.y, aimDir.z, 400);
   for (const p of lastInterp.values()) {
     if (p.id === g.you || p.life !== 2) continue;
-    const tc = rayCylinder(cam.x, cam.y, cam.z, aimDir.x, aimDir.y, aimDir.z, p.x, p.z, pl.radius, p.alt, p.alt + pl.height);
+    const tc = rayCylinder(cam.x, cam.y, cam.z, aimDir.x, aimDir.y, aimDir.z, p.x, p.z, pl.radius, p.alt, p.alt + poseDims(pl, p.pose).height);
     if (tc < t) t = tc;
   }
   // 카메라 바로 앞이 막혀 있으면(벽에 붙음) 광선 위 몇 m 앞을 목표로
   if (t < CAMERA.nearAimFallback) t = CAMERA.nearAimPoint;
-  const eye = { x: view.x, y: view.alt + pl.eyeHeight, z: view.z };
+  // 총알은 서버처럼 내 자세 눈높이에서 나간다 (RC-054) — 서 있는 눈높이로 재면 앉거나 엎드렸을 때 조준점보다 아래에 맞음
+  const eye = { x: view.x, y: view.alt + poseDims(pl, myPose).eye, z: view.z };
   const hit = { x: cam.x + aimDir.x * t, y: cam.y + aimDir.y * t, z: cam.z + aimDir.z * t };
   if (Math.hypot(hit.x - eye.x, hit.z - eye.z) < CAMERA.nearAimFallback) {
     setCrosshairBlocked(false);
@@ -975,10 +990,19 @@ function sendInput(g: GameState): void {
   const act = input.takeActions();
   const seq = ++g.seq;
   const aim = g.aim ?? { yaw: input.yaw, pitch: input.pitch };
-  net.send({ t: 'input', seq, mx, mz, yaw: aim.yaw, pitch: aim.pitch, fire: input.fire, sprint: input.sprint, ...(act.length ? { act } : {}) });
   const b = g.body;
+  // 자세 (RC-054): 서버와 같은 규칙(resolvePose)으로 미리 정해 예측에 쓴다. 달리기 = 일어서기
+  const postures = posturesOn(DATA.match);
+  // 달리기·기능 꺼짐·땅이 아님(수송기·강하·사망) → 원하는 자세도 지운다 (다음 착지·다음 경기로 남지 않게)
+  if (input.sprint || !postures || b?.life !== 'ground') input.pose = 0;
+  const jumpKey = act.includes('jump');
+  const onGround = b?.life === 'ground' && (b.vy ?? 0) === 0;
+  const pose = resolvePose(myPose, input.pose, { enabled: postures, onGround, sprint: input.sprint, jump: jumpKey });
+  const jump = jumpKey && pose === 0 && myPose === 0;
+  myPose = pose;
+  net.send({ t: 'input', seq, mx, mz, yaw: aim.yaw, pitch: aim.pitch, fire: input.fire, sprint: input.sprint, ...(act.length ? { act } : {}), ...(input.pose ? { pose: input.pose } : {}) });
   if (b && (b.life === 'ground' || b.life === 'air')) {
-    const p: Pending = { seq, mx, mz, sprint: input.sprint, healing: (g.me?.heal ?? 0) > 0, jump: act.includes('jump') };
+    const p: Pending = { seq, mx, mz, sprint: input.sprint, healing: (g.me?.heal ?? 0) > 0, jump, pose };
     g.prevPos = { x: b.x, z: b.z, alt: b.alt };
     stepBody(b, p, g.map, DATA.match.player, dt);
     g.pending.push(p);
@@ -1072,7 +1096,9 @@ function playFootsteps(g: GameState, list: RenderPlayer[], dt: number): void {
     const len = stepLength(Math.max(1, speed));
     if (st.acc >= len) {
       st.acc = 0;
-      sound.play(`step-${surfaceAt(g.map, p.x, p.z, p.alt)}` as Sfx, p.id === g.you ? 0 : soundAt(p.x, p.z));
+      // 앉으면 작게, 엎드리면 거의 안 들린다 (RC-054)
+      const gain = poseDims(DATA.match.player, p.pose).footstepMul;
+      sound.play(`step-${surfaceAt(g.map, p.x, p.z, p.alt)}` as Sfx, p.id === g.you ? 0 : soundAt(p.x, p.z), gain);
     }
     stepAcc.set(p.id, st);
   }
@@ -1115,7 +1141,7 @@ function frame(now: number): void {
     const mine = list.find((p) => p.id === g.you);
     // 몸·머리·총은 실제로 총알이 나가는 방향(3인칭은 조준점 기준으로 다시 잰 각)을 바라본다
     const aim = g.aim ?? { yaw: input.yaw, pitch: input.pitch };
-    if (mine) Object.assign(mine, { x: view.x, z: view.z, alt: view.alt, yaw: aim.yaw, pitch: aim.pitch, life: view.life });
+    if (mine) Object.assign(mine, { x: view.x, z: view.z, alt: view.alt, yaw: aim.yaw, pitch: aim.pitch, life: view.life, pose: myPose });
   }
   playFootsteps(g, list, dt);
   const meAliveNow = g.you !== null && !!g.body && g.body.life !== 'dead';
@@ -1137,6 +1163,12 @@ function frame(now: number): void {
     if (input.fire && !prevFire && b.life === 'ground' && w && w.mag === 0) sound.play('dry');
     prevFire = input.fire;
   }
+  // 내 카메라 높이: 자세 눈높이로 부드럽게 (바꾸는 시간 동안, RC-054)
+  const pcfg = DATA.match.player;
+  const onFoot = meAliveNow && g.body!.life === 'ground';
+  const wantDrop = onFoot ? pcfg.eyeHeight - poseDims(pcfg, myPose).eye : 0;
+  w.viewDrop += (wantDrop - w.viewDrop) * Math.min(1, dt * 7);
+  updatePoseHud(onFoot ? myPose : 0);
   w.updatePlayers(dt, list, g.you, HELD, firstPerson);
   const myHeldIdx = g.you !== null ? latest?.players.get(g.you)?.weapon : undefined;
   w.setViewModel(firstPerson, myHeldIdx !== undefined && myHeldIdx >= 0 ? (HELD[myHeldIdx] ?? null) : null);

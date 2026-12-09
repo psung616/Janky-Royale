@@ -166,13 +166,14 @@ export class Sound {
   }
 
   /** at: 숫자면 거리(m), 객체면 거리 + 좌우. 멀면 생략 */
-  play(sfx: Sfx, at: number | SoundPos = 0): void {
+  /** gain: 추가 음량 배율 (앉아 걷는 발소리 등, RC-054) */
+  play(sfx: Sfx, at: number | SoundPos = 0, gain = 1): void {
     const ctx = this.ctx;
     const bus = this.sfxBus;
     if (!ctx || !bus || !this.noise || this.volume <= 0) return;
     const dist = typeof at === 'number' ? at : at.dist;
     const pan = typeof at === 'number' ? 0 : at.pan;
-    const vol = distGain(dist);
+    const vol = distGain(dist) * gain;
     if (vol < 0.03) return;
     if (this.voices >= MAX_VOICES) return;
     this.voices++;
