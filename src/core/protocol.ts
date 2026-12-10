@@ -2,14 +2,14 @@
  * 서버 ↔ 클라이언트 메시지 (JSON over WebSocket).
  * 서버 권위: 클라이언트는 입력만 보내고, 서버가 상태 스냅숏과 이벤트를 보낸다.
  */
-import type { Action, EndReason, GameEvent, InvRequest, InvSlot, Item, ItemKind, Match, Player, Ufo } from './match.ts';
+import type { Action, EndReason, GameEvent, InvRequest, InvSlot, Item, ItemKind, Match, Player, Ufo, Vehicle } from './match.ts';
 import { ACTIONS, aliveCount, heldId } from './match.ts';
 import type { LifeState } from './movement.ts';
 import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 import { effectsOf } from './gear.ts';
 
-export const PROTOCOL_VERSION = 23;
+export const PROTOCOL_VERSION = 24;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -139,6 +139,8 @@ export interface SelfState {
   vy: number;
   /** 서버가 정한 내 자세 (예측 보정용, RC-054) */
   pose: number;
+  /** 타고 있는 차 (RC-085 V1b): [차 id, 자리, x, z, y, yaw, speed] — 운전자 예측 보정용(반올림 안 함) */
+  veh?: [number, number, number, number, number, number, number];
 }
 
 export interface Snapshot {
@@ -151,6 +153,8 @@ export interface Snapshot {
   zone: number[];
   /** 플레이어마다 PLAYER_FIELDS 개씩 평탄화: id, x, z, alt, yaw, hp, life, weapon, armorLevel, pitch(조준 상하 각 — 캐릭터 머리·총 방향 표시용), pose(0 서기·1 앉기·2 엎드리기, RC-054) */
   p: number[];
+  /** 지난 스냅숏 뒤 바뀐 차만 (RC-085): 차마다 VEH_FIELDS 개 — vehRow. 없어진 차는 vehBoom 사건으로 */
+  v?: number[];
   ev: GameEvent[];
   me?: SelfState;
 }
@@ -171,7 +175,7 @@ export type ServerMsg =
   | { t: 'error'; message: string }
   | ({ t: 'lobby' } & LobbyInfo)
   /** ufos = 이미 보낸 UFO 보급상자 (경기 중에 들어온 사람·관전자용, RC-072) */
-  | { t: 'start'; seed: number; roster: RosterInfo[]; items: Item[]; you: number | null; plane: [number, number, number, number]; ufos?: Ufo[] }
+  | { t: 'start'; seed: number; roster: RosterInfo[]; items: Item[]; you: number | null; plane: [number, number, number, number]; ufos?: Ufo[]; vehicles?: number[] }
   | Snapshot
   | { t: 'end'; winner: number | null; reason: EndReason; results: ResultRow[] }
   /** 경기 보상 (회원에게만, end 바로 뒤): 이번에 받은 코인과 내역, 새 잔액 */
@@ -184,6 +188,25 @@ export type ServerMsg =
   | { t: 'notice'; message: string };
 
 export const PLAYER_FIELDS = 12;
+/** 차 한 대: id, 종류 번호(match.vehicles.kinds 순서), x, z, y, yaw, speed, hp, 운전자 id(0 = 빔), 동승자 id(0 = 빔) */
+export const VEH_FIELDS = 10;
+
+/** 차종 번호표 (kinds 의 키 순서) */
+export function vehicleKinds(m: Pick<Match, 'data'>): string[] {
+  return Object.keys(m.data.match.vehicles?.kinds ?? {});
+}
+
+function vehRow(m: Match, v: Vehicle): number[] {
+  return [v.id, vehicleKinds(m).indexOf(v.kind), r2(v.x), r2(v.z), r2(v.y), Math.round(v.yaw * 1000) / 1000, r2(v.speed), Math.ceil(Math.max(0, v.hp)), v.seats[0] ?? 0, v.seats[1] ?? 0];
+}
+
+/** 시작 메시지용: 지금 있는 차 전부 */
+export function vehicleList(m: Match): number[] {
+  return m.vehicles.flatMap((v) => vehRow(m, v));
+}
+
+/** 차마다 마지막으로 스냅숏에 실어 보낸 값 — 바뀐 차만 다시 보낸다 (멈춘 차는 0바이트) */
+const sentVeh = new WeakMap<Vehicle, string>();
 export const LIFE_CODES: readonly LifeState[] = ['plane', 'air', 'ground', 'dead'];
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
@@ -236,6 +259,14 @@ export function buildSnapshot(m: Match, events: GameEvent[]): Omit<Snapshot, 'me
       gearFxBits(m, pl),
     );
   }
+  const v: number[] = [];
+  for (const veh of m.vehicles) {
+    const row = vehRow(m, veh);
+    const key = row.join(',');
+    if (sentVeh.get(veh) === key) continue;
+    sentVeh.set(veh, key);
+    v.push(...row);
+  }
   return {
     t: 'snap',
     time: r2(m.time),
@@ -244,12 +275,15 @@ export function buildSnapshot(m: Match, events: GameEvent[]): Omit<Snapshot, 'me
     plane: [r2(m.plane.x), r2(m.plane.z), r2(m.plane.t / m.plane.duration)],
     zone: [r2(z.x), r2(z.z), r2(z.r), r2(tx), r2(tz), r2(tr), z.stage === 'wait' ? 0 : z.stage === 'shrink' ? 1 : 2, r2(z.timer), z.phase],
     p,
+    ...(v.length ? { v } : {}),
     ev: events,
   };
 }
 
-export function selfState(p: Player, ack: number): SelfState {
+export function selfState(p: Player, ack: number, m?: Match): SelfState {
+  const veh = m && p.vehicle !== null ? m.vehicles.find((x) => x.id === p.vehicle) : undefined;
   return {
+    ...(veh ? { veh: [veh.id, p.seat, veh.x, veh.z, veh.y, veh.yaw, veh.speed] as [number, number, number, number, number, number, number] } : {}),
     ack,
     // 효과용 상태(탄 걸림 남은 발 수·고장 탄창 등)는 보내지 않는다 — 정체만
     weapons: p.weapons.map((w) =>

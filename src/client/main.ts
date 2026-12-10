@@ -14,9 +14,11 @@ import { effectsOf, moveMods, traitDisplayName } from '../core/gear.ts';
 import { generateMap, hasLineOfSight, raycast, rayCylinder, terrainAt, terrainBlocks, type MapData } from '../core/map.ts';
 import { LEAVE_WEAPON, type EndReason, type Item, type Ufo } from '../core/match.ts';
 import { stepBody, type Body } from '../core/movement.ts';
+import { seatPos, stepVehicle, type VehicleBody, type VehicleKindConfig } from '../core/vehicle.ts';
+import type { RenderVehicle } from './vehicles.ts';
 import { poseDims, posturesOn, resolvePose } from '../core/posture.ts';
 import { bodyCapsules, hitboxConfig, rayBody, type Capsule } from '../core/hitbox.ts';
-import { cleanRoomCode, LIFE_CODES, MAX_PITCH, PLAYER_FIELDS, PROTOCOL_VERSION, type JoinIntent, type LobbyInfo, type LobbyPlayer, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
+import { cleanRoomCode, LIFE_CODES, MAX_PITCH, PLAYER_FIELDS, PROTOCOL_VERSION, VEH_FIELDS, vehicleKinds, type JoinIntent, type LobbyInfo, type LobbyPlayer, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
 import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
 import { clientInfo, isTouch, registerServiceWorker } from './platform.ts';
@@ -77,7 +79,27 @@ const HELD: HeldInfo[] = weaponIndex({ data: DATA }).map((id) => {
   if (gun) return { kind: 'gun', id, color: gun.color };
   return { kind: id === 'fists' ? 'fists' : 'melee', id, color: DATA.items.melee[id]!.color };
 });
-const weaponName = (id: string | null) => (id ? (DATA.items.weapons[id]?.name ?? DATA.items.melee[id]?.name ?? id) : '');
+const weaponName = (id: string | null) => (id ? (DATA.items.weapons[id]?.name ?? DATA.items.melee[id]?.name ?? DATA.match.vehicles?.kinds[id]?.name ?? id) : '');
+
+// ---- 병맛 차량 (RC-085 V1b) ----
+/** 화면이 아는 차 한 대 (스냅숏 기준) — seats = [운전자 id, 동승자 id] (0 = 빔) */
+interface VehSnap extends RenderVehicle {
+  seats: [number, number];
+}
+const VEH_KINDS = vehicleKinds({ data: DATA });
+const vehKindOf = (kind: string | undefined): VehicleKindConfig | undefined => (kind ? DATA.match.vehicles?.kinds[kind] : undefined);
+/** 3인칭 카메라를 차에 타면 이만큼 더 뒤로(m) */
+const RIDE_CAM_DIST = 1.4;
+function applyVehRows(map: Map<number, VehSnap>, rows: number[] | undefined): void {
+  if (!rows) return;
+  for (let i = 0; i + VEH_FIELDS <= rows.length; i += VEH_FIELDS) {
+    const [id, ki, x, z, y, yaw, speed, hp, s0, s1] = rows.slice(i, i + VEH_FIELDS) as [number, number, number, number, number, number, number, number, number, number];
+    map.set(id, { id, kind: VEH_KINDS[ki] ?? '', x, z, y, yaw, speed, hp, seats: [s0, s1] });
+  }
+}
+const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+/** 보간된 차 (frame 마다) */
+let lastVeh = new Map<number, VehSnap>();
 /** 무기별 총소리 (RC-031) */
 const shotSfx = (w: string): Sfx => (['pistol', 'smg', 'rifle', 'shotgun', 'sniper'].includes(w) ? (`shot-${w}` as Sfx) : 'shot-rifle');
 
@@ -88,6 +110,8 @@ interface ParsedSnap {
   plane: { x: number; z: number; t: number };
   zone: { x: number; z: number; r: number; toX: number; toZ: number; toR: number; stage: number; timer: number; phase: number };
   players: Map<number, Omit<RenderPlayer, 'color'> & { hp: number }>;
+  /** 이 시각의 차 전부 (바뀐 차만 오므로 앞 스냅숏에서 이어받아 채운다) */
+  vehicles: Map<number, VehSnap>;
 }
 
 interface Pending {
@@ -138,6 +162,13 @@ interface GameState {
   smoothZ: number;
   /** 마지막 입력 틱 직전 내 위치 — 틱(30Hz) 사이를 화면 프레임마다 이어 그린다 (RC-029, 낙하·이동 끊김 방지) */
   prevPos: { x: number; z: number; alt: number } | null;
+  /** 시작 메시지의 차 목록 (첫 스냅숏 전) */
+  vehBase: Map<number, VehSnap>;
+  /** 내가 탄 차와 자리 (서버 확인 기준) */
+  ride: { id: number; seat: number } | null;
+  /** 운전 중 예측하는 차 (서버와 같은 stepVehicle) · 직전 틱 상태(틱 사이 보간) */
+  drive: VehicleBody | null;
+  prevDrive: VehicleBody | null;
 }
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -793,6 +824,7 @@ function parseSnap(s: Snapshot): ParsedSnap {
     plane: { x: s.plane[0], z: s.plane[1], t: s.plane[2] },
     zone: { x: zz[0]!, z: zz[1]!, r: zz[2]!, toX: zz[3]!, toZ: zz[4]!, toR: zz[5]!, stage: zz[6]!, timer: zz[7]!, phase: zz[8]! },
     players,
+    vehicles: new Map(),
   };
 }
 
@@ -822,7 +854,13 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
     smoothX: 0,
     prevPos: null,
     smoothZ: 0,
+    vehBase: new Map(),
+    ride: null,
+    drive: null,
+    prevDrive: null,
   };
+  applyVehRows(game.vehBase, msg.vehicles);
+  lastVeh = new Map(game.vehBase);
   const [x0, z0, x1, z1] = msg.plane;
   input.yaw = Math.atan2(x1 - x0, z1 - z0);
   const w = getWorld();
@@ -876,6 +914,9 @@ function handleSnap(s: Snapshot): void {
   if (before && before.toR >= before.r - 0.5 && ps.zone.toR < ps.zone.r - 0.5 && ps.zone.stage === 0) {
     hud.showNotice('<i class="zone">첫 안전 구역이 표시되었습니다 (지도 M)</i>');
   }
+  ps.vehicles = new Map(g.snaps.at(-1)?.vehicles ?? g.vehBase);
+  applyVehRows(ps.vehicles, s.v);
+  for (const e of s.ev) if (e.e === 'vehBoom') ps.vehicles.delete(e.veh);
   g.snaps.push(ps);
   if (g.snaps.length > 40) g.snaps.shift();
   g.lastSnapTime = ps.time;
@@ -969,8 +1010,8 @@ function handleSnap(s: Snapshot): void {
         hud.addKill({
           killer: e.killer && !leave ? feedName(e.killer) : null,
           victim: feedName(e.victim),
-          weaponId: leave ? LEAVE_WEAPON : e.killer ? e.weapon : null,
-          weaponName: leave ? '나감' : e.killer ? (weapon ?? '') : '자기장',
+          weaponId: leave ? LEAVE_WEAPON : e.killer || vehKindOf(e.weapon ?? undefined) ? e.weapon : null,
+          weaponName: leave ? '나감' : e.killer || vehKindOf(e.weapon ?? undefined) ? (weapon ?? '') : '자기장',
           head: e.head === true,
           mine: e.killer === g.you && e.victim !== g.you ? 'kill' : e.victim === g.you ? 'death' : null,
         });
@@ -1009,6 +1050,23 @@ function handleSnap(s: Snapshot): void {
       case 'heal':
         if (e.id === g.you) sound.play('heal');
         break;
+      case 'vehEnter':
+      case 'vehExit': {
+        const sp = g.snaps.at(-1)?.players.get(e.id);
+        sound.play('mount', e.id === g.you ? 0 : sp ? soundAt(sp.x, sp.z, sp.alt + 0.5) : 60);
+        break;
+      }
+      case 'vehHit': {
+        const v = ps.vehicles.get(e.veh);
+        if (v) sound.play('clang', soundAt(v.x, v.z, v.y + 0.6), 0.5);
+        if (e.by === g.you) hud.hitMarker('limb');
+        break;
+      }
+      case 'vehBoom':
+        world?.explode(e.x, e.y, e.z);
+        world?.vehicles.wreck(e.veh, e.x, e.y, e.z);
+        sound.play('boom', soundAt(e.x, e.z, e.y + 0.5));
+        break;
       case 'ufo':
         // UFO 보급상자 (RC-072): 안내 + 지도 표시, 위치는 시각으로 계산
         g.ufos.push({ ...e.ufo });
@@ -1040,11 +1098,50 @@ function handleSnap(s: Snapshot): void {
       g.pending = g.pending.filter((p) => p.seq > s.me!.ack);
       // 자세 보정 (RC-054): 확인 안 된 입력이 없으면 서버 자세, 있으면 그 마지막 예측 자세
       myPose = g.pending.at(-1)?.pose ?? s.me.pose ?? 0;
-      if (life === 'ground' || life === 'air') {
-        for (const p of g.pending) stepBody(body, p, g.map, DATA.match.player, 1 / DATA.match.tickRate);
+      // 차 (RC-085): 운전자는 서버의 차 상태에서 확인 안 된 입력을 다시 몰아 본다(stepVehicle), 동승자는 서버 자리 그대로
+      const mv = s.me.veh;
+      const vk = mv ? vehKindOf(ps.vehicles.get(mv[0])?.kind) : undefined;
+      g.ride = mv && vk ? { id: mv[0], seat: mv[1] } : null;
+      if (mv && vk) {
+        myPose = vk.seatsAt[mv[1]]?.pose ?? 0;
+        if (mv[1] === 0) {
+          const drv: VehicleBody = { x: mv[2], z: mv[3], y: mv[4], yaw: mv[5], speed: mv[6] };
+          for (const p of g.pending) stepVehicle(drv, p.mx, p.mz, g.map, vk, 1 / DATA.match.tickRate);
+          // 직전 틱 상태도 같이 옮겨 틱 사이 보간이 튀지 않게
+          if (g.drive && g.prevDrive) {
+            g.prevDrive.x += drv.x - g.drive.x;
+            g.prevDrive.z += drv.z - g.drive.z;
+            g.prevDrive.y += drv.y - g.drive.y;
+            g.prevDrive.yaw += wrapAngle(drv.yaw - g.drive.yaw);
+          } else g.prevDrive = null;
+          g.drive = drv;
+          const q = seatPos(drv, vk, 0);
+          body.x = q.x;
+          body.z = q.z;
+          body.alt = q.alt;
+        } else {
+          g.drive = null;
+          g.prevDrive = null;
+          // 동승자: 입력 틱(sendInput)과 같은 시점 — 보간된 차의 자리 (서버 최신 자리를 쓰면 두 시점을 오가며 흔들림)
+          const v = lastVeh.get(mv[0]) ?? ps.vehicles.get(mv[0]);
+          if (v) {
+            const q = seatPos(v, vk, mv[1]);
+            body.x = q.x;
+            body.z = q.z;
+            body.alt = q.alt;
+          }
+        }
+        body.vy = 0;
+      } else {
+        g.drive = null;
+        g.prevDrive = null;
+        if (life === 'ground' || life === 'air') {
+          for (const p of g.pending) stepBody(body, p, g.map, DATA.match.player, 1 / DATA.match.tickRate);
+        }
       }
-      // 작은 오차는 화면에서 부드럽게 흡수
-      if (prev && prev.life === body.life) {
+      // 작은 오차는 화면에서 부드럽게 흡수 (동승자는 보정할 예측이 없음 — 건너뜀)
+      const passenger = !!mv && mv[1] !== 0;
+      if (prev && prev.life === body.life && !passenger) {
         const ex = prev.x - body.x;
         const ez = prev.z - body.z;
         if (ex * ex + ez * ez < 4) {
@@ -1053,7 +1150,9 @@ function handleSnap(s: Snapshot): void {
         }
       }
       // 보정으로 옮겨진 만큼 직전 위치도 옮겨 틱 사이 보간이 튀지 않게 (가로 오차는 위 smooth 가 흡수)
-      if (prev && g.prevPos && prev.life === body.life) {
+      if (passenger) {
+        // 직전 위치는 그대로 (틱 사이 보간이 이어지게)
+      } else if (prev && g.prevPos && prev.life === body.life) {
         g.prevPos.x += body.x - prev.x;
         g.prevPos.z += body.z - prev.z;
         g.prevPos.alt += body.alt - prev.alt;
@@ -1310,6 +1409,40 @@ function sendInput(g: GameState): void {
   const seq = ++g.seq;
   const aim = g.aim ?? { yaw: input.yaw, pitch: input.pitch };
   const b = g.body;
+  // 차에 탔으면 (RC-085): 자세는 자리 자세, 걷기 예측 대신 차 예측(운전) 또는 보간된 차의 자리(동승)
+  if (g.ride && b?.life === 'ground') {
+    const ride = g.ride;
+    const vk = vehKindOf(g.snaps.at(-1)?.vehicles.get(ride.id)?.kind);
+    input.pose = 0;
+    const pose = vk?.seatsAt[ride.seat]?.pose ?? 0;
+    myPose = pose;
+    net.send({ t: 'input', seq, mx, mz, yaw: aim.yaw, pitch: aim.pitch, fire: input.fire, sprint: false, ...(act.length ? { act } : {}), ...(g.snaps.length ? { vt: Math.round(renderTime(g) * 1000) / 1000 } : {}) });
+    g.prevPos = { x: b.x, z: b.z, alt: b.alt };
+    if (vk && ride.seat === 0 && g.drive) {
+      g.prevDrive = { ...g.drive };
+      const r = stepVehicle(g.drive, mx, mz, g.map, vk, dt);
+      if (r.crash > vk.crashMinSpeed) {
+        sound.play('crash');
+        world?.kick();
+      }
+      const q = seatPos(g.drive, vk, 0);
+      b.x = q.x;
+      b.z = q.z;
+      b.alt = q.alt;
+    } else if (vk) {
+      const v = lastVeh.get(ride.id);
+      if (v) {
+        const q = seatPos(v, vk, ride.seat);
+        b.x = q.x;
+        b.z = q.z;
+        b.alt = q.alt;
+      }
+    }
+    b.vy = 0;
+    g.pending.push({ seq, mx, mz, sprint: false, healing: false, jump: false, pose, yaw: aim.yaw, picking: false });
+    if (g.pending.length > 120) g.pending.shift();
+    return;
+  }
   // 자세 (RC-054): 서버와 같은 규칙(resolvePose)으로 미리 정해 예측에 쓴다. 달리기 = 일어서기
   const postures = posturesOn(DATA.match);
   // 달리기·기능 꺼짐·땅이 아님(수송기·강하·사망) → 원하는 자세도 지운다 (다음 착지·다음 경기로 남지 않게)
@@ -1320,7 +1453,7 @@ function sendInput(g: GameState): void {
   const jump = jumpKey && pose === 0 && myPose === 0;
   myPose = pose;
   net.send({ t: 'input', seq, mx, mz, yaw: aim.yaw, pitch: aim.pitch, fire: input.fire, sprint: input.sprint, ...(act.length ? { act } : {}), ...(input.pose ? { pose: input.pose } : {}), ...(g.snaps.length ? { vt: Math.round(renderTime(g) * 1000) / 1000 } : {}) });
-  if (act.includes('attack')) predictSwing(g);
+  if (act.includes('attack') && !g.ride) predictSwing(g);
   if (b && (b.life === 'ground' || b.life === 'air')) {
     // 들고 있는 총·헬멧·조끼·신발의 이동 효과 — 서버 playerMoveMods 와 같은 moveMods (RC-064·065)
     const me = g.me;
@@ -1359,6 +1492,12 @@ function interpolated(g: GameState): Map<number, Omit<RenderPlayer, 'color'> & {
   const k = b.time > a.time ? Math.min(1, Math.max(0, (rt - a.time) / (b.time - a.time))) : 0;
   // 수송기도 보간 (RC-029: 15Hz 스냅숏 그대로 쓰면 비행기·카메라가 끊겨 보였다)
   lastPlane = { x: a.plane.x + (b.plane.x - a.plane.x) * k, z: a.plane.z + (b.plane.z - a.plane.z) * k, t: b.plane.t };
+  const veh = new Map<number, VehSnap>();
+  for (const [id, vb] of b.vehicles) {
+    const va = a.vehicles.get(id) ?? vb;
+    veh.set(id, { ...vb, x: va.x + (vb.x - va.x) * k, z: va.z + (vb.z - va.z) * k, y: va.y + (vb.y - va.y) * k, yaw: va.yaw + wrapAngle(vb.yaw - va.yaw) * k, speed: va.speed + (vb.speed - va.speed) * k });
+  }
+  lastVeh = veh;
   const out = new Map<number, Omit<RenderPlayer, 'color'> & { hp: number }>();
   for (const [id, pb] of b.players) {
     const pa = a.players.get(id) ?? pb;
@@ -1381,6 +1520,15 @@ function viewTarget(): { x: number; z: number; alt: number; yaw: number; life: n
     if (b.life === 'plane') {
       const s = g.snaps.at(-1);
       return { x: lastPlane?.x ?? s?.plane.x ?? 0, z: lastPlane?.z ?? s?.plane.z ?? 0, alt: DATA.match.plane.altitude, yaw: input.yaw, life: 0 };
+    }
+    // 동승자 (RC-086): 매 프레임 보간된 차의 자리 그대로 (입력 틱에 맞춰 옮기면 프레임마다 걸음이 고르지 않음)
+    if (g.ride && g.ride.seat !== 0 && b.life === 'ground') {
+      const v = lastVeh.get(g.ride.id);
+      const vk = vehKindOf(v?.kind);
+      if (v && vk) {
+        const q = seatPos(v, vk, g.ride.seat);
+        return { x: q.x, z: q.z, alt: q.alt, yaw: input.yaw, life: LIFE_CODES.indexOf('ground') };
+      }
     }
     // 틱 사이 비율만큼 직전 위치 → 지금 위치로 (한 틱 = 33ms 늦게 보이는 대신 매 프레임 부드럽게)
     const pp = g.prevPos;
@@ -1459,6 +1607,7 @@ function frame(now: number): void {
     sound.setLoop('engine', 0);
     sound.setLoop('wind', 0);
     sound.setLoop('ufo', 0);
+    sound.setLoop('cart', 0);
     return;
   }
 
@@ -1490,7 +1639,32 @@ function frame(now: number): void {
     const aim = g.aim ?? { yaw: input.yaw, pitch: input.pitch };
     if (mine) Object.assign(mine, { x: view.x, z: view.z, alt: view.alt, yaw: aim.yaw, pitch: aim.pitch, life: view.life, pose: myPose });
   }
-  playFootsteps(g, list, dt);
+  // 차 (RC-085): 내가 모는 차는 예측 위치(틱 사이 보간 + 보정 흡수), 나머지는 보간. 탄 사람은 자리 표시
+  const vlist: VehSnap[] = [];
+  let myCart: VehSnap | null = null;
+  for (const v of lastVeh.values()) {
+    if (g.drive && g.ride?.seat === 0 && g.ride.id === v.id) {
+      const pd = g.prevDrive ?? g.drive;
+      const k = Math.min(1, g.acc * DATA.match.tickRate);
+      myCart = { ...v, x: pd.x + (g.drive.x - pd.x) * k + g.smoothX, z: pd.z + (g.drive.z - pd.z) * k + g.smoothZ, y: pd.y + (g.drive.y - pd.y) * k, yaw: pd.yaw + wrapAngle(g.drive.yaw - pd.yaw) * k, speed: g.drive.speed };
+      vlist.push(myCart);
+    } else vlist.push(v);
+  }
+  for (const v of vlist) {
+    v.seats.forEach((pid, seat) => {
+      if (!pid) return;
+      const rp = list.find((p) => p.id === pid);
+      if (!rp) return;
+      rp.ride = seat === 0 ? 1 : 2;
+      if (seat === 0) rp.yaw = v.yaw; // 운전자 몸은 카트 방향
+      if (v === myCart) {
+        const q = seatPos(v, vehKindOf(v.kind)!, seat);
+        Object.assign(rp, { x: q.x, z: q.z, alt: q.alt });
+      }
+    });
+  }
+  w.rideDist = g.ride ? RIDE_CAM_DIST : 0;
+  playFootsteps(g, list.filter((p) => p.ride !== 2), dt);
   const meAliveNow = g.you !== null && !!g.body && g.body.life !== 'dead';
   const firstPerson = viewMode === 'first' && meAliveNow && g.body!.life === 'ground';
   if (view && meAliveNow) {
@@ -1508,6 +1682,11 @@ function frame(now: number): void {
     const me = g.me;
     const w = me && me.slot < 2 ? me.weapons[me.slot] : null;
     if (input.fire && !prevFire && b.life === 'ground' && w && w.mag === 0) sound.play('dry');
+    // 차에서 못 쏘는 경우 안내 (서버 규칙과 같음)
+    if (input.fire && !prevFire && g.ride && w) {
+      if (g.ride.seat === 0) showToast('운전 중엔 쏠 수 없어요 — F 로 내리기');
+      else if (!DATA.match.vehicles?.passengerGuns.includes(w.id)) showToast('카트에서는 권총·기관단총만 쏠 수 있어요');
+    }
     prevFire = input.fire;
   }
   // 내 카메라 높이: 자세 눈높이로 부드럽게 (바꾸는 시간 동안, RC-054)
@@ -1517,6 +1696,7 @@ function frame(now: number): void {
   w.viewDrop += (wantDrop - w.viewDrop) * Math.min(1, dt * 7);
   updatePoseHud(onFoot ? myPose : 0);
   const tp = performance.now();
+  w.vehicles.sync(vlist, dt, w.camera.position.x, w.camera.position.z);
   w.updatePlayers(dt, list, g.you, HELD, firstPerson);
   playersMs = performance.now() - tp;
   const myHeldIdx = g.you !== null ? latest?.players.get(g.you)?.weapon : undefined;
@@ -1565,6 +1745,26 @@ function frame(now: number): void {
     // 장비 스위치를 켜면 총은 맞는 탄약도 같이 줍는다 (§1.8) — 안내에 표시
     const autoAmmo = gearUi && best?.kind === 'weapon' ? ' (+탄약 자동)' : '';
     if (best) prompt = isTouch ? `${itemName(best)}${autoAmmo} — 줍기 버튼` : `[F] ${itemName(best)} 줍기${autoAmmo}`;
+    // 차 (RC-085): 타고 있으면 내리기·차 체력, 걷는 중엔 아이템보다 가까운 빈 차 타기 (서버 tryEnterVehicle 과 같은 조건 — 벽 확인 포함)
+    const vc = DATA.match.vehicles;
+    if (g.ride && vc) {
+      const v = lastVeh.get(g.ride.id);
+      const vk = vehKindOf(v?.kind);
+      if (v && vk) prompt = `${isTouch ? '줍기 버튼' : '[F]'} 내리기 · ${vk.name} 체력 ${Math.ceil(v.hp)}/${vk.hp}${g.ride.seat === 0 ? ' · 운전 중엔 사격 불가' : ''}`;
+    } else if (vc) {
+      let near: VehSnap | null = null;
+      let nearD = vc.enterRange;
+      for (const v of lastVeh.values()) {
+        if (Math.abs(view.alt - v.y) > 1.5 || (v.seats[0] && v.seats[1])) continue;
+        const d = Math.hypot(v.x - view.x, v.z - view.z);
+        if (d < nearD && hasLineOfSight(g.map, view.x, view.alt + 0.6, view.z, v.x, v.y + 0.5, v.z)) {
+          near = v;
+          nearD = d;
+        }
+      }
+      const vk = vehKindOf(near?.kind);
+      if (near && vk && (!best || Math.sqrt(bestD) >= nearD)) prompt = `${isTouch ? '줍기 버튼' : '[F]'} ${vk.name} 타기 (${near.seats[0] ? '동승석 — 권총·기관단총만' : '운전'})`;
+    }
     const wpn = me.slot < 2 ? me.weapons[me.slot] : null;
     if (me.reload > 0 && wpn) progress = { label: '장전 중', k: 1 - me.reload / (DATA.items.weapons[wpn.id]!.reload * effectsOf(DATA.gear, wpn.trait).reloadMul) };
     if (me.heal > 0) {
@@ -1603,6 +1803,21 @@ function frame(now: number): void {
     const rp = lastInterp.get(id);
     if (until < nowMs) revealed.delete(id);
     else if (rp) marks.push({ x: rp.x, z: rp.z });
+  }
+  // 카트 바퀴 소리 (RC-085): 가장 가까운 움직이는 차 하나, 빠를수록·가까울수록 크게
+  if (view) {
+    let cart: VehSnap | null = null;
+    let cd = 45;
+    for (const v of vlist) {
+      if (Math.abs(v.speed) < 0.4) continue;
+      const d = Math.hypot(v.x - view.x, v.z - view.z);
+      if (d < cd) {
+        cart = v;
+        cd = d;
+      }
+    }
+    if (cart) sound.setLoop('cart', Math.min(1, Math.abs(cart.speed) / 8) * (1 - cd / 45), soundAt(cart.x, cart.z).pan);
+    else sound.setLoop('cart', 0);
   }
   // UFO 보급상자 (RC-072): 날고 있는 UFO 의 웅웅(가까울수록 크게) · 빛줄기·착지 소리 한 번씩 · 착지 30초 뒤까지 지도 표시
   const ut = renderTime(g);
@@ -1698,7 +1913,7 @@ function itemName(it: Item): string {
 }
 
 // 개발 서버에서만: 자동화 테스트용 핸들
-if (import.meta.env.DEV) (window as unknown as { __game: unknown }).__game = { get state() { return game; }, input, fmtTime, localNet };
+if (import.meta.env.DEV) (window as unknown as { __game: unknown }).__game = { get state() { return game; }, get world() { return world; }, input, fmtTime, localNet };
 
 void boot();
 requestAnimationFrame(frame);

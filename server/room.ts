@@ -15,7 +15,7 @@ import { createBrain } from '../src/core/bots.ts';
 import { addRoster, prepareMatch, drainEvents, drainGearReveals, forfeitPlayer, gearOn, lootReport, queueInv, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
 import { equippedSkin, type AuthService } from './auth/service.ts';
 import { matchReward } from '../src/core/economy.ts';
-import { buildSnapshot, parseClientMsg, PROTOCOL_VERSION, results, selfState, type ClientMsg, type LobbyInfo, type ClientInfo, type LobbyState, type RosterInfo, type ServerMsg } from '../src/core/protocol.ts';
+import { buildSnapshot, parseClientMsg, PROTOCOL_VERSION, results, selfState, vehicleList, type ClientMsg, type LobbyInfo, type ClientInfo, type LobbyState, type RosterInfo, type ServerMsg } from '../src/core/protocol.ts';
 
 interface QueuedInput {
   input: PlayerInput;
@@ -534,6 +534,7 @@ export class Room {
       you: c.playerId,
       plane: [m.plane.x0, m.plane.z0, m.plane.x1, m.plane.z1],
       ...(m.ufos.length ? { ufos: m.ufos.map((u) => ({ ...u })) } : {}),
+      ...(m.vehicles.length ? { vehicles: vehicleList(m) } : {}),
     });
   }
 
@@ -728,7 +729,7 @@ export class Room {
       const baseText = JSON.stringify(buildSnapshot(m, drainEvents(m)));
       for (const c of this.clients) {
         const p = c.playerId !== null ? m.players[c.playerId - 1] : undefined;
-        this.sendText(c, p ? `${baseText.slice(0, -1)},"me":${JSON.stringify(selfState(p, c.ack))}}` : baseText, true);
+        this.sendText(c, p ? `${baseText.slice(0, -1)},"me":${JSON.stringify(selfState(p, c.ack, m))}}` : baseText, true);
       }
     }
     if (ended) {

@@ -27,6 +27,7 @@ import type { PostFx } from './post.ts';
 import { CAMERA } from './camera_config.ts';
 import { Fx } from './fx.ts';
 import { UfoView } from './ufo.ts';
+import { HANDLE_HW, HANDLE_Y, HANDLE_Z, VehicleView } from './vehicles.ts';
 import { Aircraft } from './aircraft.ts';
 import { chuteGeometry, chuteMaterial } from './chute.ts';
 import { chuteOpen, landCrouch } from './drop.ts';
@@ -49,6 +50,8 @@ export interface RenderPlayer {
   color: number;
   /** 병맛 장비 연출 비트 (RC-065): 1 무지개 꼬리 · 2 반짝임(멀리서도 보임) · 4 조용한 발 · 8 큰 발소리 */
   fx?: number;
+  /** 차에 탐 (RC-085): 1 운전(카트를 밀며 걷는 모습) · 2 동승(바구니 안에 앉아 걸음 없음) */
+  ride?: number;
 }
 
 const ITEM_HEIGHT = 0.35;
@@ -140,6 +143,11 @@ export class World {
   private readonly supplyRingMat = new THREE.MeshBasicMaterial({ color: 0x5dff8a, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
   /** UFO 보급상자 연출 (RC-072) */
   readonly ufos = new UfoView();
+  /** 병맛 차량 (RC-085 V1b) */
+  readonly vehicles = new VehicleView();
+  /** 차에 탔을 때 3인칭 카메라를 이만큼 더 뒤로 (m, main 이 정함) */
+  rideDist = 0;
+  private rideDistNow = 0;
   private readonly tracerMat = new THREE.LineBasicMaterial({ color: 0xffe28a, transparent: true, opacity: 0.9 });
   private time = 0;
 
@@ -172,6 +180,7 @@ export class World {
     this.scene.add(this.root);
     this.scene.add(this.fx.root);
     this.scene.add(this.ufos.root);
+    this.scene.add(this.vehicles.root);
     // 1인칭 손·총 (카메라에 붙인다)
     this.scene.add(this.camera);
     this.camera.add(this.fp.root);
@@ -253,6 +262,7 @@ export class World {
   build(map: MapData, roster: { id: number; name: string; color: number; bot: boolean; skin?: string }[], items: Item[]): void {
     this.root.clear();
     this.ufos.clear();
+    this.vehicles.clear();
     this.players.clear();
     this.items.clear();
     this.tracers.length = 0;
@@ -503,7 +513,7 @@ export class World {
       const v = dt > 0 ? moved / dt : 0;
       // 조준 방향은 그대로 바로 따르고, 달릴 때 더하는 각도(움직이는 방향 − 조준 방향)만 부드럽게 — 몸이 판정 캡슐보다 늦게 돌지 않게
       let wantOff = 0;
-      if (life === 2 && v > SPRINT_TURN_SPEED && rp.pose === 0) {
+      if (life === 2 && v > SPRINT_TURN_SPEED && rp.pose === 0 && !rp.ride) {
         const mvYaw = Math.atan2(rp.x - pm.prevX, rp.z - pm.prevZ);
         const diff = Math.atan2(Math.sin(mvYaw - rp.yaw), Math.cos(mvYaw - rp.yaw));
         wantOff = Math.max(-SPRINT_TURN_MAX, Math.min(SPRINT_TURN_MAX, diff));
@@ -525,7 +535,8 @@ export class World {
       } else pm.chuteT = -1;
       pm.label.visible = rp.id !== localId && life === 2;
       pm.human.setArmor(rp.armor > 0 && life !== 3);
-      const h = life === 2 ? held[rp.weapon] : undefined;
+      // 운전자는 두 손으로 손잡이를 잡는다 — 든 것을 숨김
+      const h = life === 2 && rp.ride !== 1 ? held[rp.weapon] : undefined;
       pm.human.setHeld((h?.kind ?? null) as HeldKind, h?.id ?? null, h?.color ?? null);
       pm.human.stance = life === 2 ? rp.pose : 0;
       if (life === 3) {
@@ -545,7 +556,8 @@ export class World {
         const back = PRONE_BACK * e;
         g.position.set(rp.x - Math.sin(rp.yaw) * back, rp.alt + PRONE_LIFT * e, rp.z - Math.cos(rp.yaw) * back);
       }
-      pm.human.animate(dt, life === 2 ? moved : 0, pose, rp.pitch);
+      pm.human.grip = life === 2 && rp.ride === 1 ? this.cartGrip() : null;
+      pm.human.animate(dt, life === 2 && rp.ride !== 2 ? moved : 0, pose, rp.pitch);
     }
     // 피격 부위 디버그 (개발 서버 ?hitbox, RC-056)
     if (this.hitboxDebug) {
@@ -596,6 +608,26 @@ export class World {
     const p = pm.group.position;
     if ((p.x - this.camera.position.x) ** 2 + (p.z - this.camera.position.z) ** 2 < 150 * 150) this.fx.dust(p.x, p.y, p.z, dustColor);
     if (local) this.landDip = 0;
+  }
+
+  /** 카트 손잡이 (운전자 발 기준, 앞 +z): 운전석은 카트 가운데에서 seatsAt[0].forward 만큼 (데이터), 손잡이는 모델 위치 */
+  private grip: [THREE.Vector3, THREE.Vector3] | null = null;
+  private cartGrip(): [THREE.Vector3, THREE.Vector3] {
+    if (!this.grip) {
+      const f = HANDLE_Z - (this.data.match.vehicles?.kinds.cart?.seatsAt[0]?.forward ?? -0.85);
+      this.grip = [new THREE.Vector3(HANDLE_HW * 0.7, HANDLE_Y, f), new THREE.Vector3(-HANDLE_HW * 0.7, HANDLE_Y, f)];
+    }
+    return this.grip;
+  }
+
+  /** 차 폭발 (RC-085): 섬광·연기·파편, 가까우면 카메라 흔들림 */
+  explode(x: number, y: number, z: number): void {
+    const d2 = (x - this.camera.position.x) ** 2 + (z - this.camera.position.z) ** 2;
+    if (d2 > 250 * 250) return;
+    this.fx.flash(new THREE.Vector3(x, y + 0.6, z), true);
+    for (let i = 0; i < 4; i++) this.fx.dust(x + Math.sin(i * 1.7) * 0.8, y + 0.2 + i * 0.3, z + Math.cos(i * 1.7) * 0.8, i % 2 ? 0x3a3632 : 0x6b625a);
+    this.fx.impact(x, y + 0.5, z, false, 18);
+    if (d2 < 30 * 30) this.shake = Math.min(1.5, this.shake + (1 - Math.sqrt(d2) / 30) * 1.2 * fxSettings.shake);
   }
 
   /** 내 낙하산이 펴지는 순간: 덜컹 */
@@ -787,7 +819,8 @@ export class World {
       const pivot = { x, y: head + lift, z };
       // 세로 화면(RC-057): 조금 멀리·덜 옆으로 — 캐릭터가 아래 버튼·무기 줄을 덜 가림
       const portrait = this.camera.aspect < 1;
-      const baseDist = cameraSettings.distance * (portrait ? C.portraitDistanceMul : 1);
+      this.rideDistNow += (this.rideDist - this.rideDistNow) * blend(C.blendRate, dt);
+      const baseDist = cameraSettings.distance * (portrait ? C.portraitDistanceMul : 1) + this.rideDistNow;
       const aimDist = portrait ? Math.max(C.aimDistance, C.portraitAimDistance) : C.aimDistance;
       const wantDist = baseDist + (aimDist - baseDist) * k;
       const sideMul = portrait ? C.portraitShoulderMul : 1;

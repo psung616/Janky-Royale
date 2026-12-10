@@ -55,6 +55,7 @@ export type Pose = 'ground' | 'fall' | 'chute' | 'dead';
 
 // 팔 IK (ik.ts)
 const _t = new THREE.Vector3();
+const _gm = new THREE.Matrix4();
 /** 엎드렸을 때 팔꿈치로 상체를 드는 각 (라디안) */
 const PRONE_CHEST = 0.42;
 const POLE = new THREE.Vector3(0, 0.25, 1);
@@ -314,6 +315,8 @@ export class Humanoid {
   /** 앉기·엎드리기 정도 0~1 (바꾸는 시간 동안 천천히 — 서버의 enterSec 과 비슷하게) */
   crouchW = 0;
   proneW = 0;
+  /** 두 손이 잡을 곳 [왼손, 오른손] (캐릭터 발 기준 좌표, 앞 +z) — 카트 손잡이 (RC-085). null 이면 평소대로 */
+  grip: [THREE.Vector3, THREE.Vector3] | null = null;
   /** 쓰러진 뒤 지난 시간(초) — world 가 정한다 (처음 보는 쓰러진 몸은 큰 값 → 동작 없이 누운 채) */
   deathT = 99;
   private readonly blendJoints: THREE.Object3D[] = [];
@@ -429,6 +432,14 @@ export class Humanoid {
     }
     this.applyAim(Math.max(-1.2, Math.min(1.2, aimPitch)));
     this.applyStance(dt, aimPitch);
+    if (this.grip) {
+      // 손잡이 잡기: 캐릭터 좌표 → 몸통 좌표로 옮겨 두 팔 IK
+      this.hips.updateMatrix();
+      this.torso.updateMatrix();
+      _gm.multiplyMatrices(this.hips.matrix, this.torso.matrix).invert();
+      reach(this.armL, this.elbowL, _t.copy(this.grip[0]).applyMatrix4(_gm), POLE);
+      reach(this.armR, this.elbowR, _t.copy(this.grip[1]).applyMatrix4(_gm), POLE);
+    }
   }
 
   /**

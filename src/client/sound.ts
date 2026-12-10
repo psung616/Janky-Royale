@@ -16,7 +16,9 @@ export type Sfx =
   /** 병맛 장비 F 단계 (RC-070): 꽝 · 희귀 반짝 · 폭죽 펑 · 가방에서 버림 */
   | 'dud' | 'rare' | 'firework' | 'drop'
   /** UFO 보급상자 (RC-072): 빛줄기 '위잉' · 착지 '쿵' · 열림 '칙' */
-  | 'beam' | 'thud' | 'hiss';
+  | 'beam' | 'thud' | 'hiss'
+  /** 병맛 차량 (RC-085): 폭발 '콰광' · 벽에 박음 '쾅–철컹' · 타고 내림 '덜컥' */
+  | 'boom' | 'crash' | 'mount';
 
 /** 듣는 위치 기준 소리 자리: 거리(m)·좌우(−1 왼쪽 ~ 1 오른쪽) */
 export interface SoundPos {
@@ -27,12 +29,14 @@ export interface SoundPos {
 }
 
 /** 계속 나는 소리 이름 */
-export type LoopName = 'engine' | 'wind' | 'ufo';
+export type LoopName = 'engine' | 'wind' | 'ufo' | 'cart';
 
 interface Loop {
   gain: GainNode;
   filter: BiquadFilterNode;
   pan: StereoPannerNode | null;
+  /** 카트: 끊는 빠르기 */
+  rate?: OscillatorNode;
 }
 
 /** 동시에 나는 소리 최대 개수 (100명 경기에서 노드가 넘치지 않게) */
@@ -127,8 +131,9 @@ export class Sound {
     }
     const v = Math.max(0, Math.min(1, level));
     const t = ctx.currentTime;
-    lp.gain.gain.setTargetAtTime(v * (name === 'engine' ? 0.32 : name === 'ufo' ? 0.3 : 0.38), t, 0.12);
-    lp.filter.frequency.setTargetAtTime(name === 'engine' ? 260 + v * 900 : name === 'ufo' ? 300 + v * 700 : 450 + v * 1100, t, 0.15);
+    lp.gain.gain.setTargetAtTime(v * (name === 'engine' ? 0.32 : name === 'ufo' ? 0.3 : name === 'cart' ? 0.42 : 0.38), t, 0.12);
+    lp.filter.frequency.setTargetAtTime(name === 'engine' ? 260 + v * 900 : name === 'ufo' ? 300 + v * 700 : name === 'cart' ? 1400 + v * 1800 : 450 + v * 1100, t, 0.15);
+    if (lp.rate) lp.rate.frequency.setTargetAtTime(6 + v * 22, t, 0.15);
     if (lp.pan) lp.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.1);
   }
 
@@ -188,6 +193,29 @@ export class Sound {
         o.start();
       }
       lfo.start();
+    } else if (name === 'cart') {
+      // 카트 바퀴 '드르르륵': 높은 잡음을 빠르게 끊어(속도에 따라 초당 6~28번) + 철망 떨리는 '찰랑'
+      filter.type = 'bandpass';
+      filter.Q.value = 1.4;
+      const chop = ctx.createGain();
+      chop.gain.value = 0.5;
+      const lfo = ctx.createOscillator();
+      lfo.type = 'square';
+      lfo.frequency.value = 10;
+      const depth = ctx.createGain();
+      depth.gain.value = 0.5;
+      lfo.connect(depth).connect(chop.gain);
+      noise.connect(chop).connect(filter);
+      const ring = ctx.createOscillator();
+      ring.type = 'triangle';
+      ring.frequency.value = 2900;
+      const rg = ctx.createGain();
+      rg.gain.value = 0.04;
+      ring.connect(rg).connect(chop);
+      ring.start();
+      lfo.start();
+      noise.start();
+      return { gain, filter, pan, rate: lfo };
     } else {
       filter.type = 'bandpass';
       filter.Q.value = 0.6;
@@ -308,6 +336,9 @@ export class Sound {
       case 'beam': tone('sine', 200, 900, 1.2, 0.3); tone('triangle', 400, 1800, 1.2, 0.12, 0.1); break;
       case 'thud': tone('sine', 120, 40, 0.4, 0.7); burst(300, 0.6, 0.3, 0.5); break;
       case 'hiss': burst(5000, 0.8, 0.6, 0.35); break;
+      case 'boom': tone('sine', 90, 30, 0.9, 1); burst(600, 0.5, 1.1, 1); burst(2500, 1, 0.5, 0.5, 0.05); break;
+      case 'crash': burst(400, 0.7, 0.25, 0.9); burst(2600, 3, 0.35, 0.5, 0.03); tone('triangle', 700, 520, 0.25, 0.2, 0.02); break;
+      case 'mount': burst(1800, 3, 0.08, 0.45); tone('square', 300, 220, 0.05, 0.15, 0.03); break;
       // 낙하산 펴는 '펄럭'
       case 'chute': burst(700, 0.4, 0.5, 0.7); burst(300, 0.5, 0.35, 0.5, 0.1); break;
       // 발소리: 풀(부드러운 바스락) · 모래(서걱) · 단단한 바닥(톡)

@@ -8,7 +8,7 @@ import type * as THREE from 'three';
 import { DATA } from '../core/data.ts';
 import { isBlocked, buildingAt, terrainAt, type MapData } from '../core/map.ts';
 import { createMatch, drainEvents, drainGearReveals, stepMatch, type Action, type Match, type PlayerInput } from '../core/match.ts';
-import { buildSnapshot, PROTOCOL_VERSION, selfState, type ClientMsg, type ServerMsg } from '../core/protocol.ts';
+import { buildSnapshot, PROTOCOL_VERSION, selfState, vehicleList, type ClientMsg, type ServerMsg } from '../core/protocol.ts';
 
 const params = new URLSearchParams(location.search);
 export const BENCH = params.has('bench');
@@ -49,6 +49,7 @@ export class LocalNet {
       you: 1,
       plane: [m.plane.x0, m.plane.z0, m.plane.x1, m.plane.z1],
       ...(m.ufos.length ? { ufos: m.ufos.map((u) => ({ ...u })) } : {}),
+      ...(m.vehicles.length ? { vehicles: vehicleList(m) } : {}),
     });
     const dt = 1 / DATA.match.tickRate;
     this.timer = setInterval(() => this.tick(dt), dt * 1000);
@@ -97,7 +98,7 @@ export class LocalNet {
       const base = buildSnapshot(m, drainEvents(m));
       this.simMs += performance.now() - t0;
       const t1 = performance.now();
-      this.onMessage({ ...base, me: selfState(me, this.ack) });
+      this.onMessage({ ...base, me: selfState(me, this.ack, m) });
       const sn = performance.now() - t1;
       this.snapMs += sn;
       this.snapMax = Math.max(this.snapMax, sn);

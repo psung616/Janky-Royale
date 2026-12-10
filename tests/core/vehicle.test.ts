@@ -3,6 +3,7 @@ import { DATA, validateData, type GameData } from '../../src/core/data.ts';
 import { generateMap, groundHeight, isBlocked, terrainAt, type MapData } from '../../src/core/map.ts';
 import { createMatch, drainEvents, stepMatch, type Match, type Player, type Vehicle } from '../../src/core/match.ts';
 import { rayVehicle, seatPos, stepVehicle, type VehicleBody } from '../../src/core/vehicle.ts';
+import { buildSnapshot, selfState, VEH_FIELDS, vehicleList } from '../../src/core/protocol.ts';
 
 /** 병맛 차량 V1a (RC-085, terrain_vehicle_plan §5) */
 const dt = 1 / DATA.match.tickRate;
@@ -444,6 +445,46 @@ describe('벽 (RC-085 검증에서 찾음)', () => {
     tick(m, 3);
     expect(m.vehicles).toEqual([]);
     expect(hidden.hp).toBe(100);
+  });
+});
+
+describe('통신·예측 (RC-085 V1b)', () => {
+  it('시작 메시지엔 차 전부, 스냅숏엔 바뀐 차만', () => {
+    const { m, ps, v } = game(1);
+    expect(vehicleList(m).length).toBe(m.vehicles.length * VEH_FIELDS);
+    const first = buildSnapshot(m, []);
+    expect(first.v?.length).toBe(m.vehicles.length * VEH_FIELDS);
+    expect(buildSnapshot(m, []).v).toBeUndefined(); // 그대로면 안 보냄
+    enter(m, ps[0]!, v);
+    const s = buildSnapshot(m, []);
+    expect(s.v?.length).toBe(VEH_FIELDS); // 자리가 바뀐 그 차만
+    expect(s.v![0]).toBe(v.id);
+    expect(s.v![8]).toBe(ps[0]!.id);
+  });
+
+  it('스위치가 꺼지면 스냅숏·내 상태에 차가 없다', () => {
+    const m = createMatch(3, [{ name: 'a', bot: false }], data(false));
+    expect(buildSnapshot(m, []).v).toBeUndefined();
+    expect(selfState(m.players[0]!, 0, m).veh).toBeUndefined();
+  });
+
+  it('운전자 화면 예측 = 서버: 내 상태의 차에서 같은 입력을 stepVehicle 로 다시 몰면 같은 자리', () => {
+    const { m, ps, v } = game(1);
+    const p = ps[0]!;
+    enter(m, p, v);
+    const me = selfState(p, 0, m).veh!;
+    expect(me[0]).toBe(v.id);
+    expect(me[1]).toBe(0);
+    const pred: VehicleBody = { x: me[2], z: me[3], y: me[4], yaw: me[5], speed: me[6] };
+    for (let i = 0; i < 90; i++) {
+      p.input.mx = Math.sin(i / 15);
+      p.input.mz = Math.cos(i / 25);
+      stepMatch(m, dt);
+      stepVehicle(pred, p.input.mx, p.input.mz, m.map, CART, dt);
+    }
+    expect(pred).toEqual({ x: v.x, z: v.z, y: v.y, yaw: v.yaw, speed: v.speed });
+    const q = seatPos(pred, CART, 0);
+    expect(p.x).toBeCloseTo(q.x, 9);
   });
 });
 
