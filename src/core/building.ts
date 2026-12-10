@@ -153,6 +153,8 @@ export function addBuilding(b: Building, idx: number, insert: Insert, rng: Rng, 
     }
   }
   // 옥상 난간
+  /** 옥상 기계실·물탱크 칸 (a0, a1, c0, c1) — 옥상 루팅 지점이 이 안에 뽑히지 않게 (RC-106) */
+  let roofBox: [number, number, number, number] | null = null;
   if (flat) {
     const ph = top + 1.1;
     add(boxAB(b, -hA, hA, hB - T, hB, top, ph, 'parapet', idx));
@@ -170,6 +172,7 @@ export function addBuilding(b: Building, idx: number, insert: Insert, rng: Rng, 
         const c0 = f > 0 ? cIn - depth : -cIn;
         const c1 = f > 0 ? cIn : -cIn + depth;
         add(boxAB(b, a0, a1, c0, c1, top, top + (b.kind === 'office' ? 2.4 : 3.2), 'roofbox', idx));
+        roofBox = [a0, a1, c0, c1];
       }
     }
   } else {
@@ -193,6 +196,8 @@ export function addBuilding(b: Building, idx: number, insert: Insert, rng: Rng, 
         const c = rng.range(-hB + T + 0.8, hB - T - 0.8);
         if (stairC && a > -L / 2 - 0.8 && a < L / 2 + 0.8 && c > stairC[0] - 0.6 && c < stairC[1] + 0.6) continue;
         if (k === 0 && Math.abs(a - doorA) < doorW && Math.abs(c - s * hB) < 2) continue;
+        // 옥상: 기계실·물탱크 안이면 다시 (전엔 거기 뽑혀 지워져서 옥상 9% 가 빔 — RC-106)
+        if (k === b.floors && roofBox && a > roofBox[0] - 0.6 && a < roofBox[1] + 0.6 && c > roofBox[2] - 0.6 && c < roofBox[3] + 0.6) continue;
         const p = toWorld(b, a, c);
         loot.push({ x: p.x, z: p.z, y: k * H });
         break;

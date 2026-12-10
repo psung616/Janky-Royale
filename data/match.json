@@ -32,8 +32,8 @@
   "readyCountdownSec": 3,
   "postMatchSec": 12,
   "map": {
-    "size": 1600,
-    "towns": 24,
+    "size": 1100,
+    "towns": 12,
     "townRadius": 36,
     "townKinds": {
       "village": {
@@ -165,15 +165,15 @@
       "shop": 1,
       "warehouse": 2
     },
-    "trees": 3200,
-    "rocks": 1000,
-    "crates": 520,
+    "trees": 1500,
+    "rocks": 470,
+    "crates": 245,
     "lootPerFloor": [
-      0,
-      1
+      1,
+      2
     ],
     "lootAreaPerExtra": 260,
-    "lootScatter": 640,
+    "lootScatter": 420,
     "cellSize": 16,
     "terrain": {
       "gridM": 4,
@@ -257,37 +257,37 @@
     "gravity": 20
   },
   "zone": {
-    "startRadius": 1140,
+    "startRadius": 785,
     "firstRevealSec": 60,
     "phases": [
       {
         "waitSec": 150,
         "shrinkSec": 90,
-        "radius": 600,
+        "radius": 410,
         "dps": 1
       },
       {
         "waitSec": 90,
         "shrinkSec": 60,
-        "radius": 360,
+        "radius": 250,
         "dps": 2
       },
       {
         "waitSec": 50,
         "shrinkSec": 35,
-        "radius": 200,
+        "radius": 140,
         "dps": 4
       },
       {
         "waitSec": 40,
         "shrinkSec": 30,
-        "radius": 110,
+        "radius": 75,
         "dps": 6
       },
       {
         "waitSec": 30,
         "shrinkSec": 25,
-        "radius": 50,
+        "radius": 35,
         "dps": 10
       },
       {
@@ -299,7 +299,7 @@
     ]
   },
   "vehicles": {
-    "count": 20,
+    "count": 10,
     "enterRange": 2.5,
     "passengerGuns": ["pistol", "smg"],
     "bulletMul": 0.5,

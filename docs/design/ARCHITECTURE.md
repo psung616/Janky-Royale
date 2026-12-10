@@ -82,7 +82,7 @@ tests/server/    Vitest (auth.test.ts, admin.test.ts — 서버 tsconfig 로 타
 ```
 
 ## 좌표·방향
-- 지면 XZ, 위 Y. 섬은 -800 ~ +800 (`map.size` 1600). 앞 방향 = `(sin yaw, cos yaw)`. pitch 는 위가 + (최대 ±1.45rad).
+- 지면 XZ, 위 Y. 섬은 -550 ~ +550 (`map.size` 1100, RC-106). 앞 방향 = `(sin yaw, cos yaw)`. pitch 는 위가 + (최대 ±1.45rad).
 - 미니맵: 오른쪽 = +x, 아래 = +z (지형 텍스처와 같음).
 - 건물 좌표: 긴 축 A(`b.axis`), 짧은 축 B. 정면 = `b.front`(B 축 부호) 쪽에 문, 계단은 반대편(뒤) 벽을 따라 두 줄.
 

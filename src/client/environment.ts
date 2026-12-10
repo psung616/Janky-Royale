@@ -114,10 +114,10 @@ export class GroundMask {
       for (let x = cx - r; x <= cx + r + c; x += c) {
         const px = Math.max(cx - r, Math.min(cx + r, x));
         const pz = Math.max(cz - r, Math.min(cz + r, z));
-        // 칸 가운데가 원 안(또는 원이 칸보다 작음)이면 막는다
+        // 칸의 어느 점이라도 원 안이면 막는다 — 가운데 기준(+칸 반)이면 칸 모서리가 원 안에 남음 (RC-106, 1100m 지도에서 풀이 길 위에 나옴)
         const gx = (Math.floor((px + this.half) / c) + 0.5) * c - this.half;
         const gz = (Math.floor((pz + this.half) / c) + 0.5) * c - this.half;
-        if ((gx - cx) ** 2 + (gz - cz) ** 2 <= (r + c * 0.5) ** 2) {
+        if ((gx - cx) ** 2 + (gz - cz) ** 2 <= (r + c * Math.SQRT1_2) ** 2) {
           const k = this.idx(px, pz);
           if (k >= 0) this.data[k] = 1;
         }

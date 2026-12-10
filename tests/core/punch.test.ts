@@ -13,6 +13,7 @@ function duel(): Match {
   for (const p of [me, foe]) {
     p.life = 'ground';
     p.alt = 0;
+    p.fistTrait = 'fist.normal'; // 주먹 특성은 장비 난수(아이템 수에 따라 바뀜) — 규칙만 시험 (RC-106)
     p.x = 0;
   }
   me.z = 0;

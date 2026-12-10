@@ -60,12 +60,13 @@ describe('매치 (봇만)', () => {
 });
 
 describe('사람 플레이어 행동', () => {
-  function landedHuman(): Match {
-    const m = createMatch(9, [{ name: '나', bot: false }, { name: '적', bot: false }], DATA);
+  function landedHuman(data = DATA): Match {
+    const m = createMatch(9, [{ name: '나', bot: false }, { name: '적', bot: false }], data);
     const [me, foe] = m.players as [Match['players'][0], Match['players'][0]];
     for (const p of [me, foe]) {
       p.life = 'ground';
       p.alt = 0;
+      p.fistTrait = 'fist.normal'; // 주먹 특성은 장비 난수(아이템 수에 따라 바뀜) — 규칙만 시험 (RC-106)
     }
     m.phase = 'playing';
     m.items = [];
@@ -90,7 +91,10 @@ describe('사람 플레이어 행동', () => {
   });
 
   it('방어구는 피해를 줄인다', () => {
-    const m = landedHuman();
+    // 탄 퍼짐 0 — 난수에 따라 팔에 맞으면(조끼 없음) 계산이 달라진다 (RC-106 에서 지도 난수가 바뀌며 드러남)
+    const still = structuredClone(DATA);
+    still.items.weapons.sniper!.spread = 0;
+    const m = landedHuman(still);
     const [me, foe] = m.players as [Match['players'][0], Match['players'][0]];
     me.weapons[0] = { id: 'sniper', mag: 5 };
     me.drawnId = 'sniper'; // 꺼내는 시간 없이 바로 (RC-058)
