@@ -60,26 +60,28 @@ button.primary:disabled { opacity: .5; cursor: default; }
 
 /* ---- HUD ---- */
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; text-shadow: 0 1px 2px rgba(0,0,0,.8); }
-#zone-info { position: absolute; top: calc(var(--hud-edge) + var(--safe-t)); left: 50%; transform: translateX(-50%); font-weight: 700; font-size: 16px;
-  background: rgba(0,0,0,.35); padding: 4px 14px; border-radius: 99px; }
+/* 위 HUD (RC-094): 아래 HUD 와 같은 진한 패널·큰 글자 — 하늘·풀밭 위에서도 읽히게 */
+#zone-info { position: absolute; top: calc(var(--hud-edge) + var(--safe-t)); left: 50%; transform: translateX(-50%); font-weight: 800; font-size: 18px;
+  background: var(--hud-panel); border: 1px solid rgba(255,255,255,.18); padding: 5px 18px; border-radius: 99px; box-shadow: 0 3px 10px rgba(0,0,0,.3); }
 #zone-info:empty { display: none; }
-#zone-info.shrinking { color: #7cc0ff; }
-#outside-warn { position: absolute; top: 50px; left: 50%; transform: translateX(-50%); color: #fff; font-weight: 800;
+#zone-info.shrinking { color: #9fd0ff; border-color: rgba(124,192,255,.7); }
+#outside-warn { position: absolute; top: 58px; /* RC-094: 커진 자기장 배지 아래 */ left: 50%; transform: translateX(-50%); color: #fff; font-weight: 800;
   background: rgba(40,110,255,.7); padding: 6px 16px; border-radius: 8px; animation: pulse 1s infinite; }
 @keyframes pulse { 50% { opacity: .6; } }
 /* 오른쪽 위: 생존 수, 그 아래 킬로그. PC 미니맵은 오른쪽 아래 (RC-035, 휴대폰은 버튼 자리라 오른쪽 위 그대로) */
 #top-right { position: absolute; top: calc(var(--hud-edge) + var(--safe-t)); right: calc(var(--hud-edge) + var(--safe-r));
   display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-#alive { font-size: 15px; font-weight: 800; background: var(--hud-bg); padding: 3px 10px; border-radius: var(--hud-radius); }
-#feed { position: absolute; top: calc(var(--hud-edge) + var(--safe-t) + 40px); right: calc(var(--hud-edge) + var(--safe-r));
-  display: flex; flex-direction: column; gap: 3px; font-size: var(--hud-fs); align-items: flex-end; max-width: 46vw; }
-#feed > div { background: var(--hud-bg-soft); padding: 2px 9px; border-radius: var(--hud-radius-sm); display: flex; align-items: center; gap: 6px;
+#alive { font-size: 16px; font-weight: 800; background: var(--hud-panel); border: 1px solid rgba(255,255,255,.18); padding: 4px 12px; border-radius: var(--hud-radius); }
+#feed { position: absolute; top: calc(var(--hud-edge) + var(--safe-t) + 46px); right: calc(var(--hud-edge) + var(--safe-r));
+  display: flex; flex-direction: column; gap: 4px; font-size: 14px; align-items: flex-end; max-width: 46vw; }
+/* 킬로그 한 줄: 처치자 → 무기 아이콘 → 쓰러진 사람. 줄마다 진한 바탕 (RC-094) */
+#feed > div { background: rgba(8, 12, 18, .66); padding: 3px 10px; border-radius: var(--hud-radius-sm); display: flex; align-items: center; gap: 7px;
   white-space: nowrap; border: 1px solid transparent; }
-#feed > div.mine-kill { border-color: var(--hud-accent); background: rgba(70, 52, 8, .55); }
-#feed > div.mine-death { border-color: var(--hud-danger); background: rgba(80, 14, 14, .55); }
-#feed .wicon { width: 30px; height: 11px; color: #d9e3ec; flex: none; }
+#feed > div.mine-kill { border-color: var(--hud-accent); background: rgba(92, 66, 6, .82); }
+#feed > div.mine-death { border-color: var(--hud-danger); background: rgba(104, 16, 16, .82); }
+#feed .wicon { width: 34px; height: 13px; color: #eef3f7; flex: none; }
 /* 가운데 아래 한 줄 안내 (시점·어깨·자기장·수송기, RC-030) */
-#notice { position: absolute; bottom: calc(126px + var(--safe-b)); left: 50%; transform: translateX(-50%); background: var(--hud-bg);
+#notice { position: absolute; bottom: calc(142px + var(--safe-b)); /* RC-094: 클릭 안내(108px) 위로 */ left: 50%; transform: translateX(-50%); background: var(--hud-bg);
   padding: 4px 14px; border-radius: var(--hud-pill); font-size: var(--hud-fs); font-weight: 700; white-space: nowrap; }
 #notice i { font-style: normal; }
 #notice i.zone { color: var(--hud-info); }
@@ -154,7 +156,7 @@ body.touch #fs-btn, body.is-fs #touch .t-fs { display: none; }
     linear-gradient(currentColor, currentColor) 100% 0 / 5px 2px no-repeat, linear-gradient(currentColor, currentColor) 100% 0 / 2px 5px no-repeat,
     linear-gradient(currentColor, currentColor) 0 100% / 5px 2px no-repeat, linear-gradient(currentColor, currentColor) 0 100% / 2px 5px no-repeat,
     linear-gradient(currentColor, currentColor) 100% 100% / 5px 2px no-repeat, linear-gradient(currentColor, currentColor) 100% 100% / 2px 5px no-repeat; }
-#feed b.bot { color: #a9b4bf; font-weight: 600; }
+#feed b.bot { color: #c9d2da; font-weight: 600; }
 #feed b small, .results small { color: #8a96a2; font-size: 11px; margin-left: 2px; }
 .results td.survived { color: #7cc0ff; }
 .panel .row { display: flex; gap: 10px; justify-content: center; }
@@ -523,7 +525,7 @@ body.touch #kill-banner { top: 18%; font-size: 13px; }
 .win-cards span { font-size: 12px; color: var(--hud-dim); }
 
 /* ---- 수송기·낙하 (RC-034) ---- */
-#board-info { position: absolute; top: calc(var(--hud-edge) + var(--safe-t) + 40px); left: 50%; transform: translateX(-50%); background: var(--hud-bg);
+#board-info { position: absolute; top: calc(var(--hud-edge) + var(--safe-t) + 46px); left: 50%; transform: translateX(-50%); background: var(--hud-bg);
   border-radius: var(--hud-pill); padding: 4px 14px; font-size: var(--hud-fs); font-weight: 700; color: var(--hud-text); white-space: nowrap; }
 #board-info b { color: var(--hud-accent); }
 #drop-gauge { position: absolute; left: calc(28px + var(--safe-l)); top: 50%; transform: translateY(-50%); display: flex; align-items: stretch; gap: 8px; }
