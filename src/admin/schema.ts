@@ -27,7 +27,7 @@ const M: Record<string, FieldMeta> = {
   'match.maxRooms': { label: '동시 방 수 최대', unit: '개', min: 1, max: 10, step: 1, help: '서버 전체(전역). 동시에 돌릴 수 있는 경기 수 — 방마다 봇이 따로 돌아 서버가 무거워짐(Render 무료 서버는 2 추천, RC-080). 꽉 차면 새로 온 사람은 곧 끝날 방에서 다음 판을 기다림. 새 방을 만들 때부터 적용' },
   'match.fillWithBots': { label: '빈 자리를 봇으로 채우기' },
   'match.endWhenHumansOut': { label: '사람이 모두 탈락하면 바로 끝내기' },
-  'match.lobbyCountdownSec': { label: '대기실 대기 시간', unit: '초', min: 3, max: 300, step: 1 },
+  'match.lobbyCountdownSec': { label: '대기실 대기 시간 (안 씀)', unit: '초', min: 3, max: 300, step: 1, help: 'RC-102 부터 자동 시작 없음 — 모두 준비해야 시작(준비 뒤 카운트는 아래 값)' },
   'match.readyCountdownSec': { label: '모두 준비 후 시작까지', unit: '초', min: 1, max: 30, step: 1 },
   'match.postMatchSec': { label: '결과 화면 시간', unit: '초', min: 3, max: 60, step: 1 },
   'match.map': { label: '섬 만들기', help: '서버와 화면이 같은 시드로 같은 섬을 만든다 — 바꾸면 재배포', collapsed: true },

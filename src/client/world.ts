@@ -760,7 +760,11 @@ export class World {
     this.setNear(CAMERA.firstPersonNear);
     this.fp.setSkin(this.localId !== null ? this.players.get(this.localId)?.human : undefined);
     this.fp.update(dt, yaw, pitch, moveSpeed, sprinting);
-    this.setFov(sprinting && moveSpeed > 5 ? CAMERA.firstPersonSprintFov : CAMERA.firstPersonFov, dt);
+    // 1인칭은 설정을 **가로** 시야각으로 (RC-102): 55 → 가로 100°(예전 1인칭이 상한에 걸려 보이던 값), 1 올릴 때마다 +1.2° (45 → 88°, 70 → 118°).
+    // 세로로 바꿔 넣으므로 화면 비율(휴대폰 가로·넓은 창)과 상관없이 전 구간이 달라진다. 달리기는 가로 +8°(상한 120°)
+    const hDeg = Math.min(CAMERA.maxHorizontalFov, CAMERA.firstPersonHFov + (cameraSettings.fov - CAMERA.fov) * CAMERA.firstPersonHFovPerDeg + (sprinting && moveSpeed > 5 ? CAMERA.firstPersonSprintHAdd : 0));
+    const vDeg = Math.min(CAMERA.maxVerticalFov, (2 * Math.atan(Math.tan((hDeg * Math.PI) / 360) / this.camera.aspect) * 180) / Math.PI);
+    this.setFov(vDeg, dt);
     this.applyShake(dt);
     this.placeSun(x, alt, z);
   }

@@ -86,7 +86,7 @@
 - 바꿀 파일: `src/core/match.ts`(아이템 생성·통신), `src/core/protocol.ts`, `src/client/main.ts`(itemName), `src/client/hud.ts`(이름표 여러 개), `index.html`, `src/style.css`, 관련 테스트, `docs/design/gear_design.md` §8.1
 
 ## 진행 순서 (제안)
-1. **빠른 것**: #3 줍기 · #5 시야각 · #7 나가기(대기실·결과) · #6 대기실 자동 시작 끄기 — 화면·데이터·room.ts
+1. ✅ (RC-102) **빠른 것**: #3 줍기 · #5 시야각 · #7 나가기(대기실·결과) · #6 대기실 자동 시작 끄기 — 화면·데이터·room.ts
 2. **사격 3방식**(#4) — 프로토콜 v26
 3. **바닥 이름 공개**(#9)
 4. **맵 1100m + 아이템 100%·5배**(#2·#8) — 측정(sim·아이템 수·메시지 크기·fps)

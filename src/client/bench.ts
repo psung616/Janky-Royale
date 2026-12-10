@@ -55,6 +55,9 @@ export class LocalNet {
     this.timer = setInterval(() => this.tick(dt), dt * 1000);
   }
 
+  /** 나가기 버튼(RC-102)과 같은 모양 — 측정 모드는 끊을 연결이 없다 */
+  close(): void {}
+
   send(msg: ClientMsg): void {
     if (msg.t === 'input') {
       const { t: _t, act, ...input } = msg;

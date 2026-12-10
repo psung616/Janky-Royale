@@ -406,8 +406,8 @@ export class Room {
       c.accountId = acc ? acc.id : null;
       c.client = msg.client;
       if (first) console.log(`[room ${this.id}] 접속: ${c.name} (${clientLabel(c.client)}${acc ? `, 회원 ${acc.loginId}` : ', 게스트'}) — 접속 중 ${this.humans().length}명`);
-      // 친구 방은 방장이 시작할 때까지 기다린다
-      if (this.state === 'lobby' && this.countdown === null && !this.isPrivate) this.countdown = this.data.match.lobbyCountdownSec;
+      // 자동 시작 없음 (RC-102): 대기실의 사람이 모두 준비해야 시작 — 새로 온 사람은 준비 전이라 카운트가 멈춘다. 친구 방은 방장이 시작
+      this.checkAllReady();
       this.broadcastLobby();
     } else if (msg.t === 'ready') {
       if (c.name === null) return;
@@ -479,15 +479,17 @@ export class Room {
       this.countdown = null;
       if (this.state !== 'lobby') this.toLobby();
     }
+    this.checkAllReady(); // 준비 안 한 사람이 나가면 남은 사람이 모두 준비일 수 있다 (RC-102)
     this.broadcastLobby();
     if (this.clients.size === 0) this.onEmpty?.();
   }
 
-  /** 대기실의 사람이 모두 준비하면 곧바로(3초 뒤) 시작 */
+  /** 대기실의 사람이 모두 준비하면 곧바로(readyCountdownSec 뒤) 시작. 한 명이라도 준비 전이면 카운트를 멈춘다 (RC-102 — 자동 시작 없음) */
   private checkAllReady(): void {
     if (this.state !== 'lobby' || this.isPrivate) return;
     const humans = this.humans();
     if (humans.length > 0 && humans.every((c) => c.ready)) this.countdown = Math.min(this.countdown ?? this.data.match.readyCountdownSec, this.data.match.readyCountdownSec);
+    else this.countdown = null;
   }
 
   private lobbyState(c: Client): LobbyState {
@@ -659,7 +661,7 @@ export class Room {
       c.playerId = null;
       c.queue = [];
     }
-    this.countdown = this.humans().length > 0 && !this.isPrivate ? this.data.match.lobbyCountdownSec : null;
+    this.countdown = null; // 자동 시작 없음 (RC-102) — 모두 준비하면 checkAllReady 가 짧은 카운트를 건다
     this.checkAllReady();
     this.broadcastLobby();
   }

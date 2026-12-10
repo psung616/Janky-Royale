@@ -66,16 +66,17 @@ function landed(gear = DATA.match.features?.gear ?? false): Match {
 }
 
 describe('줍는 시간 (RC-058)', () => {
-  it('0.5초 뒤에 줍고, 그 전엔 손에 없다', () => {
+  it('pickupSec 뒤에 줍고, 그 전엔 손에 없다', () => {
     const m = landed();
     const me = m.players[0]!;
     m.items.push({ id: 900, kind: 'heal', ref: Object.keys(DATA.items.heals)[0]!, amount: 1, x: 0.5, z: 0, y: 0 });
     me.actions.push('pickup');
     stepMatch(m, dt);
     expect(me.pickLeft).toBeGreaterThan(0);
-    for (let i = 0; i < 12; i++) stepMatch(m, dt);
+    const n = Math.round((DATA.match.player.pickupSec ?? 0.5) / dt); // 줍는 틱 수 (RC-102: 0.25초)
+    for (let i = 0; i < n - 3; i++) stepMatch(m, dt);
     expect(m.items.length).toBe(1);
-    for (let i = 0; i < 4; i++) stepMatch(m, dt);
+    for (let i = 0; i < 5; i++) stepMatch(m, dt);
     expect(m.items.length).toBe(0);
     expect(me.pickLeft).toBe(0);
   });

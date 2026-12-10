@@ -696,9 +696,11 @@ function renderLobby(): void {
         <div class="row">
           <button id="ready" class="primary">준비</button>
           <button id="spectate" class="primary ghost" hidden>경기 관전</button>
+          <button id="lobby-exit" class="ghost">나가기</button>
         </div>
         <p class="sub small" id="lobby-tip">친구와 하려면 메인 화면에서 '친구 방 만들기' → 초대 링크를 보내세요.</p>
       </div>`;
+    $('lobby-exit').onclick = () => exitToMenu();
     $('ready').onclick = () => {
       sound.play('click');
       const me = lobby?.players.find((p) => p.id === myClientId);
@@ -761,11 +763,12 @@ function renderLobby(): void {
     // 서버 업데이트를 기다리는 중 (RC-068): 카운트다운이 0 에서 멈춰 있다
     status = `<div class="lobby-status hold"><b>잠시 기다려 주세요</b><span>${escapeHtml(l.hold)}</span></div>`;
   } else if (l?.countdown != null) {
-    // RC-100: 서버는 처음 lobbyCountdownSec 를 세다가 모두 준비하면(친구 방은 방장이 시작하면) 짧은 카운트로 줄인다 — 숫자가 갑자기 줄어드는 이유를 문구로
-    const allReady = players.length > 0 && players.every((p) => p.state === 'ready');
-    const short = !!fr || allReady;
-    const sub = fr ? '방장이 시작했습니다' : allReady ? '모두 준비 완료!' : '모두 준비하면 곧 출발';
-    status = `<div class="lobby-status${short ? ' go' : ''}"><b class="countdown">${l.countdown}초 뒤 ${short ? '출발' : '시작'}</b><span>${sub}</span></div>`;
+    // RC-102: 자동 시작이 없어서 카운트는 모두 준비했을 때(친구 방은 방장이 시작했을 때)만 생긴다
+    status = `<div class="lobby-status go"><b class="countdown">${l.countdown}초 뒤 출발</b><span>${fr ? '방장이 시작했습니다' : '모두 준비 완료!'}</span></div>`;
+  } else if (!fr && players.length) {
+    // 자동 시작 없음 (RC-102): 모두 준비해야 시작 — 몇 명이 준비했는지
+    const nReady = players.filter((p) => p.state === 'ready').length;
+    status = `<div class="lobby-status"><b>모두 준비하면 시작합니다</b><span>준비 ${nReady} / ${players.length}명</span></div>`;
   }
   const list = players
     .map((p) => {
@@ -834,7 +837,9 @@ function showResults(winner: number | null, rows: ResultRow[], reason: EndReason
           .join('')}
       </table>
       <p class="sub">${DATA.match.postMatchSec}초 뒤 대기실로 돌아갑니다</p>
+      <div class="row"><button id="res-exit" class="primary">나가기</button></div>
     </div>`;
+  $('res-exit').onclick = () => exitToMenu();
   if (document.pointerLockElement) document.exitPointerLock();
 }
 
@@ -1322,6 +1327,21 @@ function leaveGame(): void {
   hud.setLockHint(false);
   if (document.pointerLockElement) document.exitPointerLock();
   showLobby();
+}
+
+/** 방에서 나가 메인 화면으로 (RC-102): 결과 화면·대기실의 '나가기'. 회원은 상점이 있는 메인, 게스트는 첫 화면.
+ *  연결을 닫으면 서버는 접속 끊김으로 처리한다(경기 중이면 봇이 이어받음 — 결과 화면에선 이미 끝난 경기) */
+function exitToMenu(): void {
+  sound.play('click');
+  leaveConfirmOpen = false;
+  net.close();
+  game = null;
+  lobby = null; // 다시 접속했을 때 예전 방 정보가 잠깐 보이지 않게
+  bag?.setOpen(false); // 가방은 body 에 붙어 있어 첫 화면 위에 남는다
+  hud.setLeaveButton(false);
+  hud.setLockHint(false);
+  if (document.pointerLockElement) document.exitPointerLock();
+  showTitle();
 }
 
 function openLeaveConfirm(): void {

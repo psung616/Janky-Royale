@@ -270,3 +270,28 @@ describe('방 여러 개 (RC-066)', () => {
     h1.close();
   });
 });
+
+describe('대기실 자동 시작 없음 (RC-102)', () => {
+  it('모두 준비해야 카운트가 생기고, 한 명이 취소하거나 준비 안 한 사람이 오면 멈춘다', () => {
+    const mgr = new RoomManager();
+    const a = new FakeWs();
+    mgr.connect(asWs(a));
+    a.hello('가');
+    expect(a.last('lobby')!.countdown).toBeNull(); // 들어와도 자동 카운트 없음
+    const ready = (w: FakeWs, v: boolean) => w.emit('message', Buffer.from(JSON.stringify({ t: 'ready', ready: v })));
+    ready(a, true);
+    expect(a.last('lobby')!.countdown).toBe(DATA.match.readyCountdownSec);
+    const b = new FakeWs();
+    mgr.connect(asWs(b));
+    b.hello('나');
+    expect(b.last('lobby')!.players.length).toBe(2);
+    expect(a.last('lobby')!.countdown).toBeNull(); // 준비 안 한 사람이 들어옴 → 멈춤
+    ready(b, true);
+    expect(a.last('lobby')!.countdown).toBe(DATA.match.readyCountdownSec);
+    ready(a, false);
+    expect(a.last('lobby')!.countdown).toBeNull(); // 준비 취소 → 멈춤
+    b.close(); // 준비한 사람이 나가도 남은 a 는 준비 전이라 그대로 멈춤
+    expect(a.last('lobby')!.countdown).toBeNull();
+    a.close();
+  });
+});

@@ -208,7 +208,7 @@
     "parachuteAltitude": 55,
     "airSpeed": 12,
     "pickupRange": 2.4,
-    "pickupSec": 0.5,
+    "pickupSec": 0.25,
     "pickupMoveMul": 0.4,
     "strafeSpeedMul": 0.85,
     "backSpeedMul": 0.6,

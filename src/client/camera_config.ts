@@ -8,8 +8,9 @@ export const CAMERA = {
   fov: 55,
   /** 달릴 때 더하는 시야각 */
   sprintFovAdd: 5,
-  /** 가로 시야각 상한 — 화면이 가로로 아주 길면(휴대폰) 세로 fov 를 줄여 원근 과장을 막는다 */
-  maxHorizontalFov: 100,
+  /** 가로 시야각 상한 — 화면이 가로로 아주 길면(휴대폰) 세로 fov 를 줄여 원근 과장을 막는다.
+   *  RC-102: 100 → 120 — 100 이면 PC 브라우저 창(약 2:1)에서 설정 62° 이상이 모두 같은 값으로 잘렸다 */
+  maxHorizontalFov: 120,
   /** 가로 시야각 하한 — 세로 화면(휴대폰 세로, RC-047)에서 옆이 너무 좁아지지 않게 세로 fov 를 넓힌다 */
   minHorizontalFov: 60,
   /** 그때 세로 fov 상한 (너무 넓으면 위아래가 휘어 보임) */
@@ -55,9 +56,10 @@ export const CAMERA = {
   nearAimFallback: 0.5,
   nearAimPoint: 3,
 
-  /** 1인칭 시야각 (기존 값 유지) */
-  firstPersonFov: 72,
-  firstPersonSprintFov: 80,
+  /** 1인칭 가로 시야각 (RC-102): 설정이 기본(fov 55)일 때 가로 100°, 설정 1° 마다 +1.2°, 달리기 +8° */
+  firstPersonHFov: 100,
+  firstPersonHFovPerDeg: 1.2,
+  firstPersonSprintHAdd: 8,
   /** 카메라 near: 1인칭은 손이 벽에 잘리지 않게 아주 가깝게, 3인칭은 기본 */
   firstPersonNear: 0.03,
   thirdPersonNear: 0.1,

@@ -24,6 +24,15 @@ export class Net {
     });
   }
 
+  /** 일부러 끊기 (RC-102 — 나가기 버튼): 닫힘 알림('연결이 끊어졌습니다')을 띄우지 않는다 */
+  close(): void {
+    if (!this.ws) return;
+    this.ws.onclose = null;
+    this.ws.onmessage = null;
+    this.ws.close();
+    this.ws = null;
+  }
+
   send(msg: ClientMsg): void {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
   }
