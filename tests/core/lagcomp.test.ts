@@ -55,8 +55,8 @@ function shootAt(m: Match, ago: number, vt: number | undefined, rtt: number): bo
 }
 
 describe('지연 보정 (RC-059)', () => {
-  it('데이터: 최대 되돌림 0.35초 · 보간 0.12초 · 기록 0.5초', () => {
-    expect(lc).toEqual({ maxRewindSec: 0.35, interpSec: 0.12, slackSec: 0.06, historySec: 0.5 });
+  it('데이터: 최대 되돌림 0.45초 · 보간 0.12~0.25초(RC-079 자동) · 기록 0.5초', () => {
+    expect(lc).toEqual({ maxRewindSec: 0.45, interpSec: 0.12, interpMaxSec: 0.25, slackSec: 0.06, historySec: 0.5 });
   });
 
   it('보정이 없으면 0.3초 전 위치를 쏘면 빗나가고, 보던 시각(vt)을 보내면 맞는다', () => {
@@ -71,15 +71,15 @@ describe('지연 보정 (RC-059)', () => {
     expect(shootAt(m, 0, m.time + dt, 0.1)).toBe(true);
   });
 
-  it('상한: 잰 지연이 짧으면 아주 옛날 vt 를 보내도 (지연 + 0.12 + 0.06) 까지만 되돌린다', () => {
+  it('상한: 잰 지연이 짧으면 아주 옛날 vt 를 보내도 (지연 + 보간 최대 0.25 + 0.06) 까지만 되돌린다', () => {
     const m = setup();
-    // 핑 50ms → 상한 0.23초. 0.45초 전 위치는 못 맞힘
+    // 핑 50ms → 상한 0.36초. 0.45초 전 위치는 못 맞힘
     expect(shootAt(m, 0.45, m.time + dt - 0.45, 0.05)).toBe(false);
     const n = setup();
-    expect(shootAt(n, 0.23, n.time + dt - 0.45, 0.05)).toBe(true);
+    expect(shootAt(n, 0.34, n.time + dt - 0.45, 0.05)).toBe(true);
   });
 
-  it('상한: 지연이 커도 최대 0.35초', () => {
+  it('상한: 지연이 커도 최대 0.45초', () => {
     const m = setup();
     const me = m.players[0]!;
     me.rtt = 1;

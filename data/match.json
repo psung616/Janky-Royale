@@ -4,8 +4,9 @@
   "maxPlayers": 50,
   "maxRooms": 3,
   "lagComp": {
-    "maxRewindSec": 0.35,
+    "maxRewindSec": 0.45,
     "interpSec": 0.12,
+    "interpMaxSec": 0.25,
     "slackSec": 0.06,
     "historySec": 0.5
   },

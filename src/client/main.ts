@@ -44,8 +44,24 @@ import { Hud, deviceIcon, escapeHtml, fmtTime } from './hud.ts';
 import { Inventory, PickupCard } from './inventory.ts';
 import { countAboard, DUST_COLOR, engineGain, kmh, planeRemainingSec, windGain } from './drop.ts';
 
-/** 다른 사람을 이만큼 과거로 보간해 그린다 — 서버 지연 보정도 같은 값 (data/match.json lagComp.interpSec, RC-059) */
-const INTERP_DELAY = DATA.match.lagComp?.interpSec ?? 0.12;
+/** 다른 사람을 이만큼 과거로 보간해 그린다 (data/match.json lagComp.interpSec, RC-059).
+ * RC-079: 스냅숏 도착 간격이 흔들리면 interpMaxSec 까지 자동으로 늘린다 — 간격이 보간 시간을 넘으면 그릴 것이 없어 멈칫하므로.
+ * 서버 지연 보정 상한도 interpMaxSec 기준이라 판정은 그대로 맞는다 */
+const INTERP_BASE = DATA.match.lagComp?.interpSec ?? 0.12;
+const INTERP_MAX = Math.max(INTERP_BASE, DATA.match.lagComp?.interpMaxSec ?? INTERP_BASE);
+let INTERP_DELAY = INTERP_BASE;
+/** 최근 큰 도착 간격(초, 천천히 줄어듦) */
+let snapGapPeak = 0;
+function noteSnapGap(sec: number): void {
+  snapGapPeak = Math.max(snapGapPeak, Math.min(sec, INTERP_MAX + 0.05)); // 경기 시작 멈춤 같은 아주 긴 간격은 잘라서
+}
+function updateInterp(dt: number): void {
+  snapGapPeak *= Math.exp(-dt / 8); // 약 8초에 걸쳐 잊음
+  const target = Math.min(INTERP_MAX, Math.max(INTERP_BASE, snapGapPeak + 0.03));
+  // 늘릴 땐 빨리(약 0.25초), 줄일 땐 천천히(약 2.5초) — 다른 사람 움직임이 튀지 않게
+  INTERP_DELAY += (target - INTERP_DELAY) * Math.min(1, dt * (target > INTERP_DELAY ? 4 : 0.4));
+  if (world) world.perf.interpMs = INTERP_DELAY * 1000;
+}
 /** 서버가 잰 왕복 지연(ms) — ?fps 표시 */
 let pingMs = 0;
 
@@ -862,6 +878,7 @@ function handleSnap(s: Snapshot): void {
   g.lastSnapTime = ps.time;
   const snapNow = performance.now();
   world?.perf.snapGap(snapNow - g.lastSnapAt); // 스냅숏 도착 간격 (RC-078, 정상 약 66ms)
+  if (g.snaps.length > 0) noteSnapGap((snapNow - g.lastSnapAt) / 1000);
   g.lastSnapAt = snapNow;
 
   for (const e of s.ev) {
@@ -1444,6 +1461,7 @@ function frame(now: number): void {
 
   const tick = 1 / DATA.match.tickRate;
   g.acc += dt;
+  updateInterp(dt);
   const benchYaw = bench?.yaw(input.yaw);
   if (benchYaw != null) {
     input.yaw = benchYaw;

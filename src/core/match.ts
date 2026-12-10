@@ -1116,7 +1116,8 @@ export function rewindFor(m: Match, p: Player): number {
   const lc = m.data.match.lagComp;
   const vt = p.input.vt;
   if (!lc || p.bot || vt === undefined || !Number.isFinite(vt)) return 0;
-  const cap = Math.min(lc.maxRewindSec, p.rtt + lc.interpSec + lc.slackSec);
+  // 화면 보간은 흔들림에 따라 interpSec~interpMaxSec (RC-079) — 상한은 큰 쪽으로
+  const cap = Math.min(lc.maxRewindSec, p.rtt + Math.max(lc.interpSec, lc.interpMaxSec ?? 0) + lc.slackSec);
   return Math.max(0, Math.min(cap, m.time - vt));
 }
 

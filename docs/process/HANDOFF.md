@@ -10,7 +10,7 @@
 - 이전 PC 의 Claude 메모리는 따라오지 않는다 — 필요한 규칙은 모두 `CLAUDE.md` 에 옮겨 두었다
 - 이전 게임 백업 `../claude_game_bungbung/` 은 원래 PC 에만 있다 (저장소에 없음, 이 게임과 무관)
 
-## 현재 상태 (2026-12-10, v0.5, 마지막 변경 RC-077 성능 점검 1차)
+## 현재 상태 (2026-12-10, v0.5, 마지막 변경 RC-079 화면 보간 자동 조절)
 | 영역 | 상태 |
 |---|---|
 | 첫 화면 | 로딩 화면(index.html 인라인 CSS) → 전장 인트로(사용자가 준 실사풍 그림 `public/images/splash_battle.webp` + 천천히 줌·섬광·먼지·비네팅·필름 그레인, 약 3초·누르면 넘어감, 로고가 패널 자리로 이동) → **2.5D 장면 배경**(RC-055: 하늘·먼 섬·가까운 소품 3겹이 마우스에 따라 시차 이동, 첫 화면·회원 메인·대기실 — `public/images/bg/`) → 게스트 첫 화면(RC-051: 왼쪽 정렬 패널·🎲 혈압마라톤식 랜덤 닉네임·글자 수·접속 중 스피너, 오른쪽 위 서버 상태·음소거, 오른쪽 아래 새 소식·버전·개인정보/약관/문의). **배경음악** 콘셉트 6곡 × 페이지 3곳(첫 화면·회원 메인·대기실), 어드민 '음악' 탭에서 선택(재배포 없이 `/api/status` 로 적용) |
@@ -38,7 +38,7 @@
 - 앱 설치는 HTTPS 필요 → 배포 주소 https://janky-royale.onrender.com 에서 휴대폰으로 '홈 화면에 추가' 해서 `(앱·모바일)` 로그가 찍히는지 확인
 
 ## 다음 할 일
-- ◐ **성능 점검(개선 계획 8단계, RC-077)** — 측정 모드 `?bench=high&mute`, 기록 `docs/design/performance.md`. '높음' AO 최적화(23 → 30~37fps, 이 PC). 👤 휴대폰에서 `?bench=low&mute` 결과 받기 · ✅ '높음'에서 AO 뺌(사용자 선택)
+- ◐ **성능 점검(개선 계획 8단계, RC-077)** — 측정 모드 `?bench=high&mute`, 기록 `docs/design/performance.md`. '높음' AO 최적화(23 → 30~37fps, 이 PC). ✅ 아이폰 '낮음' 60fps(화면은 원인 아님). RC-078 서버 계측(`/api/status` perf) → Render 무료 순간 멈춤(틱 66~103ms)·경기 시작 2.2초 멈춤 확인, RC-079 보간 자동 조절(0.12~0.25초). 👤 휴대폰 실제 경기에서 버벅임이 줄었는지 확인. 남은 후보: 서버 부담 줄이기(경기 시작 멈춤)·Render 유료 · ✅ '높음'에서 AO 뺌(사용자 선택)
 - ◐ **방 여러 개(RC-066·067·068)** — 1단계(빠른 매칭·수송기 이어 타기·동시 방 수 3)·2단계(친구 방)·3단계(어드민 방별 현황·재배포 대기 중 새 경기 멈춤·강제 커밋) 완료. 👤 배포 주소에서 두 기기로 수송기 합류·새 방·친구 방 초대 링크(카카오톡 공유) 확인
 - **진행 순서(2026-12-09 사용자 확정)**: ① 첫 화면 완성도(RC-051, `title_screen_plan.md`) → ② 병맛 장비 구현 A1~H (`docs/design/gear_design.md` §10 — 단계마다 `features` 스위치로 꺼 두고 main, 단계 끝날 때마다 사용자에게 보고·확인). 설계서의 확정 내용이 quality_plan 9~13단계·'기획 결정 모음'보다 우선
 - **작업 절차**(RC-052, 사용자 지시): 모든 작업은 `docs/process/orchestration.md` — 브리핑에 영역 문서(`docs/areas/bots.md`·`admin.md`)의 알려진 이슈를 대조, 커밋 전 `task-verifier` 독립 검증
@@ -94,6 +94,7 @@
 - UFO 보급상자(RC-072): UFO 난수는 `m.dropRng`(시드 ^ DROP_RNG_SALT) — `m.rng`·`m.gearRng` 를 쓰면 스위치를 꺼도 sim 이 바뀜. 서버는 `ufo` 사건 하나(t0~t3)만, 화면(`ufo.ts`)은 `renderTime` 으로 위치 계산 → 연출 시간을 바꾸면 서버 `landCrate` 시각(t2)과 화면 계산을 같이. 보급 아이템은 `Item.supply`. 봇 목표는 `bots.ts` ufoGoal(규칙, 두뇌 입력 아님)
 - 회복·탄약(RC-069): 병맛 회복은 `p.heals` 의 **특성 id 키**(정상은 items.heals id) — 회복 정의는 `gear.ts` healDefOf 하나로. 쓰기 = startHeal → finishHeal(다 쓴 순간 하나 줄임), 효과 시간은 stepHealFx. 병맛 탄약은 `p.ammoQ[탄 종류]` 줄 → 장전 끝에 `w.magTrait`, fire 가 `effectsOf(gear, w.magTrait)` 를 총 효과에 곱한다. 모두에게 가는 사건(heal 등)에 회복 특성 id 를 싣지 말 것. 카페인 이동 배율은 `healMoveMul` 을 서버 playerMoveMods·화면 sendInput(SelfState.buff) 이 같이 씀
 - 헬멧·조끼·신발(RC-065): 방어구 계산은 장비 스위치를 켜면 `match.ts` wearAdjust(머리 = 헬멧, 몸통 = 조끼, 팔다리 = 없음) — 끄면 예전 조끼 계산 그대로. 이동 효과는 `gear.ts` moveMods 하나를 서버(`playerMoveMods`)와 화면 예측(`main.ts` sendInput)이 같이 쓴다. 신발 상태(폭주 burstLeft·burstCd, 미끄러짐 mvx·mvz)는 Body 필드라 SelfState 로 보정. 이동은 한 틱에 0.4m 넘으면 나눠 검사(`MAX_SUBSTEP_M`). 떨어진 조끼·신발 상태는 `m.wearStates`. 헬멧·신발은 아이템 종류 `helmet`·`shoes`(바닥 표시는 `gear.helmets`·`gear.shoes`), 꾸러미로만 나온다(매치 난수 그대로)
+- 보간(RC-079): 화면 보간 시간은 `main.ts` INTERP_DELAY 가 수신 간격에 따라 interpSec~interpMaxSec 에서 움직인다 — 서버 rewindFor 상한이 interpMaxSec 기준이므로 둘을 같이 바꿀 것
 - 지연 보정(RC-059): 사격 판정은 `rewound(m, o, rewind)` 의 상태를 쓴다 — 새 판정(부위·자세 등)을 더할 때 그 값이 `m.hist` 기록(HIST_FIELDS)에도 있어야 되돌린 판정에 반영됨. 보간 시간은 `lagComp.interpSec` 하나를 화면·서버가 같이 씀
 - 이동 규칙(RC-058): 속도는 `movement.ts` moveDirMul(바라보는 방향 `yaw` 를 MoveIntent 로) — 서버(`match.ts`)와 예측(`main.ts` Pending.yaw·picking)이 같은 값을 넘겨야 어긋나지 않음. 줍기는 바로가 아니라 `startPickup`→`stepPickup`(테스트에서 바로 줍게 하려면 여러 틱 돌리기), 총을 손에 쥐어 바로 쏘는 테스트는 `p.drawnId = id` 로 꺼내기 시간 건너뜀
 - 근접 클릭(RC-055): 클릭은 `attack` 행동(input.ts mousedown·touch.ts 사격 버튼)으로 보내고 서버는 `tapPending`(최대 1)·`tapReadyAt` 으로 처리. 누르고 있기(`inp.fire`) 길은 봇이 쓰므로 바꾸면 봇 동작·sim 기준선이 바뀐다. 화면은 클릭 즉시 휘두르고(main.ts predictSwing) 서버 melee 사건과 0.7초 안에서 짝지음

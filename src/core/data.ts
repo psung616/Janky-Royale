@@ -91,9 +91,10 @@ export interface MatchConfig {
   /**
    * 지연 보정 (RC-059, gear_design §2.4): 쏜 사람이 보던 시점으로 되돌린 위치로 판정.
    * 되돌림 = 경기 시각 − 화면이 보던 시각(input.vt), 단 (핑 + interpSec + slackSec) 와 maxRewindSec 를 넘지 않음.
-   * interpSec 는 화면이 다른 사람을 과거로 보간하는 시간(main.ts 도 이 값을 씀), historySec 만큼 위치를 보관
+   * interpSec 는 화면이 다른 사람을 과거로 보간하는 시간(main.ts 도 이 값을 씀), historySec 만큼 위치를 보관.
+   * interpMaxSec(RC-079): 화면이 수신 흔들림에 맞춰 보간 시간을 interpSec~interpMaxSec 에서 자동 조절 — 서버 상한도 이 값으로
    */
-  lagComp?: { maxRewindSec: number; interpSec: number; slackSec: number; historySec: number };
+  lagComp?: { maxRewindSec: number; interpSec: number; slackSec: number; historySec: number; interpMaxSec?: number };
   /** 단계별 기능 스위치 (gear_design.md §10.2) — 덜 된 기능은 꺼 둔다 */
   /** 단계별 기능 스위치 (gear_design §10.2). gear = 병맛 장비 B 단계(RC-062: 특성·꾸러미·총 옆 탄약·탄약 자동 줍기) */
   features?: { postures?: boolean; gear?: boolean; supplyDrop?: boolean };
@@ -320,6 +321,7 @@ export function validateData(d: GameData): string[] {
   errors.push(...validateHitbox(d.match.player.hitbox));
   const lc = d.match.lagComp;
   if (lc && !(lc.maxRewindSec >= 0 && lc.interpSec >= 0 && lc.slackSec >= 0 && lc.historySec >= lc.maxRewindSec)) errors.push('match.lagComp: 0 이상, historySec ≥ maxRewindSec');
+  if (lc?.interpMaxSec !== undefined && !(lc.interpMaxSec >= lc.interpSec && lc.interpMaxSec <= 1)) errors.push('match.lagComp.interpMaxSec: interpSec 이상 1 이하');
   if (!d.items.melee[FISTS]) errors.push('melee.fists(주먹) 정의 없음');
   const sd = d.match.supplyDrop;
   if (sd) {

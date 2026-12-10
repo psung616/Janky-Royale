@@ -14,6 +14,8 @@ export class PerfOverlay {
   ping = 0;
   /** 스냅숏 도착 간격 최대(ms, RC-078) — 정상은 약 66ms, 크면 서버·네트워크가 밀림 */
   private gapMax = 0;
+  /** 지금 화면 보간 시간(ms, RC-079) */
+  interpMs = 0;
 
   snapGap(ms: number): void {
     if (ms > this.gapMax) this.gapMax = ms;
@@ -41,7 +43,7 @@ export class PerfOverlay {
     if (this.acc < 0.5) return;
     const fps = this.frames / this.acc;
     const ms = (this.acc / this.frames) * 1000;
-    this.el.textContent = `${fps.toFixed(0)} FPS · ${ms.toFixed(1)}ms (최대 ${(this.worst * 1000).toFixed(0)}) · 드로우 ${info.render.calls} · 삼각형 ${(info.render.triangles / 1000).toFixed(0)}k${this.ping ? ` · 핑 ${this.ping}ms` : ''}${this.gapMax ? ` · 수신 간격 최대 ${this.gapMax.toFixed(0)}ms` : ''}`;
+    this.el.textContent = `${fps.toFixed(0)} FPS · ${ms.toFixed(1)}ms (최대 ${(this.worst * 1000).toFixed(0)}) · 드로우 ${info.render.calls} · 삼각형 ${(info.render.triangles / 1000).toFixed(0)}k${this.ping ? ` · 핑 ${this.ping}ms` : ''}${this.gapMax ? ` · 수신 간격 최대 ${this.gapMax.toFixed(0)}ms` : ''}${this.interpMs ? ` · 보간 ${this.interpMs.toFixed(0)}ms` : ''}`;
     this.gapMax = 0;
     this.frames = 0;
     this.acc = 0;
