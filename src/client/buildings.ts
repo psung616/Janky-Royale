@@ -94,7 +94,16 @@ function makeFacades(): Record<BuildingKind, Facade> {
     warehouse: facade((g, s, v) => {
       g.fillStyle = 'rgba(0,0,0,0.12)';
       for (let x = 0; x < s; x += 8) g.fillRect(x, 0, 3, s);
-      glassPane(g, 20, 6, 24, 7, v);
+      // RC-096: 위 테두리 띠 + 높은 창(틀 포함, 예전 24×7 → 36×11) + 아래 진한 받침 띠 — 밋밋한 줄무늬 벽에 위아래 구분
+      g.fillStyle = 'rgba(0,0,0,0.22)';
+      g.fillRect(0, 0, s, 3);
+      g.fillStyle = '#4a5157';
+      g.fillRect(12, 6, 40, 15);
+      glassPane(g, 14, 8, 36, 11, v);
+      g.fillStyle = '#4a5157';
+      g.fillRect(31, 8, 2, 11);
+      g.fillStyle = 'rgba(0,0,0,0.3)';
+      g.fillRect(0, s - 7, s, 7);
     }, 4),
     office: facade((g, _s, v) => {
       g.fillStyle = '#2f4458';
@@ -167,7 +176,7 @@ function entrance(b: Building, lintel: { x: number; z: number; w: number; h: num
   const tx = -nz;
   const tz = nx;
   const alongX = Math.abs(tx) > 0.5;
-  const frame = b.kind === 'house' || b.kind === 'apartment' ? 0xe8e4dc : b.kind === 'warehouse' ? 0x7d858c : 0x4a4f55;
+  const frame = b.kind === 'house' || b.kind === 'apartment' ? 0xe8e4dc : b.kind === 'warehouse' ? 0x3f4549 : 0x4a4f55; // 창고 문틀: 벽과 비슷한 회색이라 안 보였음 → 진하게 (RC-096)
   const by = b.base ?? 0;
   for (const side of [-1, 1]) {
     const px = fx + tx * side * (lintel.w / 2 + 0.08) + nx * 0.03;

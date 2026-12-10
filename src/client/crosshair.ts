@@ -103,7 +103,8 @@ export function crosshairSvg(s: CrosshairSettings): { svg: string; px: number } 
   }
   const dotEl = (fill: string, extra: number) => (dot ? `<circle cx="${c}" cy="${c}" r="${(dotR + extra).toFixed(1)}" fill="${fill}" stroke="none"/>` : '');
   const body = shapes.join('');
-  const outline = s.outline ? `<g stroke="rgba(0,0,0,.8)" stroke-width="${t + 2}" stroke-linecap="square">${body}</g>${dotEl('rgba(0,0,0,.8)', 1)}` : '';
+  // 테두리: 양쪽 1.5px·진하게 (RC-096 — 회색 벽·밝은 하늘 위에서도 보이게, 예전 1px·.8)
+  const outline = s.outline ? `<g stroke="rgba(0,0,0,.95)" stroke-width="${t + 3}" stroke-linecap="square">${body}</g>${dotEl('rgba(0,0,0,.95)', 1.5)}` : '';
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 ${px} ${px}">${outline}<g stroke="currentColor" stroke-width="${t}" stroke-linecap="square">${body}</g>${dotEl('currentColor', 0)}</svg>`;
   return { svg, px };
 }

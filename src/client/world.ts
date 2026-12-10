@@ -196,6 +196,8 @@ export class World {
     const changed = applyQuality(this.renderer, p);
     this.renderer.toneMappingExposure = p.exposure;
     this.sun.castShadow = p.shadows;
+    // 그림자 경계 (RC-096): PCF 는 radius 로 가장자리를 넓게 흐린다 — 표본 수(5)는 같아 비용 그대로, 너무 키우면 점박이가 돼 1.5. three r187 은 PCFSoft 를 없애 '중간'·'높음' 모두 PCF
+    this.sun.shadow.radius = 1.5;
     if (this.sun.shadow.mapSize.x !== p.shadowSize) {
       this.sun.shadow.map?.dispose();
       this.sun.shadow.map = null;
@@ -209,7 +211,8 @@ export class World {
     // 시야 거리: 안개가 다 덮는 거리. 사람도 그 너머는 그리지 않는다
     const fog = this.scene.fog as THREE.Fog;
     fog.far = p.viewDistance;
-    fog.near = p.viewDistance * 0.28;
+    // 안개 시작 0.28 → 0.4 (RC-096): 중간 거리 땅·건물이 하얗게 번져 보였음. 끝(far)은 그대로라 먼 곳은 여전히 하늘로 사라진다
+    fog.near = p.viewDistance * 0.4;
     this.sky.setCloudCount(p.clouds);
     this.foliage?.setDensity(p.foliage);
     this.scene.environment = p.environment ? skyEnvironment(this.renderer) : null;
