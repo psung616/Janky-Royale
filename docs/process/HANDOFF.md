@@ -134,7 +134,7 @@
 ### 테스트·자동화
 - **자동화 테스트는 소리 끄고**: `?mute` (사용자 요청)
 - `window.__game` 디버그 핸들(`state`·`input`)은 개발 서버(5173)에서만 있다. 상태를 읽고 `KeyboardEvent` 를 dispatch 하면 된다
-- 화면 캡처는 Chrome 확장 없이도 헤드리스로: `chrome.exe --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --window-size=1920,1080 --virtual-time-budget=20000 --screenshot=파일 "http://localhost:5173/?bench=medium&mute"` (휴대폰은 `&touch`, 세로는 폭 500 아래가 안 되니 배율 2). 디자인 개선 브리핑(2026-12-10, 10건) 진행: 1번 RC-091 · 2번 RC-092 · 3번 RC-093 · 4번 RC-094 · 5번 RC-095(원인 정리 — 테스트 창 크기, 코드 수정 없음) · 6번 RC-096 — 다음은 7번 화면 간 일관성
+- 화면 캡처는 Chrome 확장 없이도 헤드리스로: `chrome.exe --headless=new --use-angle=swiftshader --enable-unsafe-swiftshader --window-size=1920,1080 --virtual-time-budget=20000 --screenshot=파일 "http://localhost:5173/?bench=medium&mute"` (휴대폰은 `&touch`, 세로는 폭 500 아래가 안 되니 배율 2). 디자인 개선 브리핑(2026-12-10, 10건) 진행: 1번 RC-091 · 2번 RC-092 · 3번 RC-093 · 4번 RC-094 · 5번 RC-095(원인 정리 — 테스트 창 크기, 코드 수정 없음) · 6번 RC-096 · 7번 RC-097 — 다음은 8번 버튼 위계
 - 자동화 클릭으로는 포인터 잠금이 안 걸릴 수 있다. 사격은 잠금 없이도 되고, 잠금이 없으면 누른 채 끌어서 시점 회전(RC-091 — 거부되면 안내 문구도 바뀜). 이동 키 탭은 샘플 사이여도 1틱 움직임(`input.move()` 는 입력 틱마다 한 번만 부를 것). 시점은 `__game.input.yaw/pitch` 로 직접 바꿀 수 있다
 - 자동화 Chrome 창이 뒤에 있으면 rAF 가 초당 1~3회로 묶인다(입력 전송도 rAF 에 묶임) → fps 대신 'rAF 콜백 JS 시간'을 잰다
 - 브라우저 JS 실행 한 번이 45초를 넘으면 타임아웃 → 긴 이동은 `setInterval` 로 걸어 두고 따로 확인

@@ -6,7 +6,7 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
 const OFFLINE_HTML = `<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Janky Royale</title><body style="margin:0;height:100vh;display:grid;place-items:center;background:#14202b;color:#f2f2f2;font-family:system-ui,sans-serif;text-align:center">
+<title>Janky Royale</title><body style="margin:0;height:100vh;display:grid;place-items:center;background:#120e0d;color:#f2f2f2;font-family:system-ui,sans-serif;text-align:center">
 <div><h2>서버에 연결할 수 없습니다</h2><p>인터넷 연결을 확인한 뒤 다시 열어 주세요.</p><button onclick="location.reload()" style="font-size:18px;padding:10px 24px;border-radius:10px;border:0;background:#ffd166">다시 시도</button></div></body></html>`;
 
 self.addEventListener('fetch', (e) => {
