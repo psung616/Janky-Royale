@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DATA } from '../../src/core/data.ts';
 import { createMatch, stepMatch, type Match } from '../../src/core/match.ts';
-import { aimModeMods, AIM_ADS, AIM_HIP, AIM_SHOULDER } from '../../src/core/movement.ts';
+import { aimModeMods, aimSpreadMode, AIM_ADS, AIM_HIP, AIM_SHOULDER } from '../../src/core/movement.ts';
 import { parseClientMsg } from '../../src/core/protocol.ts';
 
 const cfg = DATA.match.player;
@@ -43,5 +43,36 @@ describe('사격 방식 3가지 (RC-103)', () => {
     expect(ads.ads).toBe(AIM_ADS);
     expect(sh.d).toBeCloseTo(hip.d * cfg.aimModes!.shoulderMove, 1);
     expect(ads.d).toBeCloseTo((hip.d * (cfg.walkSpeed * cfg.aimModes!.adsMove)) / cfg.sprintSpeed, 1);
+  });
+
+  it('퍼짐은 견착·조준을 settleSec 유지한 뒤부터 — 쏘는 순간에만 조준을 보내면 그냥 쏘기 (RC-105)', () => {
+    const settle = cfg.aimModes!.settleSec!;
+    expect(settle).toBeGreaterThan(0);
+    expect(aimSpreadMode(cfg, AIM_ADS, 0)).toBe(AIM_HIP);
+    expect(aimSpreadMode(cfg, AIM_ADS, settle)).toBe(AIM_ADS);
+    expect(aimSpreadMode(cfg, AIM_SHOULDER, settle * 0.5)).toBe(AIM_HIP);
+    expect(aimSpreadMode(cfg, AIM_HIP, 9)).toBe(AIM_HIP);
+    // 서버: 견착 → 조준으로 바뀌어도 시작 시각은 이어짐, 끄면 다시 셈
+    const m = createMatch(9, [{ name: '나', bot: false }, { name: '남', bot: false }], DATA);
+    const me = m.players[0] as Match['players'][0];
+    for (const p of m.players) {
+      p.life = 'ground';
+      p.alt = 0;
+    }
+    m.players[1]!.z = 40;
+    m.phase = 'playing';
+    let seq = 0;
+    const go = (ads: number, ticks: number) => {
+      me.input = { seq: ++seq, mx: 0, mz: 0, yaw: 0, pitch: 0, fire: false, sprint: false, ads };
+      for (let i = 0; i < ticks; i++) stepMatch(m, dt);
+    };
+    go(AIM_SHOULDER, 3);
+    const since = me.aimSince;
+    go(AIM_ADS, 6);
+    expect(me.aimSince).toBe(since);
+    expect(aimSpreadMode(cfg, me.ads, m.time - me.aimSince)).toBe(AIM_ADS);
+    go(AIM_HIP, 1);
+    go(AIM_ADS, 1);
+    expect(aimSpreadMode(cfg, me.ads, m.time - me.aimSince)).toBe(AIM_HIP);
   });
 });

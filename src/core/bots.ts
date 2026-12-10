@@ -648,6 +648,7 @@ export function thinkBot(m: Match, p: Player, dt: number): void {
   inp.mx = 0;
   inp.pitch = 0;
   inp.mz = 0;
+  inp.ads = 0; // 조준 중 나간 사람을 이어받아도 조준이 남지 않게 (RC-105 검증)
   inp.pose = p.life === 'ground' ? b.pose : POSE_STAND;
 
   if (p.life === 'plane') {

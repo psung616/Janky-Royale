@@ -65,6 +65,14 @@ export function aimModeMods(cfg: MatchConfig['player'], ads: number): { spreadMu
   return { spreadMul: a.shoulderSpread, speedMul: a.shoulderMove, canSprint: true };
 }
 
+/**
+ * 퍼짐에 쓸 사격 방식 (RC-105): 견착·조준을 settleSec 넘게 유지했을 때만 그 방식, 아니면 그냥 쏘기.
+ * heldSec = 견착·조준(0 아님)을 이어서 유지한 시간. 쏘는 틱에만 조준을 보내는 조작 클라이언트를 막는다
+ */
+export function aimSpreadMode(cfg: MatchConfig['player'], ads: number, heldSec: number): number {
+  return ads !== AIM_HIP && heldSec + 1e-9 >= (cfg.aimModes?.settleSec ?? 0) ? ads : AIM_HIP;
+}
+
 export function moveDirMul(cfg: MatchConfig['player'], mx: number, mz: number, yaw: number | undefined): { mul: number; canSprint: boolean } {
   const len = Math.hypot(mx, mz);
   if (yaw === undefined || len < 1e-6) return { mul: 1, canSprint: true };

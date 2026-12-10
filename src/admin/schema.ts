@@ -76,6 +76,7 @@ const M: Record<string, FieldMeta> = {
   'match.player.aimModes.shoulderSpread': { label: '견착 탄 퍼짐 배율', unit: '배', min: 0, max: 1, step: 0.05, help: '우클릭을 누르고 있을 때 (RC-103). 1 = 그냥 쏘기와 같음' },
   'match.player.aimModes.adsSpread': { label: '조준 탄 퍼짐 배율', unit: '배', min: 0, max: 1, step: 0.05, help: '우클릭을 짧게 눌러 켠 조준(가늠쇠) (RC-103)' },
   'match.player.aimModes.shoulderMove': { label: '견착 이동 속도 배율', unit: '배', min: 0.2, max: 1, step: 0.05, help: '화면 예측도 같은 값 (RC-103)' },
+  'match.player.aimModes.settleSec': { label: '견착·조준 퍼짐 적용까지', unit: '초', min: 0, max: 1, step: 0.05, help: '견착·조준을 이만큼 유지해야 좁은 퍼짐 적용 — 쏘는 순간에만 조준을 보내는 조작 막기 (RC-105). 이동 배율은 바로' },
   'match.player.aimModes.adsMove': { label: '조준 이동 속도 배율', unit: '배', min: 0.2, max: 1, step: 0.05, help: '조준 중엔 달리기 불가 (RC-103)' },
   'match.player.pickupMoveMul': { label: '줍는 동안 이동 속도', unit: '×', min: 0, max: 1, step: 0.05 },
   'match.player.strafeSpeedMul': { label: '옆으로 걸을 때 속도', unit: '×', min: 0.3, max: 1, step: 0.05 },

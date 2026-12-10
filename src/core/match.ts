@@ -5,7 +5,7 @@
  */
 import { FISTS, type AmmoType, type GameData } from './data.ts';
 import { generateMap, raycast, rayCylinder, isBlocked, hasLineOfSight, groundHeight, terrainAt, type MapData } from './map.ts';
-import { aimModeMods, stepBody, type LifeState } from './movement.ts';
+import { aimModeMods, aimSpreadMode, stepBody, type LifeState } from './movement.ts';
 import { bodyCapsules, BROAD_HEIGHT, BROAD_RADIUS, hitboxConfig, PART_HEAD, PART_KEYS, PART_TORSO, rayBody, type Capsule, type Part } from './hitbox.ts';
 import { poseChangeSec, poseDims, posturesOn, resolvePose, POSE_STAND, type Pose } from './posture.ts';
 import { createRng, weightedPick, type Rng } from './rng.ts';
@@ -156,6 +156,8 @@ export interface Player {
   pose: Pose;
   /** 지금 사격 방식 (RC-103, 땅에서 걸어 다닐 때만 — 차·공중이면 0) */
   ads: number;
+  /** 견착·조준(ads 0 아님)을 시작한 경기 시각 (RC-105 — 퍼짐은 settleSec 뒤부터) */
+  aimSince: number;
   weapons: [WeaponSlot | null, WeaponSlot | null];
   /** 근접 무기 칸 (null = 맨손) */
   melee: string | null;
@@ -579,6 +581,7 @@ export function addRoster(m: Match, roster: RosterEntry[]): Match {
       burstCd: 0,
       pose: POSE_STAND,
       ads: 0,
+      aimSince: 0,
       weapons: [null, null],
       melee: null,
       meleeTrait: null,
@@ -1360,7 +1363,7 @@ function fire(m: Match, p: Player): void {
   const oy = p.alt + myPose.eye;
   const oz = p.z;
   // 앉으면 ×0.8, 엎드리면 ×0.6 (RC-054) · 견착 ×0.6, 조준 ×0.35 (RC-103 사격 방식)
-  const spread = def.spread * myPose.spreadMul * aimModeMods(cfg, p.ads).spreadMul * e.spreadMul * a.spreadMul * (1 + (w.bloom ?? 0));
+  const spread = def.spread * myPose.spreadMul * aimModeMods(cfg, aimSpreadMode(cfg, p.ads, m.time - p.aimSince)).spreadMul * e.spreadMul * a.spreadMul * (1 + (w.bloom ?? 0));
   if (e.bloomPerShot > 0) w.bloom = Math.min(3, (w.bloom ?? 0) + e.bloomPerShot);
   const hb = hitboxConfig(cfg);
   const rewind = rewindFor(m, p);
@@ -1544,7 +1547,9 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
   }
   const jump = jumpKey && pose === POSE_STAND && !wasDown;
   // 사격 방식 (RC-103): 견착·조준은 조금·많이 느리고 조준은 달리기 불가 (화면 예측도 같은 aimModeMods)
-  p.ads = !veh && p.life === 'ground' ? (inp.ads ?? 0) : 0;
+  const ads = !veh && p.life === 'ground' ? (inp.ads ?? 0) : 0;
+  if (ads !== 0 && p.ads === 0) p.aimSince = m.time; // 견착 → 조준은 이어서 (짧게 눌러 조준을 켜도 누른 순간부터 셈)
+  p.ads = ads;
   const am = aimModeMods(cfg, p.ads);
   // 들고 있는 총·헬멧·조끼·신발의 이동 효과 (화면 예측도 같은 moveMods)
   const mods = playerMoveMods(m, p);
