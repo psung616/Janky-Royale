@@ -9,6 +9,8 @@ import { settings } from './settings.ts';
 const MOUSE_BASE = 0.0025;
 /** 한 번에 이만큼 넘게 튀는 값은 버린다 (Windows Chrome 포인터 잠금에서 가끔 수백 px 가 한꺼번에 들어오는 문제) */
 const SPIKE_PX = 400;
+/** 잠금 없이 끌어서 시점을 돌릴 때(RC-091): 이만큼 넘게 끌면 '클릭'이 아니라 '끌기'로 보고 연사를 멈춘다 */
+const DRAG_PX = 6;
 
 const ACTION_KEYS: Record<string, Action> = {
   Space: 'jump',
@@ -30,6 +32,11 @@ export class Input {
   /** 조준 상하 각(라디안, 위 +) */
   pitch = -0.08;
   private readonly keys = new Set<string>();
+  /** 지난 입력 샘플 뒤에 눌렸던 키 (RC-091): 30Hz 샘플 사이에 눌렀다 뗀 아주 짧은 탭도 1틱은 움직이게 */
+  private readonly tapped = new Set<string>();
+  /** 브라우저가 포인터 잠금을 거부했다 (RC-091) → 끌어서 시점 돌리기 + 안내 문구 바꾸기 */
+  lockFailed = false;
+  private dragPx = 0;
   private queued: Action[] = [];
   private mouseDown = false;
   private readonly keyHandlers: ((code: string) => void)[] = [];
@@ -55,12 +62,14 @@ export class Input {
     window.addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement) return;
       this.keys.add(e.code);
+      this.tapped.add(e.code);
       if (!e.repeat) this.press(e.code);
       if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => {
       this.keys.clear();
+      this.tapped.clear();
       this.mouseDown = false;
       this.touchFire = false;
       this.touchSprint = false;
@@ -78,6 +87,7 @@ export class Input {
       // 잠금이 안 되는 환경에서도 사격은 되게 한다 (시점 회전만 잠금 필요)
       if (!this.locked) this.lock();
       this.mouseDown = true;
+      this.dragPx = 0;
       this.queued.push('attack'); // 클릭 한 번 = 근접·주먹 한 번 (RC-055, 짧은 클릭도 놓치지 않게)
     });
     window.addEventListener('mouseup', (e) => {
@@ -88,7 +98,16 @@ export class Input {
       if (this.locked) this.queued.push(e.deltaY > 0 ? 'slot2' : 'slot1');
     });
     document.addEventListener('mousemove', (e) => {
-      if (!this.locked) return;
+      if (!this.locked) {
+        // 잠금이 안 되는 환경 (RC-091): 마우스 버튼을 누른 채 끌면 시점이 돈다. 끌기로 보이면 연사는 멈춘다
+        if (e.buttons === 0 || e.target !== this.surface || this.noFire) return; // 가방이 열려 있으면 안 돌림
+        this.dragPx += Math.abs(e.movementX) + Math.abs(e.movementY);
+        if (this.dragPx > DRAG_PX) this.mouseDown = false;
+        if (Math.abs(e.movementX) > SPIKE_PX || Math.abs(e.movementY) > SPIKE_PX) return;
+        const k = MOUSE_BASE * settings.mouse * this.lookScale;
+        this.look(e.movementX * k, e.movementY * k);
+        return;
+      }
       // 잠금 직후 첫 이벤트는 커서가 가운데로 옮겨진 거리가 섞여 크게 튄다
       if (this.skipMove > 0) {
         this.skipMove--;
@@ -100,7 +119,13 @@ export class Input {
     });
     document.addEventListener('pointerlockchange', () => {
       if (!this.locked) this.mouseDown = this.rightDown = false;
-      else this.skipMove = 1;
+      else {
+        this.skipMove = 1;
+        this.lockFailed = false;
+      }
+    });
+    document.addEventListener('pointerlockerror', () => {
+      this.lockFailed = true;
     });
   }
 
@@ -110,7 +135,10 @@ export class Input {
    */
   private lock(): void {
     const el = this.surface as HTMLElement & { requestPointerLock(o?: { unadjustedMovement?: boolean }): Promise<void> | void };
-    const fallback = () => Promise.resolve(el.requestPointerLock()).catch(() => {});
+    const fallback = () =>
+      Promise.resolve(el.requestPointerLock()).catch(() => {
+        this.lockFailed = true;
+      });
     try {
       const p = el.requestPointerLock({ unadjustedMovement: true });
       if (p) p.catch(fallback);
@@ -154,14 +182,16 @@ export class Input {
     return this.keys.has(code);
   }
 
-  /** 카메라 yaw 기준 월드 이동 벡터 */
+  /** 카메라 yaw 기준 월드 이동 벡터 — 입력 틱마다 한 번만 부른다 (짧은 탭 기록을 여기서 비움) */
   move(): { mx: number; mz: number } {
     let f = 0;
     let r = 0;
-    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) f += 1;
-    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) f -= 1;
-    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) r += 1;
-    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) r -= 1;
+    const k = (code: string) => this.keys.has(code) || this.tapped.has(code);
+    if (k('KeyW') || k('ArrowUp')) f += 1;
+    if (k('KeyS') || k('ArrowDown')) f -= 1;
+    if (k('KeyD') || k('ArrowRight')) r += 1;
+    if (k('KeyA') || k('ArrowLeft')) r -= 1;
+    this.tapped.clear();
     const len = Math.hypot(f, r) || 1;
     f /= len;
     r /= len;

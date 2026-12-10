@@ -128,8 +128,12 @@ export class Hud {
     this.bigWrap.hidden = !this.bigWrap.hidden;
   }
 
-  setLockHint(visible: boolean): void {
-    $('lock-hint').hidden = !visible;
+  /** failed: 브라우저가 마우스 잠금을 거부함 (RC-091) → 끌어서 시점 돌리기 안내 */
+  setLockHint(visible: boolean, failed = false): void {
+    const el = $('lock-hint');
+    el.hidden = !visible;
+    const text = failed ? '마우스 잠금이 막혔습니다 — 다시 클릭하거나, 누른 채 끌어서 시점을 돌리세요' : '화면을 클릭하면 조작을 시작합니다';
+    if (el.textContent !== text) el.textContent = text;
   }
 
   /** 경기 중 '나가기' 버튼 (마우스 잠금이 풀렸을 때만 보임) */

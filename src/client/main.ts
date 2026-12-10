@@ -1865,7 +1865,7 @@ function frame(now: number): void {
   }
   const ufoMarks = g.ufos.filter((u) => ut < u.t2 + 30).map((u) => ({ x: u.x, z: u.z }));
   if (view) hud.drawMaps({ px: view.x, pz: view.z, yaw: view.yaw, zone, plane: { x0, z0, x1, z1, t: latest?.plane.t ?? 0 }, marks, ufos: ufoMarks }, g.items.values());
-  hud.setLockHint(!isTouch && !input.locked && !g.ended && g.you !== null && myLife !== 'dead' && !leaveConfirmOpen);
+  hud.setLockHint(!isTouch && !input.locked && !g.ended && g.you !== null && myLife !== 'dead' && !leaveConfirmOpen, input.lockFailed);
   hud.setLeaveButton(!input.locked && !g.ended && !leaveConfirmOpen, fsOffered);
   if (bench) benchFrame(dt, performance.now() - tFrame, w);
 }

@@ -134,7 +134,7 @@
 ### 테스트·자동화
 - **자동화 테스트는 소리 끄고**: `?mute` (사용자 요청)
 - `window.__game` 디버그 핸들(`state`·`input`)은 개발 서버(5173)에서만 있다. 상태를 읽고 `KeyboardEvent` 를 dispatch 하면 된다
-- 자동화 클릭으로는 포인터 잠금이 안 걸릴 수 있다. 사격은 잠금 없이도 되게 했다(시점 회전만 잠금 필요). 시점은 `__game.input.yaw/pitch` 로 직접 바꿀 수 있다
+- 자동화 클릭으로는 포인터 잠금이 안 걸릴 수 있다. 사격은 잠금 없이도 되고, 잠금이 없으면 누른 채 끌어서 시점 회전(RC-091 — 거부되면 안내 문구도 바뀜). 이동 키 탭은 샘플 사이여도 1틱 움직임(`input.move()` 는 입력 틱마다 한 번만 부를 것). 시점은 `__game.input.yaw/pitch` 로 직접 바꿀 수 있다
 - 자동화 Chrome 창이 뒤에 있으면 rAF 가 초당 1~3회로 묶인다(입력 전송도 rAF 에 묶임) → fps 대신 'rAF 콜백 JS 시간'을 잰다
 - 브라우저 JS 실행 한 번이 45초를 넘으면 타임아웃 → 긴 이동은 `setInterval` 로 걸어 두고 따로 확인
 - Chrome 확장이 없어도 화면 캡처 가능: Chrome 을 `--headless=new --remote-debugging-port` 로 띄우고 `ws` 로 DevTools 프로토콜(`Emulation.setDeviceMetricsOverride` mobile·`Runtime.evaluate`·`Page.captureScreenshot`)을 보낸다. WebGL 은 `--use-angle=swiftshader --enable-unsafe-swiftshader`. `npm start` 서버는 다시 빌드하면 재시작해야 새 화면
