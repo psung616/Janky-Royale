@@ -339,6 +339,17 @@ const TOUCH_HELP = `
         <div>점프·줍기·장전·회복·무기·지도·시점 버튼 · <b>조준</b>(확대 켜고 끄기) · <b>어깨</b>(카메라 좌우) · 세로·가로 모두 가능</div>
       </div>`;
 
+/** '새 소식' 읽음 표시 (RC-098): 맨 위 소식이 마지막으로 연 것과 다르면 금색 점 */
+const NEWS_SEEN_KEY = 'janky_royale.news_seen';
+const newsKey = () => (NEWS[0] ? `${NEWS[0].date} ${NEWS[0].text}` : '');
+function newsUnread(): boolean {
+  try {
+    return !!NEWS[0] && localStorage.getItem(NEWS_SEEN_KEY) !== newsKey();
+  } catch {
+    return false;
+  }
+}
+
 // ---------- 첫 화면: 로딩 → 전장 인트로 → 이름 입력 ----------
 
 const splash = new Splash($('splash') as HTMLCanvasElement);
@@ -544,9 +555,9 @@ function showTitle(error = ''): void {
           </div>
           <span id="name-count" class="name-count" aria-live="polite"></span>
         </div>
-        <button id="join" class="primary wide"><span class="spin" aria-hidden="true"></span><span class="btn-label">게스트로 접속</span></button>
+        <button id="join" class="primary wide"><span class="spin" aria-hidden="true"></span><span class="btn-label">게스트로 접속</span><span class="btn-sub">가입 없이 바로 · 기록은 저장 안 됨</span></button>
         <div class="auth-entry"><button type="button" class="ghost" data-auth="login">로그인</button><button type="button" class="ghost" data-auth="signup">회원가입</button></div>
-        <p class="small-note">로그인하면 경기마다 ${escapeHtml(DATA.economy.currency.name)}을 모아 상점에서 스킨을 살 수 있어요</p>
+        <p class="small-note">로그인하면 경기마다 ${escapeHtml(DATA.economy.currency.name)}이 쌓여 스킨을 살 수 있어요</p>
         ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
       </div>
     </div>
@@ -556,7 +567,7 @@ function showTitle(error = ''): void {
       ${fsOffered ? '<button type="button" id="title-fs" class="icon-btn" aria-label="전체 화면" title="전체 화면"><span class="fs-ico" aria-hidden="true"></span></button>' : ''}
     </div>
     <div class="title-corner br">
-      <details class="news"><summary>새 소식</summary><ul>${news}</ul></details>
+      <details class="news${newsUnread() ? ' unread' : ''}"><summary>새 소식</summary><ul>${news}</ul></details>
       <footer class="foot-line"><span class="ver">v${escapeHtml(__APP_VERSION__)}</span><a href="./privacy.html" target="_blank" rel="noopener">개인정보처리방침</a><a href="./terms.html" target="_blank" rel="noopener">이용약관</a><a href="https://github.com/psung616/Janky-Royale/issues" target="_blank" rel="noopener">문의</a></footer>
     </div>`;
   // 조작법·감도·그래픽은 첫 화면에 띄우지 않는다 (RC-048): 회원은 메인 화면 설정 탭, 경기 중엔 Esc 메뉴에서 바꾼다
@@ -572,6 +583,17 @@ function showTitle(error = ''): void {
     nameEl.value = randomNickname(Math.random, nameEl.value);
     showCount();
   };
+  // 새 소식을 열면 읽음으로 (RC-098 — 금색 점 지움)
+  const newsEl = overlay.querySelector('details.news');
+  newsEl?.addEventListener('toggle', () => {
+    if (!(newsEl as HTMLDetailsElement).open) return;
+    newsEl.classList.remove('unread');
+    try {
+      localStorage.setItem(NEWS_SEEN_KEY, newsKey());
+    } catch {
+      /* 저장 못 해도 괜찮음 */
+    }
+  });
   // 음소거 (게스트는 설정 탭이 없어서 여기서) — 같은 음량 설정에 저장 (RC-051)
   const muteBtn = $('mute') as HTMLButtonElement;
   const showMute = () => {

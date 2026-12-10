@@ -142,11 +142,7 @@ export class Hud {
     $('leave-btn').hidden = !visible;
     // 전체 화면 버튼도 같은 때 보인다 (홈 화면 앱이면 이미 전체 화면이라 안 보임 — main 이 showFs 로 알림)
     const fs = $('fs-btn');
-    fs.hidden = !visible || !showFs;
-    if (fs.hidden === false) {
-      const lb = $('leave-btn');
-      fs.style.left = `${lb.offsetLeft + lb.offsetWidth + 8}px`;
-    }
+    fs.hidden = !visible || !showFs; // 위치는 CSS #top-left 줄이 정한다 (RC-098)
   }
 
   setMap(map: MapData): void {

@@ -4,9 +4,7 @@
 :root {
   --ui-base: #120e0d;
   --ui-panel: rgba(20, 15, 14, .92);
-  --ui-line: rgba(255, 200, 140, .18);
-  --ui-ink: #f1ebde;
-  --ui-dim: #c9bfb2;
+  /* --ui-line · --ui-ink · --ui-dim 은 아래 타이틀 :root(RC-049 계열)에서 정한 값을 같이 쓴다 */
   --ui-field: #1a1412;
   --ui-field-line: rgba(255, 200, 140, .28);
   --ui-backdrop: radial-gradient(ellipse at center, rgba(36, 26, 22, .6), rgba(12, 9, 8, .9));
@@ -153,11 +151,14 @@ body:not(.touch) #minimap { position: fixed; right: calc(var(--hud-edge) + var(-
 #bigmap { position: fixed; inset: 0; display: grid; place-items: center; align-content: center; background: rgba(0,0,0,.55); z-index: 8; pointer-events: none; }
 #bigmap canvas { width: min(80vh, 90vw); height: min(80vh, 90vw); border-radius: 12px; border: 2px solid rgba(255,255,255,.4); }
 #bigmap p { margin: 8px; }
-#leave-btn { position: absolute; top: calc(var(--hud-edge) + var(--safe-t)); left: calc(var(--hud-edge) + var(--safe-l)); pointer-events: auto; cursor: pointer;
-  font: inherit; font-weight: 700; color: #fff; background: rgba(150,30,30,.85); border: 1px solid rgba(255,255,255,.4); border-radius: 8px; padding: 6px 16px; }
-#leave-btn:hover { background: rgba(190,40,40,.95); }
-/* 전체 화면 버튼 (RC-061): '게임 나가기' 오른쪽. 전체 화면일 땐 숨김 */
-#fs-btn { position: absolute; top: calc(var(--hud-edge) + var(--safe-t)); left: calc(var(--hud-edge) + var(--safe-l) + 124px); pointer-events: auto; cursor: pointer;
+/* 왼쪽 위 버튼 줄 (RC-098): '전체 화면' 먼저, 넓은 간격 뒤 '게임 나가기' — 둘이 붙어 있어 잘못 누를 위험이 있었음.
+   나가기는 빨간 테두리만(덜 눈에 띄게), 누르면 확인 창이 뜬다. 전체 화면 버튼이 숨으면 나가기가 왼쪽 끝으로 */
+#top-left { position: absolute; top: calc(var(--hud-edge) + var(--safe-t)); left: calc(var(--hud-edge) + var(--safe-l)); display: flex; align-items: center; gap: 32px; }
+#leave-btn { pointer-events: auto; cursor: pointer;
+  font: inherit; font-weight: 700; color: #ffc2bd; background: rgba(40,12,12,.55); border: 1.5px solid rgba(255,90,80,.8); border-radius: 8px; padding: 6px 16px; }
+#leave-btn:hover { background: rgba(170,36,36,.92); color: #fff; }
+/* 전체 화면 버튼 (RC-061). 전체 화면일 땐 숨김 */
+#fs-btn { pointer-events: auto; cursor: pointer;
   display: inline-flex; align-items: center; gap: 6px; font: inherit; font-weight: 700; color: #fff; background: rgba(24,18,16,.85);
   border: 1px solid rgba(255,255,255,.4); border-radius: 8px; padding: 6px 12px; }
 #fs-btn:hover { background: rgba(52,40,34,.95); }
@@ -645,6 +646,11 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .title-corner 
 .title-screen .auth-entry { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
 .title-screen .auth-entry .ghost { height: var(--ui-h); border-radius: var(--ui-radius); font-size: 15px; border-color: var(--ui-line); }
 .title-screen .small-note { margin: 14px 0 0; max-width: none; text-align: left; color: var(--ui-dim); }
+/* 게스트 버튼 아래 작은 설명 (RC-098 — 게스트·로그인 차이) */
+.title-screen #join .btn-sub { display: block; font-size: 12px; font-weight: 500; opacity: .78; margin-top: 1px; }
+.title-screen #join { flex-direction: column; gap: 0; height: auto; min-height: calc(var(--ui-h) + 8px); padding: 6px 16px; } /* 접속 중(한 줄)에도 높이 그대로 */
+.title-screen #join.loading { flex-direction: row; gap: 10px; }
+.title-screen #join.loading .btn-sub { display: none; }
 .title-screen .error { margin: 12px 0 0; font-size: 14px; }
 
 /* 접속 중: 버튼 안 스피너 */
@@ -661,8 +667,9 @@ button.primary.loading:disabled { opacity: .85; }
 .title-corner { position: fixed; z-index: 2; display: flex; align-items: center; gap: 8px; }
 .title-corner.tr { top: calc(14px + var(--safe-t)); right: calc(14px + var(--safe-r)); }
 .title-corner.br { bottom: calc(12px + var(--safe-b)); right: calc(14px + var(--safe-r)); flex-direction: column; align-items: flex-end; gap: 6px; }
-.title-corner .icon-btn { width: 38px; height: 38px; font-size: 17px; }
-.title-corner .icon-btn .fs-ico { width: 15px; height: 15px; display: inline-block; vertical-align: middle; }
+/* 타이틀 오른쪽 위 아이콘 (RC-098): 38 → 44px(누르기 쉬운 크기), 아이콘도 크게 */
+.title-corner .icon-btn { width: 44px; height: 44px; font-size: 21px; }
+.title-corner .icon-btn .fs-ico { width: 18px; height: 18px; display: inline-block; vertical-align: middle; }
 .srv-pill { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 999px; font-size: 13px; color: var(--ui-ink);
   background: rgba(8,6,6,.5); border: 1px solid rgba(255,255,255,.14); white-space: nowrap; }
 .srv-pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--ui-wait); }
@@ -670,7 +677,9 @@ button.primary.loading:disabled { opacity: .85; }
 .srv-pill[data-state='wait'] i { animation: jr-blink2 1.4s ease-in-out infinite; }
 @keyframes jr-blink2 { 50% { opacity: .3; } }
 .news { max-width: min(320px, 70vw); font-size: 13px; color: var(--ui-ink); background: rgba(8,6,6,.55); border: 1px solid rgba(255,255,255,.14); border-radius: var(--ui-radius); }
-.news summary { cursor: pointer; padding: 6px 12px; list-style: none; color: var(--ui-dim); }
+/* '새 소식' (RC-098): 조금 크게·밝게, 안 읽은 소식이 있으면 금색 점 */
+.news summary { cursor: pointer; padding: 8px 14px; list-style: none; color: var(--ui-ink); font-size: 14px; font-weight: 700; }
+.news.unread summary::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--hud-accent); margin-right: 7px; vertical-align: 1px; box-shadow: 0 0 6px rgba(255,209,102,.8); }
 .news summary::-webkit-details-marker { display: none; }
 .news summary::after { content: ' ▸'; }
 .news[open] summary::after { content: ' ▾'; }
