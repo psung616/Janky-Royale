@@ -5,7 +5,7 @@
  */
 import { FISTS, type AmmoType, type GameData } from './data.ts';
 import { generateMap, raycast, rayCylinder, isBlocked, hasLineOfSight, groundHeight, terrainAt, type MapData } from './map.ts';
-import { stepBody, type LifeState } from './movement.ts';
+import { aimModeMods, stepBody, type LifeState } from './movement.ts';
 import { bodyCapsules, BROAD_HEIGHT, BROAD_RADIUS, hitboxConfig, PART_HEAD, PART_KEYS, PART_TORSO, rayBody, type Capsule, type Part } from './hitbox.ts';
 import { poseChangeSec, poseDims, posturesOn, resolvePose, POSE_STAND, type Pose } from './posture.ts';
 import { createRng, weightedPick, type Rng } from './rng.ts';
@@ -41,6 +41,8 @@ export interface PlayerInput {
   sprint: boolean;
   /** 원하는 자세 (RC-054) — 서버가 resolvePose 로 정한다 */
   pose?: number;
+  /** 사격 방식 (RC-103): 0 그냥 · 1 견착 · 2 조준. 봇은 없음(0) */
+  ads?: number;
   /** 이 입력을 보낼 때 화면이 다른 사람을 그리던 경기 시각 (지연 보정, RC-059). 봇·옛 화면은 없음 */
   vt?: number;
 }
@@ -152,6 +154,8 @@ export interface Player {
   mvz?: number;
   /** 지금 자세 (RC-054): 0 서기 · 1 앉기 · 2 엎드리기 */
   pose: Pose;
+  /** 지금 사격 방식 (RC-103, 땅에서 걸어 다닐 때만 — 차·공중이면 0) */
+  ads: number;
   weapons: [WeaponSlot | null, WeaponSlot | null];
   /** 근접 무기 칸 (null = 맨손) */
   melee: string | null;
@@ -568,6 +572,7 @@ export function addRoster(m: Match, roster: RosterEntry[]): Match {
       burstLeft: 0,
       burstCd: 0,
       pose: POSE_STAND,
+      ads: 0,
       weapons: [null, null],
       melee: null,
       meleeTrait: null,
@@ -1348,7 +1353,8 @@ function fire(m: Match, p: Player): void {
   const myPose = poseDims(cfg, p.pose);
   const oy = p.alt + myPose.eye;
   const oz = p.z;
-  const spread = def.spread * myPose.spreadMul * e.spreadMul * a.spreadMul * (1 + (w.bloom ?? 0)); // 앉으면 ×0.8, 엎드리면 ×0.6 (RC-054)
+  // 앉으면 ×0.8, 엎드리면 ×0.6 (RC-054) · 견착 ×0.6, 조준 ×0.35 (RC-103 사격 방식)
+  const spread = def.spread * myPose.spreadMul * aimModeMods(cfg, p.ads).spreadMul * e.spreadMul * a.spreadMul * (1 + (w.bloom ?? 0));
   if (e.bloomPerShot > 0) w.bloom = Math.min(3, (w.bloom ?? 0) + e.bloomPerShot);
   const hb = hitboxConfig(cfg);
   const rewind = rewindFor(m, p);
@@ -1531,15 +1537,19 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
     p.pose = pose;
   }
   const jump = jumpKey && pose === POSE_STAND && !wasDown;
+  // 사격 방식 (RC-103): 견착·조준은 조금·많이 느리고 조준은 달리기 불가 (화면 예측도 같은 aimModeMods)
+  p.ads = !veh && p.life === 'ground' ? (inp.ads ?? 0) : 0;
+  const am = aimModeMods(cfg, p.ads);
   // 들고 있는 총·헬멧·조끼·신발의 이동 효과 (화면 예측도 같은 moveMods)
   const mods = playerMoveMods(m, p);
+  const speedMul = mods.speedMul * am.speedMul;
   const bx = p.x;
   const bz = p.z;
   const landed = veh ? false : stepBody(
     p,
     {
-      mx: inp.mx, mz: inp.mz, sprint: inp.sprint, healing, jump, pose, yaw: inp.yaw, picking: p.pickLeft > 0,
-      ...(mods.speedMul !== 1 ? { speedMul: mods.speedMul } : {}),
+      mx: inp.mx, mz: inp.mz, sprint: inp.sprint && am.canSprint, healing, jump, pose, yaw: inp.yaw, picking: p.pickLeft > 0,
+      ...(speedMul !== 1 ? { speedMul } : {}),
       ...(mods.jumpMul !== 1 ? { jumpMul: mods.jumpMul } : {}),
       ...(mods.burst ? { burst: mods.burst } : {}),
       ...(mods.slideRate > 0 ? { slideRate: mods.slideRate } : {}),

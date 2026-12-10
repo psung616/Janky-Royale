@@ -94,13 +94,24 @@ export class TouchControls {
     if (!v) this.reset();
   }
 
+  /** 조준 버튼 모양 (RC-103): 끔 '조준' · 견착 '견착'(켜짐) · 조준 '조준'(켜짐 + 진하게). main 이 조준을 끄면 매 프레임 맞춘다 */
+  syncAim(): void {
+    const b = this.root.querySelector<HTMLElement>('.t-aim');
+    if (!b) return;
+    const m = this.input.touchAim;
+    b.classList.toggle('on', m > 0);
+    b.classList.toggle('ads', m === 2);
+    const label = m === 1 ? '견착' : '조준';
+    if (b.textContent !== label) b.textContent = label;
+  }
+
   private reset(): void {
     this.roles.clear();
     this.input.touchMove = { f: 0, r: 0 };
     this.input.touchFire = false;
     this.input.touchSprint = false;
-    this.input.touchAim = false;
-    this.root.querySelector('.t-aim')?.classList.remove('on');
+    this.input.touchAim = 0;
+    this.syncAim();
     this.base.hidden = true;
     for (const b of this.root.querySelectorAll('.tbtn.down')) b.classList.remove('down');
   }
@@ -126,8 +137,9 @@ export class TouchControls {
       }
       if (id === 'swap') this.onSwap();
       else if (id === 'aim') {
-        this.input.touchAim = !this.input.touchAim;
-        btn.classList.toggle('on', this.input.touchAim);
+        // RC-103: 끔 → 견착 → 조준 → 끔
+        this.input.touchAim = (this.input.touchAim + 1) % 3;
+        this.syncAim();
         return;
       } else if (id === 'shoulder') this.input.press(SHOULDER_TOGGLE);
       else {

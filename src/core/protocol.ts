@@ -9,7 +9,7 @@ import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 import { effectsOf } from './gear.ts';
 
-export const PROTOCOL_VERSION = 25;
+export const PROTOCOL_VERSION = 26;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -48,7 +48,7 @@ export type ClientMsg =
   /** 경기 도중 나가기 (탈락 처리 후 대기실로) */
   | { t: 'leave' }
   /** vt = 이 입력을 보낼 때 화면이 다른 사람을 그리던 경기 시각 (지연 보정, RC-059) */
-  | { t: 'input'; seq: number; mx: number; mz: number; yaw: number; pitch: number; fire: boolean; sprint: boolean; act?: Action[]; pose?: number; vt?: number }
+  | { t: 'input'; seq: number; mx: number; mz: number; yaw: number; pitch: number; fire: boolean; sprint: boolean; act?: Action[]; pose?: number; vt?: number; ads?: number }
   /** 서버 ping 에 바로 답함 (왕복 지연 재기, RC-059) */
   | { t: 'pong'; n: number }
   /** 가방(인벤토리) 요청: 버리기·회복 바로 쓰기·총 칸 바꾸기 (F 단계, RC-070) */
@@ -397,8 +397,9 @@ export function parseClientMsg(raw: string): ClientMsg | null {
     if (seq === null || mx === null || mz === null || yaw === null || pitch === null) return null;
     const act = Array.isArray(m.act) ? (m.act.filter((a) => ACTIONS.includes(a as Action)).slice(0, 6) as Action[]) : undefined;
     const pose = m.pose === 1 || m.pose === 2 ? m.pose : 0;
+    const ads = m.ads === 1 || m.ads === 2 ? m.ads : 0; // 사격 방식 (RC-103)
     const vt = m.vt === undefined ? null : num(m.vt, 0, 1e7);
-    return { t: 'input', seq: Math.floor(seq), mx, mz, yaw, pitch, fire: m.fire === true, sprint: m.sprint === true, ...(act?.length ? { act } : {}), ...(pose ? { pose } : {}), ...(vt !== null ? { vt } : {}) };
+    return { t: 'input', seq: Math.floor(seq), mx, mz, yaw, pitch, fire: m.fire === true, sprint: m.sprint === true, ...(act?.length ? { act } : {}), ...(pose ? { pose } : {}), ...(ads ? { ads } : {}), ...(vt !== null ? { vt } : {}) };
   }
   return null;
 }

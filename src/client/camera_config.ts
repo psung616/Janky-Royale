@@ -60,6 +60,8 @@ export const CAMERA = {
   firstPersonHFov: 100,
   firstPersonHFovPerDeg: 1.2,
   firstPersonSprintHAdd: 8,
+  /** 조준(ADS, RC-103) 가로 시야각 — 약 1.8배 확대 */
+  adsHFov: 62,
   /** 카메라 near: 1인칭은 손이 벽에 잘리지 않게 아주 가깝게, 3인칭은 기본 */
   firstPersonNear: 0.03,
   thirdPersonNear: 0.1,

@@ -748,7 +748,7 @@ export class World {
   viewDrop = 0;
 
   /** 1인칭: 눈높이에서 pitch 각도(라디안)로 본다. moving 이면 화면이 살짝 흔들린다 */
-  updateFirstPerson(x: number, z: number, alt: number, yaw: number, pitch: number, dt: number, moveSpeed: number, sprinting: boolean): void {
+  updateFirstPerson(x: number, z: number, alt: number, yaw: number, pitch: number, dt: number, moveSpeed: number, sprinting: boolean, ads = false): void {
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     this.bobPhase += dt * moveSpeed * 1.7;
@@ -759,10 +759,11 @@ export class World {
     this.camera.lookAt(x + fx * 0.15 + fx * cp * 10, eye + Math.sin(pitch) * 10, z + fz * 0.15 + fz * cp * 10);
     this.setNear(CAMERA.firstPersonNear);
     this.fp.setSkin(this.localId !== null ? this.players.get(this.localId)?.human : undefined);
-    this.fp.update(dt, yaw, pitch, moveSpeed, sprinting);
+    this.fp.update(dt, yaw, pitch, moveSpeed, sprinting, ads);
     // 1인칭은 설정을 **가로** 시야각으로 (RC-102): 55 → 가로 100°(예전 1인칭이 상한에 걸려 보이던 값), 1 올릴 때마다 +1.2° (45 → 88°, 70 → 118°).
     // 세로로 바꿔 넣으므로 화면 비율(휴대폰 가로·넓은 창)과 상관없이 전 구간이 달라진다. 달리기는 가로 +8°(상한 120°)
-    const hDeg = Math.min(CAMERA.maxHorizontalFov, CAMERA.firstPersonHFov + (cameraSettings.fov - CAMERA.fov) * CAMERA.firstPersonHFovPerDeg + (sprinting && moveSpeed > 5 ? CAMERA.firstPersonSprintHAdd : 0));
+    // 조준(RC-103): 가로 시야각 adsHFov 로 확대 (설정과 무관)
+    const hDeg = ads ? CAMERA.adsHFov : Math.min(CAMERA.maxHorizontalFov, CAMERA.firstPersonHFov + (cameraSettings.fov - CAMERA.fov) * CAMERA.firstPersonHFovPerDeg + (sprinting && moveSpeed > 5 ? CAMERA.firstPersonSprintHAdd : 0));
     const vDeg = Math.min(CAMERA.maxVerticalFov, (2 * Math.atan(Math.tan((hDeg * Math.PI) / 360) / this.camera.aspect) * 180) / Math.PI);
     this.setFov(vDeg, dt);
     this.applyShake(dt);

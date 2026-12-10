@@ -173,6 +173,8 @@ export interface MatchConfig {
     walkSpeed: number;
     sprintSpeed: number;
     healingSpeed: number;
+    /** 사격 방식 (RC-103): 견착(우클릭 누름)·조준(우클릭 짧게 토글)의 탄 퍼짐·이동 배율. 조준은 달리기 불가 */
+    aimModes?: { shoulderSpread: number; adsSpread: number; shoulderMove: number; adsMove: number };
     /** 줍는 데 걸리는 시간(초)과 그동안 이동 속도 배율 (RC-058) */
     pickupSec?: number;
     pickupMoveMul?: number;

@@ -11,6 +11,8 @@ const MOUSE_BASE = 0.0025;
 const SPIKE_PX = 400;
 /** 잠금 없이 끌어서 시점을 돌릴 때(RC-091): 이만큼 넘게 끌면 '클릭'이 아니라 '끌기'로 보고 연사를 멈춘다 */
 const DRAG_PX = 6;
+/** 우클릭을 이보다 짧게 눌렀다 떼면 조준(ADS) 켜고 끄기, 길면 견착 (RC-103) */
+const ADS_TAP_MS = 200;
 
 const ACTION_KEYS: Record<string, Action> = {
   Space: 'jump',
@@ -44,13 +46,17 @@ export class Input {
   touchMove = { f: 0, r: 0 };
   touchFire = false;
   touchSprint = false;
-  /** 터치 '조준' 버튼 (누를 때마다 켜고 끔) */
-  touchAim = false;
+  /** 터치 '조준' 버튼 (RC-103): 누를 때마다 0 끔 → 1 견착 → 2 조준 → 0 */
+  touchAim = 0;
   /** 원하는 자세 (RC-054): 0 서기 · 1 앉기(C) · 2 엎드리기(Z). 같은 키를 다시 누르면 일어선다, Space·Shift 도 일어서기 */
   pose = 0;
   /** 시점 회전 배율 — 조준 중 시야각에 맞춰 main 이 매 프레임 정한다 (1 = 그대로) */
   lookScale = 1;
   private rightDown = false;
+  /** 사격 방식 (RC-103): 우클릭을 누른 시각, 짧게 눌러 켠 조준, 누르기 직전 조준 상태 */
+  private rightAt = 0;
+  private adsOn = false;
+  private adsWas = false;
   /** 가방이 열려 있으면 조준·사격 안 함 (이동은 그대로 — F 단계) */
   noFire = false;
 
@@ -75,12 +81,16 @@ export class Input {
       this.touchSprint = false;
       this.touchMove = { f: 0, r: 0 };
       this.rightDown = false;
+      this.adsOn = false;
     });
-    // 우클릭 = 조준 (누르고 있는 동안). 브라우저 오른쪽 메뉴는 막는다
+    // 우클릭 (RC-103): 누르고 있으면 견착, 짧게(ADS_TAP_MS 안) 눌렀다 떼면 조준 켜고 끔. 브라우저 오른쪽 메뉴는 막는다
     surface.addEventListener('contextmenu', (e) => e.preventDefault());
     surface.addEventListener('mousedown', (e) => {
       if (e.button === 2) {
+        if (this.noFire) return; // 가방이 열려 있으면 조준·견착 안 함
         this.rightDown = true;
+        this.rightAt = performance.now();
+        this.adsWas = this.adsOn;
         return;
       }
       if (e.button !== 0 || this.noFire) return;
@@ -92,7 +102,11 @@ export class Input {
     });
     window.addEventListener('mouseup', (e) => {
       if (e.button === 0) this.mouseDown = false;
-      if (e.button === 2) this.rightDown = false;
+      if (e.button === 2 && this.rightDown) {
+        this.rightDown = false;
+        // 짧게 = 조준 켜고 끄기, 길게(견착) 누르다 떼면 그냥 쏘기로
+        this.adsOn = performance.now() - this.rightAt < ADS_TAP_MS ? !this.adsWas : false;
+      }
     });
     window.addEventListener('wheel', (e) => {
       if (this.locked) this.queued.push(e.deltaY > 0 ? 'slot2' : 'slot1');
@@ -118,7 +132,10 @@ export class Input {
       this.look(e.movementX * k, e.movementY * k);
     });
     document.addEventListener('pointerlockchange', () => {
-      if (!this.locked) this.mouseDown = this.rightDown = false;
+      if (!this.locked) {
+        this.mouseDown = this.rightDown = false;
+        this.adsOn = false;
+      }
       else {
         this.skipMove = 1;
         this.lockFailed = false;
@@ -215,9 +232,25 @@ export class Input {
     return !this.noFire && (this.mouseDown || this.touchFire);
   }
 
-  /** 조준 중 (우클릭을 누르고 있거나 터치 조준 켬) */
+  /** 사격 방식 (RC-103): 0 그냥 쏘기 · 1 견착(우클릭 누르는 동안) · 2 조준(우클릭 짧게 눌러 켜고 끔). 터치는 버튼 순환 */
+  get aimMode(): number {
+    if (this.noFire) return 0;
+    if (this.touchAim) return this.touchAim;
+    // 조준 중 짧게 누르는 사이(끄려는 중)엔 조준 그대로, 길게 누르면 견착
+    if (this.rightDown) return this.adsOn && performance.now() - this.rightAt < ADS_TAP_MS ? 2 : 1;
+    return this.adsOn ? 2 : 0;
+  }
+
+  /** 조준 끄기 (RC-103): 달리기·장전·무기 바꾸기·총을 안 들었을 때 main 이 부른다. 견착(누르는 중)은 그대로 */
+  cancelAds(): void {
+    this.adsOn = false;
+    this.adsWas = false;
+    if (this.touchAim === 2) this.touchAim = 0;
+  }
+
+  /** 조준 중 (견착 또는 조준) — 3인칭 확대 */
   get aiming(): boolean {
-    return !this.noFire && (this.rightDown || this.touchAim);
+    return this.aimMode > 0;
   }
 
   get sprint(): boolean {

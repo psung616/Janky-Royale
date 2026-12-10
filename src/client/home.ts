@@ -108,7 +108,7 @@ function renderSettings(pane: HTMLElement, opts: HomeOptions): void {
       <section class="card">
         <h3>3인칭 카메라</h3>
         ${cameraControlsHtml()}
-        <p class="note">우클릭(휴대폰은 '조준' 버튼)으로 확대 조준, 어깨 전환 키로 카메라를 왼쪽·오른쪽 어깨로 옮겨요. 경기 중에도 Esc 메뉴에서 바꿀 수 있어요.</p>
+        <p class="note">우클릭을 누르고 있으면 견착(확대), 짧게 누르면 조준(가늠쇠) — 휴대폰은 '조준' 버튼을 누를 때마다 견착 → 조준 → 끔, 어깨 전환 키로 카메라를 왼쪽·오른쪽 어깨로 옮겨요. 경기 중에도 Esc 메뉴에서 바꿀 수 있어요.</p>
       </section>
       <section class="card">
         <h3>조준점</h3>

@@ -225,6 +225,7 @@ body.touch { touch-action: none; -webkit-touch-callout: none; -webkit-user-selec
 .tbtn.t-prone { right: 136px; bottom: 150px; width: 48px; height: 48px; font-size: 11px; }
 .tbtn.t-crouch.on, .tbtn.t-prone.on { background: rgba(255,197,49,.75); color: #2a1a00; }
 .tbtn.t-aim.on { background: rgba(255,197,49,.75); color: #2a1a00; }
+.tbtn.t-aim.ads { background: rgba(255,140,40,.92); box-shadow: 0 0 0 3px rgba(255,255,255,.7); } /* RC-103 조준(가늠쇠) */
 /* 자주 안 쓰는 버튼: 위 가장자리에 작은 알약 한 줄 (나가기 옆) */
 #touch .tbtns-top { position: absolute; top: calc(8px + var(--safe-t)); left: calc(124px + var(--safe-l)); display: flex; gap: 6px; pointer-events: none; }
 #touch .tbtns-top .tbtn { position: static; width: auto; height: 30px; padding: 0 12px; border-radius: var(--hud-pill); font-size: 12px; border-width: 1.5px; }

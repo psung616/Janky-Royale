@@ -13,7 +13,7 @@ import { DATA } from '../core/data.ts';
 import { effectsOf, moveMods, traitDisplayName } from '../core/gear.ts';
 import { generateMap, hasLineOfSight, raycast, rayCylinder, terrainAt, terrainBlocks, type MapData } from '../core/map.ts';
 import { LEAVE_WEAPON, type EndReason, type Item, type Ufo } from '../core/match.ts';
-import { stepBody, type Body } from '../core/movement.ts';
+import { aimModeMods, AIM_ADS, stepBody, type Body } from '../core/movement.ts';
 import { seatPos, stepVehicle, type VehicleBody, type VehicleKindConfig } from '../core/vehicle.ts';
 import type { RenderVehicle } from './vehicles.ts';
 import { poseDims, posturesOn, resolvePose } from '../core/posture.ts';
@@ -427,7 +427,7 @@ const pcHelp = () => `
         <div><kbd>W A S D</kbd> 이동 · <kbd>Shift</kbd> 달리기 · <kbd>마우스</kbd> 시점</div>
         <div><kbd>클릭</kbd> 사격·주먹질 · <kbd>R</kbd> 장전 · <kbd>1</kbd><kbd>2</kbd> 총 · <kbd>3</kbd> 근접 무기·주먹</div>
         <div><kbd>F</kbd> 줍기 · <kbd>H</kbd> 회복 · <kbd>M</kbd> 지도 · <kbd>Space</kbd> 점프·낙하</div>
-        <div><kbd>V</kbd> 1인칭 / 3인칭 전환 · <kbd>우클릭</kbd> 조준(확대) · <kbd>${keyLabel(cameraSettings.shoulderKey)}</kbd> / <kbd>${keyLabel(cameraSettings.shoulderRightKey)}</kbd> 왼쪽 / 오른쪽 어깨 시점</div>
+        <div><kbd>V</kbd> 1인칭 / 3인칭 전환 · <kbd>우클릭</kbd> 누르는 동안 견착 · 짧게 누르면 조준(가늠쇠) 켜고 끄기 · <kbd>${keyLabel(cameraSettings.shoulderKey)}</kbd> / <kbd>${keyLabel(cameraSettings.shoulderRightKey)}</kbd> 왼쪽 / 오른쪽 어깨 시점</div>
       </div>`;
 
 /** 서버에 접속해 대기실로. 회원은 토큰을 실어 보내 계정 닉네임·스킨으로 들어간다 */
@@ -1454,6 +1454,9 @@ function setCrosshairBlocked(v: boolean): void {
   document.getElementById('crosshair')?.classList.toggle('blocked', v);
 }
 
+/** 지금 보낸 사격 방식 (RC-103): 0 그냥 · 1 견착 · 2 조준 — 카메라(조준 = 1인칭 가늠쇠)가 쓴다 */
+let myAds = 0;
+
 function sendInput(g: GameState): void {
   const dt = 1 / DATA.match.tickRate;
   const { mx, mz } = input.move();
@@ -1466,6 +1469,10 @@ function sendInput(g: GameState): void {
     const ride = g.ride;
     const vk = vehKindOf(g.snaps.at(-1)?.vehicles.get(ride.id)?.kind);
     input.pose = 0;
+    // 차에선 사격 방식 없음 (RC-103 — 서버도 0). 조준 중 타면 끈다
+    input.cancelAds();
+    myAds = 0;
+    touch?.syncAim();
     const pose = vk?.seatsAt[ride.seat]?.pose ?? 0;
     myPose = pose;
     net.send({ t: 'input', seq, mx, mz, yaw: aim.yaw, pitch: aim.pitch, fire: input.fire, sprint: false, ...(act.length ? { act } : {}), ...(g.snaps.length ? { vt: Math.round(renderTime(g) * 1000) / 1000 } : {}) });
@@ -1500,12 +1507,21 @@ function sendInput(g: GameState): void {
   const postures = posturesOn(DATA.match);
   // 달리기·기능 꺼짐·땅이 아님(수송기·강하·사망) → 원하는 자세도 지운다 (다음 착지·다음 경기로 남지 않게)
   if (input.sprint || !postures || b?.life !== 'ground') input.pose = 0;
+  // 사격 방식 (RC-103): 총을 들고 땅에서 걸을 때만. 조준은 달리기·장전·무기 바꾸기에서 꺼진다
+  {
+    const me0 = g.me;
+    const gunHeld = !!me0 && me0.slot < 2 && !!me0.weapons[me0.slot];
+    if (!gunHeld || b?.life !== 'ground' || input.sprint || act.some((a) => a === 'reload' || a === 'slot1' || a === 'slot2' || a === 'slot3')) input.cancelAds();
+    myAds = gunHeld && b?.life === 'ground' ? input.aimMode : 0;
+    touch?.syncAim();
+  }
+  const am = aimModeMods(DATA.match.player, myAds);
   const jumpKey = act.includes('jump');
   const onGround = b?.life === 'ground' && (b.vy ?? 0) === 0;
   const pose = resolvePose(myPose, input.pose, { enabled: postures, onGround, sprint: input.sprint, jump: jumpKey });
   const jump = jumpKey && pose === 0 && myPose === 0;
   myPose = pose;
-  net.send({ t: 'input', seq, mx, mz, yaw: aim.yaw, pitch: aim.pitch, fire: input.fire, sprint: input.sprint, ...(act.length ? { act } : {}), ...(input.pose ? { pose: input.pose } : {}), ...(g.snaps.length ? { vt: Math.round(renderTime(g) * 1000) / 1000 } : {}) });
+  net.send({ t: 'input', seq, mx, mz, yaw: aim.yaw, pitch: aim.pitch, fire: input.fire, sprint: input.sprint, ...(act.length ? { act } : {}), ...(input.pose ? { pose: input.pose } : {}), ...(myAds ? { ads: myAds } : {}), ...(g.snaps.length ? { vt: Math.round(renderTime(g) * 1000) / 1000 } : {}) });
   if (act.includes('attack') && !g.ride) predictSwing(g);
   if (b && (b.life === 'ground' || b.life === 'air')) {
     // 들고 있는 총·헬멧·조끼·신발의 이동 효과 — 서버 playerMoveMods 와 같은 moveMods (RC-064·065)
@@ -1514,9 +1530,10 @@ function sendInput(g: GameState): void {
     // 카페인 버프·반동 (E 단계): 서버 healMoveMul 과 같은 규칙
     const buffMul = me?.buff ? (me.buff[1] > 0 ? me.buff[0] : me.buff[3] > 0 ? me.buff[2] : 1) : 1;
     const mods = moveMods(DATA.gear, { heldTrait: held?.trait, helmetTrait: me?.helmetTrait, armorTrait: me?.armorTrait, shoesTrait: me?.shoesTrait, shoeRoll: me?.shoeRoll, ...(buffMul !== 1 ? { buffMul } : {}) });
+    const speedMul = mods.speedMul * am.speedMul; // 견착·조준 느림 (RC-103, 서버와 같은 aimModeMods)
     const p: Pending = {
-      seq, mx, mz, sprint: input.sprint, healing: (me?.heal ?? 0) > 0, jump, pose, yaw: aim.yaw, picking: (me?.pick ?? 0) > 0,
-      ...(mods.speedMul !== 1 ? { speedMul: mods.speedMul } : {}),
+      seq, mx, mz, sprint: input.sprint && am.canSprint, healing: (me?.heal ?? 0) > 0, jump, pose, yaw: aim.yaw, picking: (me?.pick ?? 0) > 0,
+      ...(speedMul !== 1 ? { speedMul } : {}),
       ...(mods.jumpMul !== 1 ? { jumpMul: mods.jumpMul } : {}),
       ...(mods.burst ? { burst: mods.burst } : {}),
       ...(mods.slideRate > 0 ? { slideRate: mods.slideRate } : {}),
@@ -1721,7 +1738,8 @@ function frame(now: number): void {
   w.rideDist = g.ride ? RIDE_CAM_DIST : 0;
   playFootsteps(g, list.filter((p) => p.ride !== 2), dt);
   const meAliveNow = g.you !== null && !!g.body && g.body.life !== 'dead';
-  const firstPerson = viewMode === 'first' && meAliveNow && g.body!.life === 'ground';
+  // 조준(RC-103)은 3인칭에서도 1인칭 가늠쇠 화면으로
+  const firstPerson = (viewMode === 'first' || myAds === AIM_ADS) && meAliveNow && g.body!.life === 'ground';
   if (view && meAliveNow) {
     const d = lastMyPos ? Math.hypot(view.x - lastMyPos.x, view.z - lastMyPos.z) : 0;
     myMoveSpeed += (Math.min(12, dt > 0 ? d / dt : 0) - myMoveSpeed) * Math.min(1, dt * 10);
@@ -1766,7 +1784,7 @@ function frame(now: number): void {
     const camYaw = meAlive ? input.yaw : view.yaw;
     const sprinting = meAlive && input.sprint && myMoveSpeed > 5;
     if (firstPerson) {
-      w.updateFirstPerson(view.x, view.z, view.alt, camYaw, input.pitch, dt, myMoveSpeed, sprinting);
+      w.updateFirstPerson(view.x, view.z, view.alt, camYaw, input.pitch, dt, myMoveSpeed, sprinting, myAds === AIM_ADS);
     } else {
       w.updateCamera(g.map, view.x, view.z, view.alt, camYaw, input.pitch, mode, dt, sprinting, meAlive && input.aiming);
     }
@@ -1774,7 +1792,7 @@ function frame(now: number): void {
     if (!thirdGround) setCrosshairBlocked(false);
     g.aim = thirdGround ? crosshairAim(g, w, view) : { yaw: input.yaw, pitch: input.pitch };
     // 조준 중 감도: 시야각이 좁아진 만큼 덜 돌게 (설정에서 끌 수 있음)
-    input.lookScale = cameraSettings.aimSensMatch && !firstPerson ? Math.min(1, w.zoomRatio) : 1;
+    input.lookScale = cameraSettings.aimSensMatch && (!firstPerson || myAds === AIM_ADS) ? Math.min(1, w.zoomRatio) : 1; // 조준(RC-103)도 확대만큼 덜 돌게
   }
   updateDropFx(g, view, latest, dt);
   hud.updateWorldText(dt, (x, y, z) => w.project(x, y, z));

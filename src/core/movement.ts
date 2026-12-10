@@ -54,6 +54,17 @@ export interface MoveIntent {
  * 움직이는 방향 배율 (RC-058): 앞(±45°) 1 → 옆(90°) strafeSpeedMul → 뒤(135° 넘음) backSpeedMul, 그 사이는 직선으로 이음.
  * 달리기는 앞쪽 sprintAngleDeg 안에서만. 바라보는 방향(yaw)이 없거나 안 움직이면 배율 1
  */
+/** 사격 방식 (RC-103): 0 그냥 쏘기 · 1 견착 · 2 조준. 서버(사격·이동)와 화면 예측이 같이 쓴다 */
+export const AIM_HIP = 0;
+export const AIM_SHOULDER = 1;
+export const AIM_ADS = 2;
+export function aimModeMods(cfg: MatchConfig['player'], ads: number): { spreadMul: number; speedMul: number; canSprint: boolean } {
+  const a = cfg.aimModes;
+  if (!a || ads === AIM_HIP) return { spreadMul: 1, speedMul: 1, canSprint: true };
+  if (ads === AIM_ADS) return { spreadMul: a.adsSpread, speedMul: a.adsMove, canSprint: false };
+  return { spreadMul: a.shoulderSpread, speedMul: a.shoulderMove, canSprint: true };
+}
+
 export function moveDirMul(cfg: MatchConfig['player'], mx: number, mz: number, yaw: number | undefined): { mul: number; canSprint: boolean } {
   const len = Math.hypot(mx, mz);
   if (yaw === undefined || len < 1e-6) return { mul: 1, canSprint: true };

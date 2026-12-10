@@ -18,6 +18,8 @@ export const FP = {
   shoulderZ: 0,
   /** 총: 위치·크기 */
   gunPos: new THREE.Vector3(-0.12, -0.13, 0.36),
+  /** 조준(ADS, RC-103) 때 총 자리: 가운데·눈 바로 아래 */
+  adsPos: new THREE.Vector3(-0.02, -0.12, 0.34),
   gunScale: 0.7,
   /** 주먹 대기 자세 손 위치 (오른손 기준, 왼손은 x 반대) · 펀치로 뻗는 곳 */
   guard: new THREE.Vector3(-0.13, -0.14, 0.36),
@@ -89,6 +91,8 @@ export class FirstPersonRig {
   private punchRight = true;
   private recoil = 0;
   private sprintBlend = 0;
+  /** 조준(ADS) 전환 0~1 (RC-103) */
+  private adsBlend = 0;
 
   constructor() {
     this.rig.rotation.y = Math.PI;
@@ -163,7 +167,7 @@ export class FirstPersonRig {
     this.recoil = Math.min(1, this.recoil + 0.6);
   }
 
-  update(dt: number, yaw: number, pitch: number, moveSpeed: number, sprinting: boolean): void {
+  update(dt: number, yaw: number, pitch: number, moveSpeed: number, sprinting: boolean, ads = false): void {
     if (!this.root.visible) return;
     // 시점 흔들림
     if (this.lastYaw !== null) stepSway(this.sway, yaw - this.lastYaw, pitch - this.lastPitch, dt);
@@ -176,6 +180,7 @@ export class FirstPersonRig {
     const bx = moveSpeed > 0.3 ? Math.sin(this.phase) * FP.bobX * walk * (sprinting ? 1.6 : 1) : 0;
     const by = moveSpeed > 0.3 ? -Math.abs(Math.sin(this.phase)) * FP.bobY * walk * (sprinting ? 1.6 : 1) : Math.sin(this.breath * 1.6) * 0.004;
     this.sprintBlend += ((sprinting && moveSpeed > 5 ? 1 : 0) - this.sprintBlend) * (1 - Math.exp(-10 * dt));
+    this.adsBlend += ((ads ? 1 : 0) - this.adsBlend) * (1 - Math.exp(-14 * dt));
     this.recoil = Math.max(0, this.recoil - dt * 6);
     const fists = this.held?.kind === 'fists';
     this.swing = Math.max(0, this.swing - dt / (fists ? FP.punchTime : FP.swingTime));
@@ -188,7 +193,9 @@ export class FirstPersonRig {
     const held = this.held;
     if (held?.kind === 'gun') {
       const sp = this.sprintBlend;
-      this.gun.position.copy(FP.gunPos);
+      // 조준(RC-103): 총을 화면 가운데 눈높이로 — 흔들림도 줄인다
+      this.gun.position.copy(FP.gunPos).lerp(FP.adsPos, this.adsBlend);
+      this.rig.position.multiplyScalar(1 - this.adsBlend * 0.8);
       this.gun.position.y -= sp * 0.06;
       this.gun.position.z -= this.recoil * 0.05;
       // 반동: 총구가 위로 / 달리기: 총구를 왼쪽 아래로 내린다
