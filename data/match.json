@@ -17,7 +17,7 @@
     "gear": true,
     "supplyDrop": true,
     "terrain": false,
-    "vehicles": false
+    "vehicles": true
   },
   "audio": {
     "bgm": {
