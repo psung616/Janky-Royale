@@ -6,6 +6,7 @@
 import type { MatchConfig } from './data.ts';
 import { createRng, type Rng } from './rng.ts';
 import { addBuilding, stairFits } from './building.ts';
+import { buildHeights, sampleHeight, type HeightGrid } from './heightmap.ts';
 
 export type ObstacleType = 'building' | 'crate' | 'tree' | 'rock';
 /** 건물 조각의 역할 (렌더링용) */
@@ -57,6 +58,8 @@ export interface Building {
   stair: { a0: number; a1: number; c: [number, number] } | null;
   /** 문: 바깥 지점(o) · 안쪽 지점(i) */
   doors: { ox: number; oz: number; ix: number; iz: number }[];
+  /** 1층 바닥 높이 = 기초 받침대 윗면 (지형 — RC-082, 없으면 0) */
+  base?: number;
 }
 
 export interface MapData {
@@ -71,6 +74,13 @@ export interface MapData {
   cellSize: number;
   cols: number;
   cells: number[][];
+  /** 지형 높이맵 (RC-082, features.terrain) — 없으면 평지(높이 0) */
+  heights?: HeightGrid;
+}
+
+/** (x,z) 의 지형(맨땅) 높이. 지형이 꺼져 있으면 0 */
+export function terrainAt(map: MapData, x: number, z: number): number {
+  return sampleHeight(map.heights, x, z);
 }
 
 /** 몸 치수 (판정용) */
@@ -140,9 +150,9 @@ function topAt(o: Obstacle, x: number, z: number): number {
 
 // ---------- 몸 판정 ----------
 
-/** 발 높이 feet 에서 딛고 설 수 있는 가장 높은 면 (계단 높이 step 까지 올라선다). 지면은 0 */
+/** 발 높이 feet 에서 딛고 설 수 있는 가장 높은 면 (계단 높이 step 까지 올라선다). 맨땅(지형)은 높이와 상관없이 늘 딛는다 */
 export function groundHeight(map: MapData, x: number, z: number, r: number, feet: number, step: number): number {
-  let g = 0;
+  let g = terrainAt(map, x, z);
   for (const i of queryArea(map, x - r, z - r, x + r, z + r)) {
     const o = map.obstacles[i]!;
     if (footprintDist2(o, x, z, r * 0.7) < 0) continue;
@@ -196,7 +206,7 @@ export function resolveCollision(map: MapData, x: number, z: number, feet: numbe
 }
 
 /** 원(x,z,r)을 발 높이 feet 에 세웠을 때 장애물이나 바다와 겹치는지. 생성·스폰 위치 검사용. */
-export function isBlocked(map: MapData, x: number, z: number, r: number, feet = 0, height = 1.8): boolean {
+export function isBlocked(map: MapData, x: number, z: number, r: number, feet = terrainAt(map, x, z), height = 1.8): boolean {
   if (Math.abs(x) > map.half - r || Math.abs(z) > map.half - r) return true;
   for (const i of queryArea(map, x - r, z - r, x + r, z + r)) {
     const o = map.obstacles[i]!;
@@ -354,7 +364,11 @@ function findSpot(map: MapData, rng: Rng, cx: number, cz: number, spread: number
   return null;
 }
 
-export function generateMap(seed: number, cfg: MatchConfig['map']): MapData {
+/**
+ * 섬 만들기. terrain = 지형 높낮이(features.terrain). 켜면 평지로 다 만든 뒤 지형 높이만큼 올린다 —
+ * 지도 난수 순서는 그대로라 꺼져 있을 때 섬은 예전과 똑같다.
+ */
+export function generateMap(seed: number, cfg: MatchConfig['map'], terrain = false): MapData {
   const rng = createRng(seed ^ 0x9e3779b9);
   const half = cfg.size / 2;
   const cols = Math.ceil(cfg.size / cfg.cellSize);
@@ -464,6 +478,79 @@ export function generateMap(seed: number, cfg: MatchConfig['map']): MapData {
       }
     }
   }
+  if (terrain && cfg.terrain) liftOntoTerrain(map, buildHeights(seed, half, cfg.terrain, map.towns, map.buildings));
   map.lootPoints = map.lootPoints.filter((p) => !isBlocked(map, p.x, p.z, 0.5, p.y));
   return map;
+}
+
+/** 문 앞 경사로 기울기 (높이 1m 당 길이) */
+const DOOR_RAMP_RUN = 2.2;
+
+/**
+ * 평지로 만든 섬을 지형 위로 올린다 (RC-082). 건물은 발자국에서 가장 높은 땅에 맞춰 통째로 올리고
+ * 아래를 기초 받침대로 채운 뒤 문 앞에 경사로. 상자·나무·바위·들판 아이템은 그 자리 땅 높이로.
+ * 높이맵은 마지막에 붙인다 — 그 전의 생성 검사는 평지 기준(난수 순서 그대로).
+ */
+function liftOntoTerrain(map: MapData, g: HeightGrid): void {
+  const h = (x: number, z: number) => sampleHeight(g, x, z);
+  const base: number[] = [];
+  const low: number[] = [];
+  for (const b of map.buildings) {
+    let hi = -Infinity;
+    let lo = Infinity;
+    for (const [sx, sz] of [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]] as const) {
+      const v = h(b.x + sx * b.hw, b.z + sz * b.hd);
+      hi = Math.max(hi, v);
+      lo = Math.min(lo, v);
+    }
+    base.push(hi);
+    low.push(lo);
+  }
+  for (const o of map.obstacles) {
+    if (o.b !== undefined) {
+      o.y0 += base[o.b]!;
+      o.h += base[o.b]!;
+    } else if (o.type === 'tree') {
+      // 비탈에서도 밑동이 뜨지 않게 조금 묻는다
+      const t = h(o.x, o.z) - 0.2;
+      o.y0 += t;
+      o.h += t;
+    } else {
+      // 상자·바위: 발자국에서 가장 낮은 땅에 놓아 뜨지 않게
+      const r = o.shape === 'circle' ? o.r : Math.max(o.hw, o.hd);
+      const t = Math.min(h(o.x, o.z), h(o.x - r, o.z), h(o.x + r, o.z), h(o.x, o.z - r), h(o.x, o.z + r));
+      o.y0 += t;
+      o.h += t;
+    }
+  }
+  for (const p of map.lootPoints) p.y += p.b !== undefined ? base[p.b]! : h(p.x, p.z);
+  // 받침대·문 앞 경사로 (장애물 목록 끝에 더한다 — 앞의 번호는 그대로)
+  for (const [idx, b] of map.buildings.entries()) {
+    const top = base[idx]!;
+    b.base = top;
+    if (top - low[idx]! < 0.05) continue;
+    insert(map, { shape: 'box', type: 'building', part: 'slab', b: idx, x: b.x, z: b.z, hw: b.hw, hd: b.hd, y0: low[idx]! - 0.5, h: top, style: b.style });
+    const shortX = b.axis === 'z'; // 문은 짧은 축 쪽 면에 있다
+    for (const d of b.doors) {
+      // 문 바깥 지점(o)은 벽에서 1.4m 밖 — 벽 면 위치와 바깥 방향
+      const sx = shortX ? Math.sign(d.ox - b.x) : 0;
+      const sz = shortX ? 0 : Math.sign(d.oz - b.z);
+      const wallX = shortX ? b.x + sx * b.hw : d.ox;
+      const wallZ = shortX ? d.oz : b.z + sz * b.hd;
+      // 경사로 끝의 땅 높이로 길이를 정한다 (두 번 다듬음)
+      let len = 1.5;
+      for (let k = 0; k < 2; k++) len = Math.max(1.5, (top - h(wallX + sx * len, wallZ + sz * len)) * DOOR_RAMP_RUN);
+      const endH = h(wallX + sx * len, wallZ + sz * len);
+      if (top - endH < 0.3) continue;
+      const half = 1.2;
+      insert(map, {
+        shape: 'ramp', type: 'building', part: 'stair', b: idx,
+        x: wallX + (sx * len) / 2, z: wallZ + (sz * len) / 2,
+        hw: shortX ? len / 2 : half, hd: shortX ? half : len / 2,
+        axis: shortX ? 'x' : 'z', up: ((shortX ? -sx : -sz) || 1) as 1 | -1,
+        y0: endH, h: top, style: b.style,
+      });
+    }
+  }
+  map.heights = g;
 }

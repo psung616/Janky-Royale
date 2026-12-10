@@ -6,7 +6,7 @@
  */
 import type * as THREE from 'three';
 import { DATA } from '../core/data.ts';
-import { isBlocked, buildingAt, type MapData } from '../core/map.ts';
+import { isBlocked, buildingAt, terrainAt, type MapData } from '../core/map.ts';
 import { createMatch, drainEvents, drainGearReveals, stepMatch, type Action, type Match, type PlayerInput } from '../core/match.ts';
 import { buildSnapshot, PROTOCOL_VERSION, selfState, type ClientMsg, type ServerMsg } from '../core/protocol.ts';
 
@@ -165,7 +165,7 @@ function placeMe(m: Match, x: number, z: number): void {
   me.life = 'ground';
   me.x = x;
   me.z = z;
-  me.alt = 0;
+  me.alt = terrainAt(m.map, x, z);
   me.vy = 0;
 }
 

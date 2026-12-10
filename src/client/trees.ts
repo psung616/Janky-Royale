@@ -73,6 +73,8 @@ function leafGeometry(kind: number): THREE.BufferGeometry {
 interface TreeInfo {
   x: number;
   z: number;
+  /** 밑동 높이 (지형 — RC-082) */
+  y: number;
   /** 실제 크기 배율 = 서버 높이 × 흔들림 */
   h: number;
   kind: number;
@@ -105,7 +107,7 @@ export class Trees {
     const groups = new Map<number, number[]>();
     trees.forEach((t, i) => {
       const j = treeJitter(t.x, t.z);
-      this.info.push({ x: t.x, z: t.z, h: t.h * j.s, kind: treeKind(t.style) });
+      this.info.push({ x: t.x, z: t.z, y: t.y0, h: (t.h - t.y0) * j.s, kind: treeKind(t.style) });
       const cx = Math.min(per - 1, Math.floor((t.x + half) / TREE_CHUNK));
       const cz = Math.min(per - 1, Math.floor((t.z + half) / TREE_CHUNK));
       const key = cz * per + cx;
@@ -124,7 +126,7 @@ export class Trees {
       list.forEach((ti, n) => {
         const t = this.info[ti]!;
         const tr = TRUNK[t.kind]!;
-        m.compose(p.set(t.x, 0, t.z), q.identity(), s.set(t.h * tr.w, t.h * tr.h, t.h * tr.w));
+        m.compose(p.set(t.x, t.y, t.z), q.identity(), s.set(t.h * tr.w, t.h * tr.h, t.h * tr.w));
         trunk.setMatrixAt(n, m);
       });
       trunk.castShadow = true;
@@ -137,7 +139,7 @@ export class Trees {
         ofKind.forEach((ti, n) => {
           const t = this.info[ti]!;
           const j = treeJitter(t.x, t.z);
-          m.compose(p.set(t.x, 0, t.z), q.setFromAxisAngle(up, j.rot), s.set(t.h, t.h, t.h));
+          m.compose(p.set(t.x, t.y, t.z), q.setFromAxisAngle(up, j.rot), s.set(t.h, t.h, t.h));
           leaves.setMatrixAt(n, m);
           const pal = COLORS[kind]!;
           c.set(pal[Math.floor(((j.shade + 1) / 2) * pal.length) % pal.length]!).multiplyScalar(1 + j.shade * 0.06);
@@ -152,8 +154,9 @@ export class Trees {
   }
 
   /** 점 (x,y,z) 가 나무 ti 의 잎 안인가 (여유 0.25m) */
-  private inCanopy(ti: number, x: number, y: number, z: number): boolean {
+  private inCanopy(ti: number, x: number, wy: number, z: number): boolean {
     const t = this.info[ti]!;
+    const y = wy - t.y;
     const cn = CANOPY[t.kind]!;
     const d2 = (x - t.x) ** 2 + (z - t.z) ** 2;
     if (cn.cone) {

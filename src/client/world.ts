@@ -6,7 +6,7 @@ import { HitboxDebug } from './hitbox_debug.ts';
 import { hitboxConfig, type HeldShape } from '../core/hitbox.ts';
 import * as THREE from 'three';
 import type { Item } from '../core/match.ts';
-import { raycast, type MapData } from '../core/map.ts';
+import { raycast, terrainAt, type MapData } from '../core/map.ts';
 import { buildBuildingMeshes } from './buildings.ts';
 import { GroundMask, planProps, roadPaths } from './environment.ts';
 import { groundTexture } from './terrain.ts';
@@ -118,6 +118,8 @@ export class World {
   private aircraft: Aircraft | null = null;
   private zoneWall: THREE.Mesh | null = null;
   private mapHalf = Infinity;
+  /** 지금 섬 (지형 높이 — 낙하산 고도를 땅 기준으로) */
+  private mapRef: MapData | null = null;
   private nextRing: THREE.Mesh | null = null;
   /** 장비 연출 시계 (무지개 색·반짝임 간격) */
   private fxClock = 0;
@@ -254,6 +256,7 @@ export class World {
     this.items.clear();
     this.tracers.length = 0;
     this.mapHalf = map.half;
+    this.mapRef = map;
     this.buildTerrain(map);
     this.buildObstacles(map);
     for (const r of roster) this.addPlayer(r.id, r.name, r.color, r.bot, r.skin ? DATA.economy.skins[r.skin] : undefined);
@@ -288,7 +291,7 @@ export class World {
     const tex = groundTexture(map, roads, this.profile.groundRes);
     this.groundMask = new GroundMask(map, roads);
     this.roads = roads;
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(map.size, map.size), new THREE.MeshLambertMaterial({ map: tex }));
+    const ground = new THREE.Mesh(groundGeometry(map), new THREE.MeshLambertMaterial({ map: tex }));
     // 눕히면 텍스처 위쪽(캔버스 y=0)이 월드 -z 쪽이 되어 toPx 와 방향이 맞는다
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
@@ -313,7 +316,8 @@ export class World {
     const rock = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0x8d8d86 }), rocks.length);
     rocks.forEach((r, i) => {
       if (r.shape !== 'circle') return;
-      m.compose(p.set(r.x, r.h * 0.35, r.z), q.setFromAxisAngle(up, r.style * 1.3), s.set(r.r, r.h * 0.7, r.r));
+      const rh = r.h - r.y0;
+      m.compose(p.set(r.x, r.y0 + rh * 0.35, r.z), q.setFromAxisAngle(up, r.style * 1.3), s.set(r.r, rh * 0.7, r.r));
       rock.setMatrixAt(i, m);
     });
     rock.castShadow = rock.receiveShadow = true;
@@ -321,7 +325,7 @@ export class World {
     const crate = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xa0743f }), crates.length);
     crates.forEach((c, i) => {
       if (c.shape !== 'box') return;
-      m.compose(p.set(c.x, c.h / 2, c.z), q.identity(), s.set(c.hw * 2, c.h, c.hd * 2));
+      m.compose(p.set(c.x, (c.y0 + c.h) / 2, c.z), q.identity(), s.set(c.hw * 2, c.h - c.y0, c.hd * 2));
       crate.setMatrixAt(i, m);
     });
     crate.castShadow = crate.receiveShadow = true;
@@ -329,7 +333,7 @@ export class World {
 
     this.root.add(...buildBuildingMeshes(map));
     // 판정 없는 장식: 소품(섬 전체 한 번)·풀숲·덤불(카메라 주변) — RC-032
-    this.root.add(...buildProps(planProps(map, this.roads, this.profile.props)));
+    this.root.add(...buildProps(planProps(map, this.roads, this.profile.props), (x, z) => terrainAt(map, x, z)));
     this.foliage = new Foliage(map.seed, this.groundMask!, this.profile.foliage);
     this.root.add(this.foliage.root);
   }
@@ -505,11 +509,13 @@ export class World {
       }
       pm.sprintOff = (pm.sprintOff ?? 0) + (wantOff - (pm.sprintOff ?? 0)) * Math.min(1, dt * 10);
       g.rotation.set(0, rp.yaw + pm.sprintOff, 0);
-      const pose: Pose = life === 3 ? 'dead' : life === 1 ? (rp.alt < chuteAlt ? 'chute' : 'fall') : 'ground';
+      // 낙하산 고도는 발밑 땅 기준 (서버 movement.ts 와 같음 — RC-082)
+      const relAlt = life === 1 && this.mapRef ? rp.alt - terrainAt(this.mapRef, rp.x, rp.z) : rp.alt;
+      const pose: Pose = life === 3 ? 'dead' : life === 1 ? (relAlt < chuteAlt ? 'chute' : 'fall') : 'ground';
       pm.chute.visible = pose === 'chute';
       if (pose === 'chute') {
         // 펴짐: 접힌 천이 0.6초 동안 '펑' 퍼진다. 처음 볼 때 이미 낮게 내려와 있으면 다 편 채로
-        pm.chuteT = pm.chuteT < 0 ? (rp.alt < chuteAlt - 6 ? 9 : 0) : pm.chuteT + dt;
+        pm.chuteT = pm.chuteT < 0 ? (relAlt < chuteAlt - 6 ? 9 : 0) : pm.chuteT + dt;
         const o = chuteOpen(pm.chuteT);
         pm.chute.scale.set(o, 0.35 + 0.65 * o, 0.6 + 0.4 * o);
         pm.chute.position.y = (1 - o) * 1.2;
@@ -791,6 +797,8 @@ export class World {
       else this.camDist += (s.distance - this.camDist) * blend(back, dt);
       this.camSide = Math.abs(s.side) < Math.abs(this.camSide) ? s.side : this.camSide + (s.side - this.camSide) * blend(C.returnRate * 2, dt);
       const p = cameraPosition(pivot, yaw, pitch, this.camSide, this.camDist, alt + C.groundClearance);
+      // 비탈 뒤로 카메라가 땅에 묻히지 않게 (지형 — RC-082, 광선은 아직 지형을 모름)
+      if (map.heights) p.y = Math.max(p.y, terrainAt(map, p.x, p.z) + C.groundClearance);
       const f = forward(yaw, pitch);
       this.camera.position.set(p.x, p.y, p.z);
       this.camera.lookAt(p.x + f.x * 10, p.y + f.y * 10, p.z + f.z * 10);
@@ -809,7 +817,7 @@ export class World {
       let cy = target.y - f.y * dist;
       // 낙하산으로 땅 가까이 오면 카메라가 땅 밑으로 가지 않게
       const floor = target.y - raycast(map, x, target.y, z, 0, -1, 0, 300);
-      cy = Math.max(cy, floor + 1);
+      cy = Math.max(cy, floor + 1, terrainAt(map, target.x - f.x * dist, target.z - f.z * dist) + 1);
       this.camDist = Math.min(dist, cameraSettings.distance);
       this.camera.position.set(target.x - f.x * dist, cy, target.z - f.z * dist);
       this.camera.lookAt(target.x, target.y, target.z);
@@ -846,4 +854,17 @@ export class World {
     else this.renderer.render(this.scene, this.camera);
     this.perf.frame(dt, this.renderer.info);
   }
+}
+
+/** 땅 메시: 지형이 있으면 높이맵 격자 그대로 꼭짓점 높이를 준다 (판정과 같은 면 — RC-082). 없으면 평면 하나 */
+function groundGeometry(map: MapData): THREE.BufferGeometry {
+  const g = map.heights;
+  if (!g) return new THREE.PlaneGeometry(map.size, map.size);
+  const seg = g.n - 1;
+  const geo = new THREE.PlaneGeometry(map.size, map.size, seg, seg);
+  // 눕히기 전 로컬 (x, y) → 월드 (x, -y), 로컬 z → 월드 높이
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) pos.setZ(i, terrainAt(map, pos.getX(i), -pos.getY(i)));
+  geo.computeVertexNormals();
+  return geo;
 }

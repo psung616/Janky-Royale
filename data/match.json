@@ -15,7 +15,8 @@
   "features": {
     "postures": true,
     "gear": true,
-    "supplyDrop": true
+    "supplyDrop": true,
+    "terrain": false
   },
   "audio": {
     "bgm": {
@@ -172,7 +173,23 @@
     ],
     "lootAreaPerExtra": 260,
     "lootScatter": 640,
-    "cellSize": 16
+    "cellSize": 16,
+    "terrain": {
+      "gridM": 4,
+      "hillHeightM": 12,
+      "hillScaleM": 220,
+      "detailHeightM": 1.5,
+      "detailScaleM": 34,
+      "mountains": [3, 5],
+      "mountainHeightM": [30, 50],
+      "mountainRadiusM": [110, 190],
+      "beachM": 70,
+      "townFlatten": 0.75,
+      "buildingFlatten": 0.7,
+      "buildingPadM": 8,
+      "uphillSlow": 0.9,
+      "minUphillMul": 0.6
+    }
   },
   "plane": {
     "altitude": 140,

@@ -4,7 +4,7 @@
  * 사람 플레이어의 입력은 서버가 player.input / player.actions 에 넣고, 봇은 bots.ts 가 채운다.
  */
 import { FISTS, type AmmoType, type GameData } from './data.ts';
-import { generateMap, raycast, rayCylinder, isBlocked, hasLineOfSight, groundHeight, type MapData } from './map.ts';
+import { generateMap, raycast, rayCylinder, isBlocked, hasLineOfSight, groundHeight, terrainAt, type MapData } from './map.ts';
 import { stepBody, type LifeState } from './movement.ts';
 import { bodyCapsules, BROAD_HEIGHT, BROAD_RADIUS, hitboxConfig, PART_HEAD, PART_KEYS, PART_TORSO, rayBody, type Capsule, type Part } from './hitbox.ts';
 import { poseChangeSec, poseDims, posturesOn, resolvePose, POSE_STAND, type Pose } from './posture.ts';
@@ -371,7 +371,9 @@ function spawnLoot(m: Match): void {
         let x = p.x + g.range(-s, s);
         let z = p.z + g.range(-s, s);
         if (isBlocked(m.map, x, z, 0.15, p.y)) [x, z] = [p.x, p.z];
-        addItem(m, bk, br, defaultAmount(m, bk, br), x, z, p.y, false, rollTrait(m, bk, br));
+        // 바깥 자리는 흩어진 곳의 땅 높이 (지형 — RC-082), 건물 안은 그 층
+        const y = p.b === undefined && m.map.heights ? terrainAt(m.map, x, z) : p.y;
+        addItem(m, bk, br, defaultAmount(m, bk, br), x, z, y, false, rollTrait(m, bk, br));
       }
     }
   }
@@ -441,7 +443,7 @@ export function lootReport(m: Match): LootReport {
 const PLANE_YAW = new WeakMap<Match, number>();
 export function prepareMatch(seed: number, data: GameData): Match {
   const rng = createRng(seed);
-  const map = generateMap(seed, data.match.map);
+  const map = generateMap(seed, data.match.map, data.match.features?.terrain === true);
   const half = map.half;
   // 수송기 경로: 섬 중앙 근처를 지나는 직선
   const ang = rng.range(0, Math.PI * 2);
@@ -1393,10 +1395,10 @@ function teleportSafe(m: Match, p: Player): void {
     const d = Math.sqrt(m.gearRng.next()) * z.r * 0.8;
     const x = z.x + Math.cos(a) * d;
     const zz = z.z + Math.sin(a) * d;
-    if (Math.abs(x) > m.map.half - 5 || Math.abs(zz) > m.map.half - 5 || isBlocked(m.map, x, zz, r * 2, 0)) continue;
+    if (Math.abs(x) > m.map.half - 5 || Math.abs(zz) > m.map.half - 5 || isBlocked(m.map, x, zz, r * 2)) continue;
     p.x = x;
     p.z = zz;
-    p.alt = groundHeight(m.map, x, zz, 0.2, 0, r);
+    p.alt = groundHeight(m.map, x, zz, 0.2, terrainAt(m.map, x, zz), r);
     p.vy = 0;
     m.events.push({ e: 'gearFx', id: p.id, fx: 'teleport' });
     return;
@@ -1670,13 +1672,14 @@ function maybeSendUfo(m: Match): void {
     const zz = z.toZ + Math.sin(a) * d;
     if (Math.abs(x) > m.map.half - 20 || Math.abs(zz) > m.map.half - 20) continue;
     // 빈 땅: 발 높이에서 안 막히고, 위로 아무것도 없음(가장 높은 면이 땅)
-    if (isBlocked(m.map, x, zz, sd.clearM, 0) || groundHeight(m.map, x, zz, sd.clearM, 1000, 0) > 0.3) continue;
+    const ground = terrainAt(m.map, x, zz);
+    if (isBlocked(m.map, x, zz, sd.clearM, ground) || groundHeight(m.map, x, zz, sd.clearM, 1000, 0) > ground + 0.3) continue;
     const fa = g.range(0, Math.PI * 2);
     const t0 = m.time;
     const t1 = t0 + sd.approachSec;
     const t2 = t1 + sd.heightM / sd.descendSpeed;
     const u: Ufo = {
-      id: m.ufos.length + 1, x, z: zz, y: 0,
+      id: m.ufos.length + 1, x, z: zz, y: ground,
       fromX: Math.max(-m.map.half, Math.min(m.map.half, x + Math.cos(fa) * sd.spawnDistM)),
       fromZ: Math.max(-m.map.half, Math.min(m.map.half, zz + Math.sin(fa) * sd.spawnDistM)),
       h: sd.heightM, t0, t1, t2, t3: t2 + sd.leaveSec, landed: false,
@@ -1701,7 +1704,7 @@ function landCrate(m: Match, u: Ufo): void {
   const g = m.dropRng;
   const r = m.data.match.player.radius;
   for (const p of m.players) {
-    if (p.life !== 'ground' || p.alt > 1) continue;
+    if (p.life !== 'ground' || p.alt > u.y + 1) continue;
     const d = Math.hypot(p.x - u.x, p.z - u.z);
     if (d >= sd.clearM * 0.6) continue;
     const ux = d > 0.01 ? (p.x - u.x) / d : 1;
@@ -1741,11 +1744,11 @@ function landCrate(m: Match, u: Ufo): void {
     const a = (i / list.length) * Math.PI * 2 + g.range(-0.3, 0.3);
     let x = u.x + Math.cos(a) * sd.scatterM;
     let zz = u.z + Math.sin(a) * sd.scatterM;
-    if (isBlocked(m.map, x, zz, 0.3, 0)) {
+    if (isBlocked(m.map, x, zz, 0.3)) {
       x = u.x;
       zz = u.z;
     }
-    const item = addItem(m, it.kind, it.ref, it.amount, x, zz, u.y, true, it.trait);
+    const item = addItem(m, it.kind, it.ref, it.amount, x, zz, terrainAt(m.map, x, zz), true, it.trait);
     item.supply = true;
   });
 }

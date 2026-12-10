@@ -130,7 +130,7 @@ function wallPiece(o: Extract<Obstacle, { shape: 'box' }>, b: Building, f: Facad
   const geo = new THREE.BoxGeometry(w, h, d);
   const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
   const rowH = b.kind === 'warehouse' ? b.h : b.floorH;
-  const v0 = o.y0 / rowH;
+  const v0 = (o.y0 - (b.base ?? 0)) / rowH;
   // 면 순서: +x, -x, +y, -y, +z, -z (각 4정점)
   for (let face = 0; face < 6; face++) {
     for (let k = 0; k < 4; k++) {
@@ -168,15 +168,16 @@ function entrance(b: Building, lintel: { x: number; z: number; w: number; h: num
   const tz = nx;
   const alongX = Math.abs(tx) > 0.5;
   const frame = b.kind === 'house' || b.kind === 'apartment' ? 0xe8e4dc : b.kind === 'warehouse' ? 0x7d858c : 0x4a4f55;
+  const by = b.base ?? 0;
   for (const side of [-1, 1]) {
     const px = fx + tx * side * (lintel.w / 2 + 0.08) + nx * 0.03;
     const pz = fz + tz * side * (lintel.w / 2 + 0.08) + nz * 0.03;
-    out.push(box(px, (lintel.h + 0.1) / 2, pz, alongX ? 0.16 : 0.12, lintel.h + 0.1, alongX ? 0.12 : 0.16, frame));
+    out.push(box(px, by + (lintel.h + 0.1) / 2, pz, alongX ? 0.16 : 0.12, lintel.h + 0.1, alongX ? 0.12 : 0.16, frame));
   }
   const bw = lintel.w + 0.32;
-  out.push(box(fx + nx * 0.03, lintel.h + 0.08, fz + nz * 0.03, alongX ? bw : 0.12, 0.16, alongX ? 0.12 : bw, frame));
+  out.push(box(fx + nx * 0.03, by + lintel.h + 0.08, fz + nz * 0.03, alongX ? bw : 0.12, 0.16, alongX ? 0.12 : bw, frame));
   const sw = lintel.w + 0.6;
-  out.push(box(fx + nx * 0.45, 0.025, fz + nz * 0.45, alongX ? sw : 0.9, 0.05, alongX ? 0.9 : sw, 0x9a948a));
+  out.push(box(fx + nx * 0.45, by + 0.025, fz + nz * 0.45, alongX ? sw : 0.9, 0.05, alongX ? 0.9 : sw, 0x9a948a));
 }
 
 function box(x: number, y: number, z: number, w: number, h: number, d: number, color: number): THREE.BufferGeometry {
@@ -234,7 +235,7 @@ function gableRoof(b: Building, rise: number, color: number): THREE.BufferGeomet
   geo.deleteAttribute('uv');
   geo.translate(0, 0, -len / 2);
   if (alongX) geo.rotateY(Math.PI / 2);
-  geo.translate(b.x, b.h, b.z);
+  geo.translate(b.x, (b.base ?? 0) + b.h, b.z);
   return colorize(geo.toNonIndexed(), color);
 }
 
@@ -253,7 +254,7 @@ function extras(b: Building, out: THREE.BufferGeometry[]): void {
       out.push(gableRoof(b, roofRise(b), roofColor));
       if (b.style % 3 === 0) {
         const p = abToWorld(b, hA * 0.5, -b.front * hB * 0.25);
-        out.push(box(p.x, b.h + roofRise(b), p.z, 0.6, 1.6, 0.6, 0x7d6b5d)); // 굴뚝
+        out.push(box(p.x, (b.base ?? 0) + b.h + roofRise(b), p.z, 0.6, 1.6, 0.6, 0x7d6b5d)); // 굴뚝
       }
       break;
     case 'shop':
@@ -262,7 +263,7 @@ function extras(b: Building, out: THREE.BufferGeometry[]): void {
         const ax = (door.ox + door.ix) / 2 + (door.ox - door.ix) * 0.36;
         const az = (door.oz + door.iz) / 2 + (door.oz - door.iz) * 0.36;
         const along = Math.min(hA * 1.6, 5);
-        out.push(box(ax, 3.1, az, b.axis === 'x' ? along : 1.4, 0.18, b.axis === 'x' ? 1.4 : along, AWNING_COLORS[b.style % AWNING_COLORS.length]!));
+        out.push(box(ax, (b.base ?? 0) + 3.1, az, b.axis === 'x' ? along : 1.4, 0.18, b.axis === 'x' ? 1.4 : along, AWNING_COLORS[b.style % AWNING_COLORS.length]!));
       }
       break;
     case 'warehouse':
@@ -282,8 +283,9 @@ export function buildBuildingMeshes(map: MapData): THREE.Object3D[] {
     if (o.b === undefined) continue;
     const b = map.buildings[o.b]!;
     // 문 위 벽 조각(1층 안에서 떠 있는 벽) = 문 폭·높이
-    if (o.shape === 'box' && o.part === 'wall' && o.y0 > 1.5 && o.y0 < b.floorH - 0.01) {
-      lintels.set(o.b, { x: o.x, z: o.z, w: b.axis === 'x' ? o.hw * 2 : o.hd * 2, h: o.y0 });
+    const by = b.base ?? 0;
+    if (o.shape === 'box' && o.part === 'wall' && o.y0 - by > 1.5 && o.y0 - by < b.floorH - 0.01) {
+      lintels.set(o.b, { x: o.x, z: o.z, w: b.axis === 'x' ? o.hw * 2 : o.hd * 2, h: o.y0 - by });
     }
     if (o.shape === 'ramp') {
       rest.push(rampPiece(o, 0x9a9087));
@@ -299,6 +301,9 @@ export function buildBuildingMeshes(map: MapData): THREE.Object3D[] {
       continue; // 박공 지붕이 대신 보인다
     } else if (o.part === 'roofbox') {
       rest.push(box(o.x, o.y0 + h / 2, o.z, o.hw * 2, h, o.hd * 2, b.kind === 'office' ? 0x8a949c : 0x9aa7b0));
+    } else if (o.part === 'slab' && o.y0 < by - 0.01) {
+      // 기초 받침대 (지형 — RC-082): 돌 색
+      rest.push(box(o.x, o.y0 + h / 2, o.z, o.hw * 2, h, o.hd * 2, 0x8f8a80));
     } else if (o.part === 'parapet') {
       rest.push(box(o.x, o.y0 + h / 2, o.z, o.hw * 2, h, o.hd * 2, 0xb4ada2));
     } else {

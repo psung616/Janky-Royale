@@ -82,7 +82,7 @@ class LayerMesh {
       for (const t of cellItems(seed, cx + i, cz + j, l.cell, l.perCell * density, mask, l.salt)) {
         if (n >= cap) break;
         if ((t.x - x) ** 2 + (t.z - z) ** 2 > l.radius * l.radius) continue;
-        this.m.compose(this.p.set(t.x, 0, t.z), this.q.setFromAxisAngle(this.up, t.rot), this.s.set(t.s, t.s, t.s));
+        this.m.compose(this.p.set(t.x, mask.heightAt(t.x, t.z), t.z), this.q.setFromAxisAngle(this.up, t.rot), this.s.set(t.s, t.s, t.s));
         this.mesh.setMatrixAt(n, this.m);
         const col = this.colors[Math.floor(((t.shade + 1) / 2) * this.colors.length) % this.colors.length]!;
         this.mesh.setColorAt(n, this.c.set(col).multiplyScalar(1 + t.shade * 0.07));

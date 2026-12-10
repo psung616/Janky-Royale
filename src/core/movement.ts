@@ -4,7 +4,8 @@
  * 발밑이 비거나 점프하면 세로 속도(vy)와 중력으로 움직인다 (최대 낙하 속도 fallSpeed).
  */
 import type { MatchConfig } from './data.ts';
-import { groundHeight, isBlocked, resolveCollision, type BodyDims, type MapData } from './map.ts';
+import { groundHeight, isBlocked, resolveCollision, terrainAt, type BodyDims, type MapData } from './map.ts';
+import { uphillMul } from './heightmap.ts';
 import { poseDims, POSE_STAND } from './posture.ts';
 
 export type LifeState = 'plane' | 'air' | 'ground' | 'dead';
@@ -82,7 +83,8 @@ export function stepBody(b: Body, intent: MoveIntent, map: MapData, cfg: MatchCo
     const p = resolveCollision(map, b.x + mx * cfg.airSpeed * dt, b.z + mz * cfg.airSpeed * dt, b.alt, dims);
     b.x = p.x;
     b.z = p.z;
-    const fall = (b.alt > cfg.parachuteAltitude ? cfg.freeFallSpeed : cfg.parachuteSpeed) * dt;
+    // 낙하산은 발밑 땅에서 parachuteAltitude 높이에서 펴진다 (지형 — RC-082)
+    const fall = (b.alt - terrainAt(map, b.x, b.z) > cfg.parachuteAltitude ? cfg.freeFallSpeed : cfg.parachuteSpeed) * dt;
     // 지붕·옥상에도 내려앉는다
     const floor = groundHeight(map, b.x, b.z, cfg.radius, b.alt, 0);
     b.alt -= fall;
@@ -117,6 +119,11 @@ export function stepBody(b: Body, intent: MoveIntent, map: MapData, cfg: MatchCo
       speed *= bu.mul;
       if (bu.turnRate > 0) turnRate = turnRate > 0 ? Math.min(turnRate, bu.turnRate) : bu.turnRate;
     }
+  }
+  // 맨땅 오르막은 느려진다 (지형 — RC-082). 건물 바닥·계단 위에서는 그대로
+  if (map.heights && len > 0.01 && b.alt <= terrainAt(map, b.x, b.z) + 0.05) {
+    const l = Math.hypot(mx, mz);
+    speed *= uphillMul(map.heights, b.x, b.z, mx / l, mz / l);
   }
   let vx = mx * speed;
   let vz = mz * speed;

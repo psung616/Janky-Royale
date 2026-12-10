@@ -10,7 +10,7 @@
 - 이전 PC 의 Claude 메모리는 따라오지 않는다 — 필요한 규칙은 모두 `CLAUDE.md` 에 옮겨 두었다
 - 이전 게임 백업 `../claude_game_bungbung/` 은 원래 PC 에만 있다 (저장소에 없음, 이 게임과 무관)
 
-## 현재 상태 (2026-12-10, v0.5, 마지막 변경 RC-080 무료 서버 최적화)
+## 현재 상태 (2026-12-10, v0.5, 마지막 변경 RC-082 지형 T1)
 | 영역 | 상태 |
 |---|---|
 | 첫 화면 | 로딩 화면(index.html 인라인 CSS) → 전장 인트로(사용자가 준 실사풍 그림 `public/images/splash_battle.webp` + 천천히 줌·섬광·먼지·비네팅·필름 그레인, 약 3초·누르면 넘어감, 로고가 패널 자리로 이동) → **2.5D 장면 배경**(RC-055: 하늘·먼 섬·가까운 소품 3겹이 마우스에 따라 시차 이동, 첫 화면·회원 메인·대기실 — `public/images/bg/`) → 게스트 첫 화면(RC-051: 왼쪽 정렬 패널·🎲 혈압마라톤식 랜덤 닉네임·글자 수·접속 중 스피너, 오른쪽 위 서버 상태·음소거, 오른쪽 아래 새 소식·버전·개인정보/약관/문의). **배경음악** 콘셉트 6곡 × 페이지 3곳(첫 화면·회원 메인·대기실), 어드민 '음악' 탭에서 선택(재배포 없이 `/api/status` 로 적용) |
@@ -29,7 +29,7 @@
 | 회원 | 이메일 인증번호 가입·로그인(아이디/이메일)·아이디 찾기·비밀번호 재설정 (`/api/auth/*`, D-013). 게스트도 가능. 회원 경기 기록(판수·1등·처치·최고 순위 + 최근 20판, RC-040) — 게임 '내 계정'·어드민 '회원' 탭(관리자 비밀번호 초기화 = 재설정 링크, 비밀번호는 안 보임). 저장: `DATABASE_URL` 이 있으면 Neon Postgres(RC-041, D-019), 없으면 `.data/accounts.json`. Render 에 `DATABASE_URL` 연결됨(2026-12-08, 마이그레이션 001·002 — RC-045, **003·004 — RC-063**: 경기·결과·통산 누계·코인 원장·보유 스킨 표에 쓰기 시작, 읽기는 아직 `data`). 메일: `MAIL_PROVIDER`(brevo|resend)·`MAIL_API_KEY`·`MAIL_FROM` 이 있으면 실제 발송(RC-046, D-021), 없으면 서버 콘솔(개발 중엔 화면에도 인증번호) |
 | 상점 | 로그인 → 메인 화면(home.ts, 사이드바 오른쪽 맨 위 가로 막대에 게임 이름, 위아래 끝까지 이어진 왼쪽 사이드바: 맨 위 GAME START · 가운데 🛒 상점 · 아래 ⚙️ 설정·👤 내 계정). 경기 보상 코인(참가·처치·순위, 90초 전 이탈 0, `data/economy.json`) → 스킨 11종(모두 기본 캐릭터로 시작, 체형·얼굴·머리·옷 종류·모자·하네스·탄입대·권총집 등 — `outfit.ts`) 구매·장착, 캐릭터 카드 + 3D 미리보기. 장착 스킨은 경기에서 다른 사람에게도 보인다 (D-014) |
 | 네트워크 | 프로토콜 v23 (RC-072: 사건 ufo·시작 메시지 ufos / RC-070: 클라이언트 inv(가방 drop·use·swap)·SelfState weapons[].brk·used·negate·vestHits·meleeHits·사건 drop / RC-069: SelfState weapons[].magTrait·ammoQ·healRef·buff·hot / RC-068: lobby.hold — 서버 업데이트 대기 중 새 경기 멈춤 / RC-067: hello.join·begin·roomBots·lobby.friend·notice / RC-066: lobby.room 방 번호·`roster` 메시지(경기 중 봇 자리를 사람이 이어받음) / RC-065: snap 사람마다 12칸(+장비 연출 비트 1 무지개·2 반짝·4 조용한 발·8 큰 발)·SelfState 헬멧·조끼·신발 특성과 신발 상태(burst·mv·shoeRoll) / RC-064: 사건 `gearFx`·shot/melee `fx`·kill `trait` / RC-062: `gear{kind,ref,trait}` 주운 사람에게만·SelfState 장비 특성·roster.fist·죽어서 떨어진 장비만 item.trait / RC-059: 지연 보정 — input.vt·ping/pong, 서버가 0.5초 위치 기록에서 쏜 사람이 보던 시점으로 되돌려 판정, 상한 min(0.35초, 핑+0.18) / RC-058: SelfState.pick / RC-056: shot 사건 part·kill 사건 head / RC-055: 행동 attack = 클릭 한 번 / RC-054: input.pose·snap 사람마다 11칸(+pose)·SelfState.pose / v9 까지: roster.skin, reward 메시지, hello.token = 회원 토큰, snap 에 조준 상하 각, hello.client = 웹/앱·PC/모바일, lobby·roster 에 client, input.pitch, SelfState.vy). 30Hz 틱 / 15Hz 스냅숏, 예측·보정·보간. 큰 메시지만 압축 |
-| 검증 | `npm run check` 통과(테스트 355개, 2026-12-10), 봇 100명 시뮬 9~10분·틱당 0.05~0.1ms, 연기 테스트 점프 1.07m, 브라우저 rAF JS 약 9ms, LAN 접속 확인(`npm start` + 방화벽 Node 허용) |
+| 검증 | `npm run check` 통과(테스트 368개, 2026-12-10), 봇 100명 시뮬 9~10분·틱당 0.05~0.1ms, 연기 테스트 점프 1.07m, 브라우저 rAF JS 약 9ms, LAN 접속 확인(`npm start` + 방화벽 Node 허용) |
 
 ### 사람이 아직 확인 못 한 것
 - **RC-016 시점 체감** — 실제 마우스로 움직임이 자연스러운지, 기본 감도(1.00× = 0.0025 rad/px)가 적당한지, 옆에서 본 캐릭터 고개·총 각도. 3인칭 실내 카메라, 점프 체감 — **실제 플레이 필요**
@@ -38,6 +38,7 @@
 - 앱 설치는 HTTPS 필요 → 배포 주소 https://janky-royale.onrender.com 에서 휴대폰으로 '홈 화면에 추가' 해서 `(앱·모바일)` 로그가 찍히는지 확인
 
 ## 다음 할 일
+- ◐ **지형 높낮이·병맛 차량(RC-081 요구사항 `docs/design/terrain_vehicle_plan.md`)** — ✅ T1 높이맵·이동·건물 받침대·문 앞 경사로(RC-082, `features.terrain` **꺼 둠**). 👤 스위치를 켠 화면 확인(로컬은 `data/match.json` features.terrain true → `?bench=medium&mute`). 다음 T3(총알·시야·소리 지형 가림·봇·미니맵·서버 틱 측정) → V1 카트 → V2 로켓 의자
 - ◐ **성능 점검(개선 계획 8단계, RC-077)** — 측정 모드 `?bench=high&mute`, 기록 `docs/design/performance.md`. '높음' AO 최적화(23 → 30~37fps, 이 PC). ✅ 아이폰 '낮음' 60fps(화면은 원인 아님). RC-078 서버 계측(`/api/status` perf) → Render 무료 순간 멈춤(틱 66~103ms)·경기 시작 2.2초 멈춤 확인, RC-079 보간 자동 조절(0.12~0.25초). 👤 휴대폰 실제 경기에서 버벅임이 줄었는지 확인. RC-080 무료 서버 최적화(경기 미리 만들기·스냅숏 문자열 한 번·Node 메모리 옵션·방마다 봇 수 자동 botBudget 70·동시 방 2). 유료 서버는 쓰지 않음(사용자 결정) · ✅ '높음'에서 AO 뺌(사용자 선택)
 - ◐ **방 여러 개(RC-066·067·068)** — 1단계(빠른 매칭·수송기 이어 타기·동시 방 수 3)·2단계(친구 방)·3단계(어드민 방별 현황·재배포 대기 중 새 경기 멈춤·강제 커밋) 완료. 👤 배포 주소에서 두 기기로 수송기 합류·새 방·친구 방 초대 링크(카카오톡 공유) 확인
 - **진행 순서(2026-12-09 사용자 확정)**: ① 첫 화면 완성도(RC-051, `title_screen_plan.md`) → ② 병맛 장비 구현 A1~H (`docs/design/gear_design.md` §10 — 단계마다 `features` 스위치로 꺼 두고 main, 단계 끝날 때마다 사용자에게 보고·확인). 설계서의 확정 내용이 quality_plan 9~13단계·'기획 결정 모음'보다 우선
@@ -94,6 +95,7 @@
 - UFO 보급상자(RC-072): UFO 난수는 `m.dropRng`(시드 ^ DROP_RNG_SALT) — `m.rng`·`m.gearRng` 를 쓰면 스위치를 꺼도 sim 이 바뀜. 서버는 `ufo` 사건 하나(t0~t3)만, 화면(`ufo.ts`)은 `renderTime` 으로 위치 계산 → 연출 시간을 바꾸면 서버 `landCrate` 시각(t2)과 화면 계산을 같이. 보급 아이템은 `Item.supply`. 봇 목표는 `bots.ts` ufoGoal(규칙, 두뇌 입력 아님)
 - 회복·탄약(RC-069): 병맛 회복은 `p.heals` 의 **특성 id 키**(정상은 items.heals id) — 회복 정의는 `gear.ts` healDefOf 하나로. 쓰기 = startHeal → finishHeal(다 쓴 순간 하나 줄임), 효과 시간은 stepHealFx. 병맛 탄약은 `p.ammoQ[탄 종류]` 줄 → 장전 끝에 `w.magTrait`, fire 가 `effectsOf(gear, w.magTrait)` 를 총 효과에 곱한다. 모두에게 가는 사건(heal 등)에 회복 특성 id 를 싣지 말 것. 카페인 이동 배율은 `healMoveMul` 을 서버 playerMoveMods·화면 sendInput(SelfState.buff) 이 같이 씀
 - 헬멧·조끼·신발(RC-065): 방어구 계산은 장비 스위치를 켜면 `match.ts` wearAdjust(머리 = 헬멧, 몸통 = 조끼, 팔다리 = 없음) — 끄면 예전 조끼 계산 그대로. 이동 효과는 `gear.ts` moveMods 하나를 서버(`playerMoveMods`)와 화면 예측(`main.ts` sendInput)이 같이 쓴다. 신발 상태(폭주 burstLeft·burstCd, 미끄러짐 mvx·mvz)는 Body 필드라 SelfState 로 보정. 이동은 한 틱에 0.4m 넘으면 나눠 검사(`MAX_SUBSTEP_M`). 떨어진 조끼·신발 상태는 `m.wearStates`. 헬멧·신발은 아이템 종류 `helmet`·`shoes`(바닥 표시는 `gear.helmets`·`gear.shoes`), 꾸러미로만 나온다(매치 난수 그대로)
+- 지형(RC-082): 땅 높이는 `terrainAt(map,x,z)` 하나(높이맵은 `map.heights`, 꺼지면 0). 새로 '땅 위'에 무엇을 놓거나 고도를 비교할 때 0 을 쓰지 말 것(낙하산 고도·착지·아이템 y 모두 땅 기준). 지형은 평지 생성 **뒤에** 올리므로(`liftOntoTerrain`) 생성 중 검사는 평지 기준 — 지도 난수 순서를 바꾸지 않게. 건물 1층 높이는 `Building.base`(화면 지붕·문틀이 씀). 총알 광선·시야(`raycast`)는 아직 지형을 모름(T3)
 - 경기 생성(RC-080): `createMatch` = `prepareMatch`(참가자와 무관한 무거운 부분 — 섬·아이템, m.rng 를 먼저 씀) + `addRoster`. prepareMatch 안에서 참가자 수에 따라 달라지는 난수를 쓰면 미리 만든 경기와 결과가 달라진다(테스트가 잡음). 방은 카운트다운 중 미리 만든다(`room.ts` prepare, 설정 객체가 바뀌면 다시)
 - 보간(RC-079): 화면 보간 시간은 `main.ts` INTERP_DELAY 가 수신 간격에 따라 interpSec~interpMaxSec 에서 움직인다 — 서버 rewindFor 상한이 interpMaxSec 기준이므로 둘을 같이 바꿀 것
 - 지연 보정(RC-059): 사격 판정은 `rewound(m, o, rewind)` 의 상태를 쓴다 — 새 판정(부위·자세 등)을 더할 때 그 값이 `m.hist` 기록(HIST_FIELDS)에도 있어야 되돌린 판정에 반영됨. 보간 시간은 `lagComp.interpSec` 하나를 화면·서버가 같이 씀

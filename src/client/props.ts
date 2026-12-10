@@ -45,7 +45,8 @@ function instanced(geo: THREE.BufferGeometry, color: number, count: number, set:
   return mesh;
 }
 
-export function buildProps(plan: PropPlan): THREE.Object3D[] {
+/** height = 땅 높이 (지형 — RC-082, 없으면 평지) */
+export function buildProps(plan: PropPlan, height: (x: number, z: number) => number = () => 0): THREE.Object3D[] {
   const q = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
   const p = new THREE.Vector3();
@@ -56,21 +57,21 @@ export function buildProps(plan: PropPlan): THREE.Object3D[] {
   out.push(
     instanced(fenceGeometry(), 0x8b6a45, plan.fences.length, (i, m, c) => {
       const f = plan.fences[i]!;
-      m.compose(p.set(f.x, 0, f.z), q.setFromAxisAngle(up, f.rot), one);
+      m.compose(p.set(f.x, height(f.x, f.z), f.z), q.setFromAxisAngle(up, f.rot), one);
       c.multiplyScalar(shade(f.x, f.z));
     }),
     instanced(poleGeometry(), 0x6e5a44, plan.poles.length, (i, m) => {
       const f = plan.poles[i]!;
-      m.compose(p.set(f.x, 0, f.z), q.setFromAxisAngle(up, f.rot), one);
+      m.compose(p.set(f.x, height(f.x, f.z), f.z), q.setFromAxisAngle(up, f.rot), one);
     }),
     instanced(new THREE.CylinderGeometry(0.3, 0.3, 0.9, 10).translate(0, 0.45, 0), 0xffffff, plan.barrels.length, (i, m, c) => {
       const f = plan.barrels[i]!;
-      m.compose(p.set(f.x, 0, f.z), q.identity(), one);
+      m.compose(p.set(f.x, height(f.x, f.z), f.z), q.identity(), one);
       c.set(BARREL_COLORS[f.color % BARREL_COLORS.length]!);
     }),
     instanced(new THREE.BoxGeometry(0.8, 0.8, 0.8).translate(0, 0.4, 0), 0xa0743f, plan.boxes.length, (i, m, c) => {
       const f = plan.boxes[i]!;
-      m.compose(p.set(f.x, 0, f.z), q.setFromAxisAngle(up, f.rot), s.set(f.s, f.s, f.s));
+      m.compose(p.set(f.x, height(f.x, f.z), f.z), q.setFromAxisAngle(up, f.rot), s.set(f.s, f.s, f.s));
       c.multiplyScalar(shade(f.x, f.z));
     }),
   );

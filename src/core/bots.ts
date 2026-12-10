@@ -108,7 +108,8 @@ export function setBotNet(m: Match, p: Player, net: BrainNet | null, typeId?: st
 
 export function createBrain(m: Match, p: Player): BotBrain {
   // 바깥 땅의 루팅 지점에 내린다 (지붕에 내리면 내려올 줄 모른다)
-  const pts = m.map.lootPoints.filter((q) => q.y === 0 && buildingAt(m.map, q.x, q.z, 2) < 0);
+  // 바깥 자리 = 건물 번호가 없는 자리 (지형을 켜면 y 가 땅 높이라 y === 0 으로는 못 고름 — RC-082)
+  const pts = m.map.lootPoints.filter((q) => q.b === undefined && buildingAt(m.map, q.x, q.z, 2) < 0);
   const land = pts.length > 0 ? m.rng.pick(pts) : { x: 0, z: 0 };
   // 착륙 지점에 가장 가까운 비행 시점에 뛰어내린다
   const pl = m.plane;

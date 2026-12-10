@@ -11,7 +11,7 @@ import '../style.css';
 import * as THREE from 'three';
 import { DATA } from '../core/data.ts';
 import { effectsOf, moveMods, traitDisplayName } from '../core/gear.ts';
-import { generateMap, hasLineOfSight, raycast, rayCylinder, type MapData } from '../core/map.ts';
+import { generateMap, hasLineOfSight, raycast, rayCylinder, terrainAt, type MapData } from '../core/map.ts';
 import { LEAVE_WEAPON, type EndReason, type Item, type Ufo } from '../core/match.ts';
 import { stepBody, type Body } from '../core/movement.ts';
 import { poseDims, posturesOn, resolvePose } from '../core/posture.ts';
@@ -797,7 +797,7 @@ function parseSnap(s: Snapshot): ParsedSnap {
 }
 
 function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
-  const map = generateMap(msg.seed, DATA.match.map);
+  const map = generateMap(msg.seed, DATA.match.map, DATA.match.features?.terrain === true);
   game = {
     map,
     roster: new Map(msg.roster.map((r) => [r.id, r])),
@@ -1496,7 +1496,7 @@ function frame(now: number): void {
     lastMyPos = { x: view.x, z: view.z };
     // 낙하산 펴는 소리 (한 번), 빈 탄창 '딸깍' (방아쇠를 새로 당길 때)
     const b = g.body!;
-    if (b.life === 'air' && b.alt < DATA.match.player.parachuteAltitude && !chuteSounded) {
+    if (b.life === 'air' && b.alt - terrainAt(g.map, b.x, b.z) < DATA.match.player.parachuteAltitude && !chuteSounded) {
       chuteSounded = true;
       sound.play('chute');
       world?.chuteJolt();
@@ -1661,10 +1661,12 @@ function updateDropFx(g: GameState, view: ReturnType<typeof viewTarget>, latest:
   const pl = DATA.match.player;
   const chuteAlt = pl.parachuteAltitude;
   const falling = myLife === 'air' && !!view;
-  const freefall = falling && view!.alt > chuteAlt;
+  // 고도 = 발밑 땅 기준 (지형 — RC-082)
+  const groundY = falling && game ? terrainAt(game.map, view!.x, view!.z) : 0;
+  const freefall = falling && view!.alt - groundY > chuteAlt;
   if (falling) dropSpeed += ((freefall ? pl.freeFallSpeed : pl.parachuteSpeed) - dropSpeed) * Math.min(1, dt * (dropSpeed === 0 ? 99 : 4));
   else dropSpeed = 0;
-  hud.setDrop(falling ? { alt: view!.alt, top, chuteAlt, kmh: kmh(dropSpeed), lines: freefall ? windGain(dropSpeed) * 0.9 : 0 } : null);
+  hud.setDrop(falling ? { alt: view!.alt - groundY, top, chuteAlt, kmh: kmh(dropSpeed), lines: freefall ? windGain(dropSpeed) * 0.9 : 0 } : null);
   // 엔진: 수송기까지 거리(높이 포함), 탑승 중이면 바로 옆
   if (planeT < 1 && view && lastPlane) {
     const d = myLife === 'plane' ? 0 : Math.hypot(lastPlane.x - view.x, lastPlane.z - view.z, top - view.alt);
@@ -1693,7 +1695,7 @@ function itemName(it: Item): string {
 }
 
 // 개발 서버에서만: 자동화 테스트용 핸들
-if (import.meta.env.DEV) (window as unknown as { __game: unknown }).__game = { get state() { return game; }, input, fmtTime };
+if (import.meta.env.DEV) (window as unknown as { __game: unknown }).__game = { get state() { return game; }, input, fmtTime, localNet };
 
 void boot();
 requestAnimationFrame(frame);

@@ -85,6 +85,32 @@ export interface SupplyDropConfig {
   botMinHp: number;
 }
 
+/** 지형 높이맵 수치 (RC-082, heightmap.ts) */
+export interface TerrainConfig {
+  /** 높이 격자 간격(m) */
+  gridM: number;
+  /** 완만한 언덕: 높이(m)·크기(m) */
+  hillHeightM: number;
+  hillScaleM: number;
+  /** 작은 능선·도랑: ±높이(m)·크기(m) */
+  detailHeightM: number;
+  detailScaleM: number;
+  /** 산 개수·높이·반지름 범위 */
+  mountains: [number, number];
+  mountainHeightM: [number, number];
+  mountainRadiusM: [number, number];
+  /** 섬 가장자리에서 높이가 0 으로 줄어드는 폭(m) */
+  beachM: number;
+  /** 마을 안을 마을 중심 높이로 누르는 정도 0~1 */
+  townFlatten: number;
+  /** 건물 자리 땅을 건물 중심 높이로 이만큼(0~1) 다듬는다 — 비탈 받침대가 너무 높지 않게, 가장자리는 buildingPadM 에 걸쳐 원래 땅으로 */
+  buildingFlatten: number;
+  buildingPadM: number;
+  /** 오르막 감속: 경사(높이/거리) 1 당 속도 감소 비율, 최소 배율 */
+  uphillSlow: number;
+  minUphillMul: number;
+}
+
 export interface MatchConfig {
   /** 배경음악 선택 (RC-051) — 화면은 /api/status 로 받는다 */
   audio?: { bgm?: Record<string, string> };
@@ -97,7 +123,7 @@ export interface MatchConfig {
   lagComp?: { maxRewindSec: number; interpSec: number; slackSec: number; historySec: number; interpMaxSec?: number };
   /** 단계별 기능 스위치 (gear_design.md §10.2) — 덜 된 기능은 꺼 둔다 */
   /** 단계별 기능 스위치 (gear_design §10.2). gear = 병맛 장비 B 단계(RC-062: 특성·꾸러미·총 옆 탄약·탄약 자동 줍기) */
-  features?: { postures?: boolean; gear?: boolean; supplyDrop?: boolean };
+  features?: { postures?: boolean; gear?: boolean; supplyDrop?: boolean; terrain?: boolean };
   /** UFO 보급상자 (RC-072, gear_design §11 — 서버만 읽음, 화면은 ufo 사건의 시각으로 그린다) */
   supplyDrop?: SupplyDropConfig;
   tickRate: number;
@@ -134,6 +160,8 @@ export interface MatchConfig {
     lootAreaPerExtra: number;
     lootScatter: number;
     cellSize: number;
+    /** 지형 높낮이 (RC-082, 스위치 features.terrain) */
+    terrain?: TerrainConfig;
   };
   plane: { altitude: number; speed: number; edgeMargin: number };
   player: {
@@ -346,6 +374,15 @@ export function validateData(d: GameData): string[] {
   }
   const mr = d.match.maxRooms;
   if (mr !== undefined && !(Number.isInteger(mr) && mr >= 1 && mr <= 10)) errors.push('match.maxRooms: 1~10 정수');
+  const ter = d.match.map.terrain;
+  if (ter) {
+    const pair = (v: [number, number]) => Array.isArray(v) && v.length === 2 && v[0] >= 0 && v[1] >= v[0];
+    if (!(ter.gridM >= 1 && ter.gridM <= 32)) errors.push('match.map.terrain.gridM: 1~32');
+    if (!(ter.hillHeightM >= 0 && ter.hillScaleM > 0 && ter.detailHeightM >= 0 && ter.detailScaleM > 0 && ter.beachM > 0)) errors.push('match.map.terrain: 높이 0 이상, 크기·해변 폭 0 초과');
+    if (!(pair(ter.mountains) && pair(ter.mountainHeightM) && pair(ter.mountainRadiusM) && ter.mountainRadiusM[0] > 0)) errors.push('match.map.terrain: 산 범위 [최소, 최대]');
+    if (!(ter.buildingFlatten >= 0 && ter.buildingFlatten <= 1 && ter.buildingPadM > 0)) errors.push('match.map.terrain: buildingFlatten 0~1, buildingPadM 0 초과');
+    if (!(ter.townFlatten >= 0 && ter.townFlatten <= 1 && ter.uphillSlow >= 0 && ter.minUphillMul > 0 && ter.minUphillMul <= 1)) errors.push('match.map.terrain: townFlatten 0~1, uphillSlow ≥ 0, minUphillMul 0~1');
+  }
   const bb = d.match.botBudget;
   const mb = d.match.minRoomBots;
   if (bb !== undefined && !(Number.isInteger(bb) && bb >= 0 && bb <= 1000)) errors.push('match.botBudget: 0~1000 정수');

@@ -4,6 +4,7 @@
  * 지도·판정(src/core)은 그대로다.
  */
 import type { Building, MapData } from '../core/map.ts';
+import { sampleHeight, type HeightGrid } from '../core/heightmap.ts';
 import { createRng, type Rng } from '../core/rng.ts';
 
 export interface Pt {
@@ -53,13 +54,22 @@ export class GroundMask {
   private readonly half: number;
   private readonly data: Uint8Array;
 
-  constructor(map: Pick<MapData, 'half' | 'towns' | 'buildings'>, roads: Pt[][]) {
+  /** 지형 높이맵 (RC-082) — 풀숲을 땅 높이에 놓는다 */
+  private readonly heights: HeightGrid | undefined;
+
+  constructor(map: Pick<MapData, 'half' | 'towns' | 'buildings' | 'heights'>, roads: Pt[][]) {
+    this.heights = map.heights;
     this.half = map.half;
     this.n = Math.ceil((map.half * 2) / this.cell);
     this.data = new Uint8Array(this.n * this.n);
     for (const t of map.towns) this.stampCircle(t.x, t.z, t.r + 2);
     for (const b of map.buildings) this.stampRect(b.x - b.hw - 1, b.z - b.hd - 1, b.x + b.hw + 1, b.z + b.hd + 1);
     for (const r of roads) for (const p of r) this.stampCircle(p.x, p.z, ROAD_HALF);
+  }
+
+  /** (x,z) 땅 높이 (지형이 꺼져 있으면 0) */
+  heightAt(x: number, z: number): number {
+    return sampleHeight(this.heights, x, z);
   }
 
   private idx(x: number, z: number): number {
