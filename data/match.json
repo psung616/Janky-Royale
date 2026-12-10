@@ -16,7 +16,7 @@
     "postures": true,
     "gear": true,
     "supplyDrop": true,
-    "terrain": false,
+    "terrain": true,
     "vehicles": true
   },
   "audio": {
