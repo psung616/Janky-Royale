@@ -196,8 +196,15 @@ export class Hud {
     zt.classList.toggle('shrinking', v.zoneStage === 1);
     $('outside-warn').hidden = !v.outside;
     $('center-msg').textContent = v.centerMsg;
-    $('prompt').textContent = v.prompt;
-    $('prompt').hidden = !v.prompt;
+    // 안내 줄 (RC-099): 맨 앞 '[F]' 는 키 모양 칸으로
+    const pr = $('prompt');
+    if (pr.dataset.v !== v.prompt) {
+      pr.dataset.v = v.prompt;
+      const km = /^\[(\w+)\] /.exec(v.prompt);
+      pr.innerHTML = km ? `<kbd>${km[1]}</kbd>${escapeHtml(v.prompt.slice(km[0].length))}` : escapeHtml(v.prompt);
+      this.promptBox = null; // 크기는 이름표가 처음 필요할 때 한 번 잰다
+    }
+    pr.hidden = !v.prompt;
 
     const prog = $('progress');
     prog.hidden = !v.progress;
@@ -329,6 +336,31 @@ export class Hud {
     $('dmg-nums').appendChild(el);
     this.dmgNums.push({ el, x: x + (Math.random() - 0.5) * 0.4, y, z, life: 0.7 });
     while (this.dmgNums.length > 8) this.dmgNums.shift()!.el.remove();
+  }
+
+  private promptBox: { top: number; w: number; h: number; vh: number } | null = null;
+
+  /** 줍기 대상 이름표 (RC-099): 아이템 위 화면 좌표에 이름 하나. p 가 null 이거나 화면 밖이면 숨김 */
+  setItemTag(name: string, p: { x: number; y: number; on: boolean } | null): void {
+    const el = $('item-tag');
+    const show = !!name && !!p && p.on;
+    el.hidden = !show;
+    if (!show) return;
+    if (el.textContent !== name) el.textContent = name;
+    // 가운데 안내 줄과 겹치면 숨긴다 (아이템이 화면 가운데 아래에 있을 때)
+    const y = p!.y;
+    const pr = $('prompt');
+    if (!pr.hidden) {
+      // 안내 글자가 바뀔 때만 다시 잰다 (매 프레임 레이아웃 읽기 피함). 창 크기가 바뀌면 높이 기준으로 새로
+      if (!this.promptBox || this.promptBox.vh !== window.innerHeight) this.promptBox = { top: pr.offsetTop - 8, w: pr.offsetWidth, h: pr.offsetHeight, vh: window.innerHeight };
+      const b = this.promptBox;
+      if (Math.abs(p!.x - window.innerWidth / 2) < b.w / 2 + 80 && y > b.top && y < b.top + b.h + 60) {
+        // 안내 줄과 겹치면 숨김 — 위로 올리면 조준점을 가린다 (휴대폰 가로). 이름은 안내 줄에 있음
+        el.hidden = true;
+        return;
+      }
+    }
+    el.style.transform = `translate(${Math.round(p!.x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
   }
 
   /** 데미지 숫자 위치·수명 (매 프레임, 3D → 화면 좌표는 main 이 넘긴다) */

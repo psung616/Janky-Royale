@@ -141,6 +141,9 @@ export class World {
   private readonly ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
   /** UFO 보급품 바닥 표시 (초록 테두리, RC-072) */
   private readonly supplyRingMat = new THREE.MeshBasicMaterial({ color: 0x5dff8a, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+  /** 지금 F 로 주울 아이템의 고리 (RC-099 — 어느 것을 줍는지 금색으로) */
+  private readonly pickRingMat = new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.95, side: THREE.DoubleSide });
+  private pickId: number | null = null;
   /** UFO 보급상자 연출 (RC-072) */
   readonly ufos = new UfoView();
   /** 병맛 차량 (RC-085 V1b) */
@@ -268,6 +271,7 @@ export class World {
     this.vehicles.clear();
     this.players.clear();
     this.items.clear();
+    this.pickId = null;
     this.tracers.length = 0;
     this.mapHalf = map.half;
     this.mapRef = map;
@@ -426,11 +430,28 @@ export class World {
     g.add(mesh, ring);
     g.position.set(it.x, it.y, it.z);
     g.userData.phase = it.id * 0.7;
+    g.userData.supply = !!it.supply;
     this.root.add(g);
     this.items.set(it.id, g);
   }
 
+  /** 줍기 대상 강조 (RC-099): 그 아이템 고리만 금색·조금 크게, 나머지는 원래대로. null 이면 모두 원래대로 */
+  highlightItem(id: number | null): void {
+    if (id === this.pickId) return;
+    const set = (iid: number | null, on: boolean) => {
+      const g = iid === null ? undefined : this.items.get(iid);
+      const ring = g?.children[1] as THREE.Mesh | undefined;
+      if (!g || !ring) return;
+      ring.material = on ? this.pickRingMat : g.userData.supply ? this.supplyRingMat : this.ringMat;
+      ring.scale.setScalar(on ? 1.25 : 1);
+    };
+    set(this.pickId, false);
+    set(id, true);
+    this.pickId = id;
+  }
+
   removeItem(id: number): void {
+    if (id === this.pickId) this.pickId = null;
     const g = this.items.get(id);
     if (!g) return;
     this.root.remove(g);

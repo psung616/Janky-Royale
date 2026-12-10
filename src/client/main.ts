@@ -1762,6 +1762,7 @@ function frame(now: number): void {
   const me = g.me;
   const myLife = g.body?.life;
   let prompt = '';
+  let tagItem: Item | null = null; // 이름표·금색 고리를 붙일 줍기 대상 (RC-099)
   let progress: { label: string; k: number } | null = null;
   if (me && myLife === 'ground' && view) {
     let best: Item | null = null;
@@ -1776,6 +1777,7 @@ function frame(now: number): void {
     // 장비 스위치를 켜면 총은 맞는 탄약도 같이 줍는다 (§1.8) — 안내에 표시
     const autoAmmo = gearUi && best?.kind === 'weapon' ? ' (+탄약 자동)' : '';
     if (best) prompt = isTouch ? `${itemName(best)}${autoAmmo} — 줍기 버튼` : `[F] ${itemName(best)} 줍기${autoAmmo}`;
+    tagItem = best;
     // 차 (RC-085): 타고 있으면 내리기·차 체력, 걷는 중엔 아이템보다 가까운 빈 차 타기 (서버 tryEnterVehicle 과 같은 조건 — 벽 확인 포함)
     const vc = DATA.match.vehicles;
     if (g.ride && vc) {
@@ -1783,6 +1785,7 @@ function frame(now: number): void {
       const vk = vehKindOf(v?.kind);
       // 로켓 의자는 연료 % (내가 몰면 예측 값)
       const fuel = vk?.rocket ? Math.round(((g.drive?.fuel ?? v?.fuel ?? 0) / vk.rocket.fuelSec) * 100) : -1;
+      if (v && vk) tagItem = null;
       if (v && vk) prompt = `${isTouch ? '줍기 버튼' : '[F]'} 내리기 · ${vk.name} 체력 ${Math.ceil(v.hp)}/${vk.hp}${fuel >= 0 ? ` · 🚀 연료 ${fuel}%${fuel === 0 ? ' (굴러가기만 — 내려 두면 다시 참)' : ''}` : ''}${g.ride.seat === 0 ? ' · 운전 중엔 사격 불가' : ''}`;
     } else if (vc) {
       let near: VehSnap | null = null;
@@ -1798,6 +1801,7 @@ function frame(now: number): void {
         }
       }
       const vk = vehKindOf(near?.kind);
+      if (near && vk && (!best || Math.sqrt(bestD) >= nearD)) tagItem = null;
       if (near && vk && (!best || Math.sqrt(bestD) >= nearD)) prompt = `${isTouch ? '줍기 버튼' : '[F]'} ${vk.name} 타기 (${near.seats[0] ? '동승석 — 권총·기관단총만' : vk.rocket ? `앞으로 = 로켓, 연료 ${Math.round((near.fuel / vk.rocket.fuelSec) * 100)}%` : '운전'})`;
     }
     const wpn = me.slot < 2 ? me.weapons[me.slot] : null;
@@ -1832,6 +1836,9 @@ function frame(now: number): void {
     { hp: myHp, me, alive: latest?.alive ?? 0, aliveHumans, zoneStage: zone.stage, zoneTimer: zone.timer, outside, centerMsg, prompt, progress },
     dt,
   );
+  // 이름표는 안내 줄을 그린 뒤에 (겹침 판단이 이번 프레임 안내 줄 기준)
+  w.highlightItem(tagItem?.id ?? null);
+  hud.setItemTag(tagItem ? itemName(tagItem) : '', tagItem ? w.project(tagItem.x, tagItem.y + 0.75, tagItem.z) : null);
   const nowMs = performance.now();
   const marks: { x: number; z: number }[] = [];
   for (const [id, until] of revealed) {
