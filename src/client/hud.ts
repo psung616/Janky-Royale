@@ -181,7 +181,8 @@ export class Hud {
         g.fillStyle = '#8a6a3a';
         g.fillRect(P(o.x - o.hw), P(o.z - o.hd), o.hw * 2 * s, o.hd * 2 * s);
       } else {
-        g.fillStyle = o.type === 'tree' ? '#3a6b32' : '#8d8d86';
+        // 나무는 옅게 (RC-093: 미니맵에서 진한 점들이 무엇인지 헷갈렸음 — 표시(보급·핑)와 구분)
+        g.fillStyle = o.type === 'tree' ? 'rgba(46,96,40,0.55)' : 'rgba(141,141,134,0.8)';
         g.beginPath();
         g.arc(P(o.x), P(o.z), Math.max(1.2, (o.type === 'tree' ? 1.6 : o.r) * s), 0, Math.PI * 2);
         g.fill();
@@ -414,7 +415,8 @@ export class Hud {
     if (!this.bigWrap.hidden) this.drawBig(d, items);
   }
 
-  private drawCircles(g: CanvasRenderingContext2D, d: MapDraw, P: (v: number) => number, s: number): void {
+  /** lw: 선 굵기(그리는 좌표 단위) — 미니맵은 확대된 좌표라 화면에서 3px 이 되게 넘긴다 (RC-093) */
+  private drawCircles(g: CanvasRenderingContext2D, d: MapDraw, P: (v: number) => number, s: number, lw = 2): void {
     const z = d.zone;
     g.save();
     // 자기장 바깥을 파랗게 칠한다
@@ -424,13 +426,14 @@ export class Hud {
     g.arc(P(z.x), P(z.z), Math.max(0, z.r * s), 0, Math.PI * 2, true);
     g.fill();
     g.strokeStyle = '#4aa3ff';
-    g.lineWidth = 2;
+    g.lineWidth = lw;
     g.beginPath();
     g.arc(P(z.x), P(z.z), Math.max(0, z.r * s), 0, Math.PI * 2);
     g.stroke();
     if (z.toR < z.r - 0.5) {
       g.strokeStyle = '#fff';
-      g.setLineDash([6, 4]);
+      g.lineWidth = lw;
+      g.setLineDash([lw * 3, lw * 2]);
       g.beginPath();
       g.arc(P(z.toX), P(z.toZ), Math.max(0, z.toR * s), 0, Math.PI * 2);
       g.stroke();
@@ -502,8 +505,10 @@ export class Hud {
     const P = (v: number) => v; // drawCircles 에 넘길 좌표 변환은 아래 translate 로 처리
     g.translate(W / 2 - d.px * s, W / 2 - d.pz * s);
     g.scale(s, s);
-    this.drawCircles(g, d, P, 1);
+    this.drawCircles(g, d, P, 1, (3 * dpr) / s);
     g.setTransform(1, 0, 0, 1, 0, 0);
+    // 안전 구역 중심이 미니맵 밖이면 가장자리에 파란 화살표 (RC-093 — 어디로 가야 하는지)
+    this.zonePointer(g, d, s, dpr);
     for (const u of d.ufos ?? []) this.ufoMark(g, W / 2 + (u.x - d.px) * s, W / 2 + (u.z - d.pz) * s, 6 * dpr, true);
     for (const mk of d.marks ?? []) {
       g.fillStyle = '#ff3b3b';
@@ -523,22 +528,76 @@ export class Hud {
       g.stroke();
       g.setLineDash([]);
     }
-    // 지역 이름: 보이는 것 중 가까운 몇 개만, 작은 고정 크기
-    g.font = `700 ${Math.round(11 * dpr)}px Pretendard, 'Malgun Gothic', system-ui, sans-serif`;
+    // 지역 이름: 보이는 것 중 가까운 몇 개만, 고정 크기 (RC-093: 11 → 14px, 외곽선 진하게)
+    const nameFs = (this.mini.clientWidth || 180) >= 200 ? 14 : 11; // 휴대폰의 작은 미니맵은 예전 크기
+    g.font = `800 ${Math.round(nameFs * dpr)}px Pretendard, 'Malgun Gothic', system-ui, sans-serif`;
     g.textAlign = 'center';
     g.textBaseline = 'middle';
-    g.lineWidth = 3 * dpr;
-    g.strokeStyle = 'rgba(0,0,0,0.55)';
-    g.fillStyle = 'rgba(255,255,255,0.92)';
+    g.lineJoin = 'round';
+    g.lineWidth = 4 * dpr;
+    g.strokeStyle = 'rgba(0,0,0,0.8)';
+    g.fillStyle = '#fff';
     for (const t of nearTowns(map.towns, d.px, d.pz, view / 2 - 8)) {
       // 가장자리에서 잘리지 않게 안쪽으로 밀어 넣는다
       const half = g.measureText(t.name).width / 2 + 4 * dpr;
       const x = Math.max(half, Math.min(W - half, W / 2 + (t.x - d.px) * s));
-      const y = Math.max(10 * dpr, Math.min(W - 10 * dpr, W / 2 + (t.z - d.pz) * s));
+      const y = Math.max(22 * dpr, Math.min(W - 10 * dpr, W / 2 + (t.z - d.pz) * s));
       g.strokeText(t.name, x, y);
       g.fillText(t.name, x, y);
     }
-    this.drawArrow(g, W / 2, W / 2, d.yaw, 7 * dpr);
+    this.drawArrow(g, W / 2, W / 2, d.yaw, 8 * dpr);
+    this.northMark(g, W / 2, 9 * dpr, dpr);
+    g.restore();
+  }
+
+  /** 방위: 미니맵은 늘 북쪽(화면 위 = 월드 -z)이 위 — 위 가운데에 'N' (RC-093) */
+  private northMark(g: CanvasRenderingContext2D, x: number, y: number, dpr: number): void {
+    g.save();
+    g.font = `900 ${Math.round(12 * dpr)}px system-ui, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    g.lineWidth = 3.5 * dpr;
+    g.strokeStyle = 'rgba(0,0,0,0.85)';
+    g.fillStyle = '#ff6b5a';
+    g.strokeText('N', x, y);
+    g.fillText('N', x, y);
+    g.restore();
+  }
+
+  /** 안전 구역(다음 구역이 있으면 그쪽) 중심이 미니맵 밖이면 가장자리에 그 방향 파란 삼각형 */
+  private zonePointer(g: CanvasRenderingContext2D, d: MapDraw, s: number, dpr: number): void {
+    const z = d.zone;
+    const tx = z.toR < z.r - 0.5 ? z.toX : z.x;
+    const tz = z.toR < z.r - 0.5 ? z.toZ : z.z;
+    const tr = z.toR < z.r - 0.5 ? z.toR : z.r;
+    // 이미 목표 원 안이면 안 그림 (공개 전에는 목표 = 섬 전체라 늘 안 보임)
+    if (Math.hypot(tx - d.px, tz - d.pz) <= tr) return;
+    const W = g.canvas.width;
+    const dx = (tx - d.px) * s;
+    const dy = (tz - d.pz) * s;
+    const m = Math.max(Math.abs(dx), Math.abs(dy));
+    const edge = W / 2 - 9 * dpr;
+    if (m <= edge) return;
+    let x = W / 2 + (dx / m) * edge;
+    const y = W / 2 + (dy / m) * edge;
+    // 위 가운데 'N' 과 겹치면 옆으로 비킴
+    if (y < 20 * dpr && Math.abs(x - W / 2) < 14 * dpr) x = W / 2 + (x < W / 2 ? -14 : 14) * dpr;
+    const a = Math.atan2(dy, dx);
+    const r = 7 * dpr;
+    g.save();
+    g.translate(x, y);
+    g.rotate(a);
+    g.fillStyle = '#4aa3ff';
+    g.strokeStyle = 'rgba(0,0,0,0.8)';
+    g.lineWidth = 1.5 * dpr;
+    g.beginPath();
+    g.moveTo(r, 0);
+    g.lineTo(-r * 0.7, -r * 0.75);
+    g.lineTo(-r * 0.7, r * 0.75);
+    g.closePath();
+    g.fill();
+    g.stroke();
     g.restore();
   }
 
