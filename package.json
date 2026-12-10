@@ -7,7 +7,7 @@
     "dev": "node scripts/dev.mjs",
     "dev:client": "vite",
     "server": "node server/index.ts",
-    "start": "node server/index.ts",
+    "start": "node --max-semi-space-size=32 --max-old-space-size=400 server/index.ts",
     "build": "npm run typecheck && vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.server.json",
     "test": "vitest run",

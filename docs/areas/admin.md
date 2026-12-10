@@ -69,6 +69,7 @@
 | A22 | **봇 H 단계(RC-073)**: 두뇌 입력 33·행동 10 — 봇 두뇌 탭·노드 그래프에 새 라벨(헬멧·내 총 피해 배율·총 위험·장비 이동 배율·내/적 자세, 앉아서 싸우기·엎드려 버티기). 새 설정 `bots.meleeTapSec`(봇 근접 클릭 간격, 0 = 누르고 있기) = 서버만(live). `gear.traits.*.botValue`(−2~2 정수, 봇 판단) = live. 학습 기본값 `bots.training` 개체 8·세대당 8판 | 옛 두뇌(27·8개)를 유형 두뇌로 적용하려 하면 데이터 검사 실패 | 성질 |
 | A21 | **UFO 보급상자(RC-072)**: `match.supplyDrop` 은 서버만 읽어 **다음 UFO 부터 바로**(화면은 ufo 사건의 시각만 보고 그림), 스위치 `match.features.supplyDrop` 은 재배포. 새 등급 `alien`·특성 `gun.alien`(무게 0 — 보급상자에서만) 이름·색은 재배포. 저장 검사: phases 2~단계 수, 하강(approachSec + heightM/descendSpeed)이 그 단계 기다림 안 | 기다림을 줄이면 저장 실패할 수 있음(검사 메시지대로 하강 속도를 올릴 것) | 성질 |
 | A23 | **임시 관리자 계정(RC-075, 사용자 지시 2026-12-10)**: 배포에 `ADMIN_ID`·`ADMIN_PASSWORD` 가 없으면 `server/admin/auth.ts` TEMP_ADMIN(아이디 admin, 비밀번호는 sha256 만 코드에 — 원문은 사용자에게 대화로 전달)으로 켜짐. 회원 계정과 별개라 회원은 어드민에 못 들어옴. 로그인 화면에 경고 | **비밀번호가 4자리라 사실상 공개**(공개 저장소의 해시는 즉시 풀림, 테스트에도 원문) — 누구나 설정을 바꾸고 회원 탭(이메일)을 볼 수 있음. 또 GITHUB_TOKEN 이 없어 저장은 메모리(saveMode memory) → 서버가 잠들거나 재배포되면 사라지고 재배포 값은 저장 불가 | 👤 Render 환경변수(ADMIN_ID·ADMIN_PASSWORD·GITHUB_TOKEN)를 넣으면 임시 계정은 자동으로 꺼짐 |
+| A24 | **무료 서버 설정(RC-080)**: `match.botBudget`(서버 전체 살아 있는 봇 목표 70)·`minRoomBots`(20)·`maxRooms` 2 — 모두 live(다음 경기부터). 봇 수는 새 경기를 시작하는 순간 다른 방 봇 수로 정해지고 경기 중에는 바뀌지 않음 | 방 2개가 거의 동시에 시작하면 둘째 방은 봇 21명 정도(20~49) | 성질 |
 
 ## 6. 검증 방법 (이 영역을 바꿨을 때)
 1. `npm run check` — 특히 `tests/server/admin.test.ts`·`auth.test.ts`

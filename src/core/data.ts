@@ -105,6 +105,10 @@ export interface MatchConfig {
   maxPlayers: number;
   /** 동시에 열 수 있는 방(경기) 수 (RC-066, 서버만 — 없으면 3). 방마다 경기 인원만큼 봇이 돌아 서버 부담이 커진다 */
   maxRooms?: number;
+  /** 모든 방에 살아 있는 봇 합의 목표 (RC-080, 무료 서버 부담). 새 경기를 시작할 때 다른 방 봇이 많으면 이 방 봇을 줄인다. 없으면 제한 없음 */
+  botBudget?: number;
+  /** botBudget 으로 줄여도 방마다 최소 봇 수 */
+  minRoomBots?: number;
   fillWithBots: boolean;
   /** 사람이 한 명이라도 있던 판에서 사람이 모두 탈락하면 즉시 끝낸다 */
   endWhenHumansOut: boolean;
@@ -342,6 +346,10 @@ export function validateData(d: GameData): string[] {
   }
   const mr = d.match.maxRooms;
   if (mr !== undefined && !(Number.isInteger(mr) && mr >= 1 && mr <= 10)) errors.push('match.maxRooms: 1~10 정수');
+  const bb = d.match.botBudget;
+  const mb = d.match.minRoomBots;
+  if (bb !== undefined && !(Number.isInteger(bb) && bb >= 0 && bb <= 1000)) errors.push('match.botBudget: 0~1000 정수');
+  if (mb !== undefined && !(Number.isInteger(mb) && mb >= 0 && mb <= 100)) errors.push('match.minRoomBots: 0~100 정수');
   errors.push(
     ...validateGear(
       d.gear,

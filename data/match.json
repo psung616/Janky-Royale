@@ -2,7 +2,9 @@
   "tickRate": 30,
   "snapshotRate": 15,
   "maxPlayers": 50,
-  "maxRooms": 3,
+  "maxRooms": 2,
+  "botBudget": 70,
+  "minRoomBots": 20,
   "lagComp": {
     "maxRewindSec": 0.45,
     "interpSec": 0.12,

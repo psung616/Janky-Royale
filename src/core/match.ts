@@ -437,7 +437,9 @@ export function lootReport(m: Match): LootReport {
   return r;
 }
 
-export function createMatch(seed: number, roster: RosterEntry[], data: GameData): Match {
+/** 참가자 없이 섬·수송기·자기장·바닥 아이템만 만든다 (RC-080: 서버가 대기실 카운트다운 동안 미리 — 무거운 부분). addRoster 로 마저 */
+const PLANE_YAW = new WeakMap<Match, number>();
+export function prepareMatch(seed: number, data: GameData): Match {
   const rng = createRng(seed);
   const map = generateMap(seed, data.match.map);
   const half = map.half;
@@ -483,9 +485,25 @@ export function createMatch(seed: number, roster: RosterEntry[], data: GameData)
     events: [],
     winner: null,
     endReason: null,
-    hadHumans: roster.some((r) => !r.bot),
+    hadHumans: false,
   };
   spawnLoot(m);
+  PLANE_YAW.set(m, ang);
+  return m;
+}
+
+/** 경기 만들기 = prepareMatch + addRoster (같은 시드면 미리 만들어 두었다가 넣어도 결과가 같다) */
+export function createMatch(seed: number, roster: RosterEntry[], data: GameData): Match {
+  return addRoster(prepareMatch(seed, data), roster);
+}
+
+/** 미리 만든 경기에 참가자를 넣는다 (한 번만) */
+export function addRoster(m: Match, roster: RosterEntry[]): Match {
+  if (m.players.length) throw new Error('addRoster: 이미 참가자가 있음');
+  const data = m.data;
+  const plane = m.plane;
+  const ang = PLANE_YAW.get(m) ?? 0;
+  m.hadHumans = roster.some((r) => !r.bot);
   roster.forEach((r, i) => {
     const heals: Record<string, number> = {};
     for (const k of Object.keys(data.items.heals)) heals[k] = 0;

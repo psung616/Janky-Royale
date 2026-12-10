@@ -12,7 +12,7 @@ import type { WebSocket } from 'ws';
 import { BRAIN_ACTIONS } from '../src/core/bot_brain.ts';
 import { botName, DATA, type GameData } from '../src/core/data.ts';
 import { createBrain } from '../src/core/bots.ts';
-import { createMatch, drainEvents, drainGearReveals, forfeitPlayer, gearOn, lootReport, queueInv, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
+import { addRoster, prepareMatch, drainEvents, drainGearReveals, forfeitPlayer, gearOn, lootReport, queueInv, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
 import { equippedSkin, type AuthService } from './auth/service.ts';
 import { matchReward } from '../src/core/economy.ts';
 import { buildSnapshot, parseClientMsg, PROTOCOL_VERSION, results, selfState, type ClientMsg, type LobbyInfo, type ClientInfo, type LobbyState, type RosterInfo, type ServerMsg } from '../src/core/protocol.ts';
@@ -58,6 +58,13 @@ export const PLANE_JOIN_MIN_LEFT_SEC = 8;
 const SAMPLE_MAX = 1500;
 
 /** 어드민 화면에 보여 줄 방·봇 현황 */
+/** 이번 경기 봇 수 (RC-080): 빈 자리(free)를 채우되, 서버 전체 목표(budget)에서 다른 방 봇(elsewhere)을 뺀 만큼까지 — 최소 minBots */
+export function botTarget(free: number, elsewhere: number, budget?: number, minBots = 0): number {
+  if (free <= 0) return 0;
+  if (budget === undefined) return free;
+  return Math.min(free, Math.max(minBots, budget - elsewhere));
+}
+
 export interface RoomStats {
   state: 'lobby' | 'match' | 'post';
   humans: number;
@@ -135,6 +142,8 @@ export class Room {
   private samples: number[][] = [];
   private samplesSeen = 0;
   private readonly timers: ReturnType<typeof setInterval>[] = [];
+  /** 대기실에서 미리 만든 다음 경기 (RC-080) */
+  private prepared: { data: GameData; match: Match } | null = null;
   /** 마지막 사람이 나가 방이 비었을 때 (RoomManager 가 방을 닫는다) */
   onEmpty: (() => void) | null = null;
   /** 새 경기를 지금 시작해도 되나. 아니면 그 이유 (RC-068: 어드민 재배포 커밋 대기 — RoomManager 가 넣는다) */
@@ -352,8 +361,12 @@ export class Room {
 
   private send(c: Client, msg: ServerMsg): void {
     if (c.ws.readyState !== c.ws.OPEN) return;
-    const text = JSON.stringify(msg);
-    perf.sent(text.length, msg.t === 'snap');
+    this.sendText(c, JSON.stringify(msg), msg.t === 'snap');
+  }
+
+  private sendText(c: Client, text: string, snap: boolean): void {
+    if (c.ws.readyState !== c.ws.OPEN) return;
+    perf.sent(text.length, snap);
     c.ws.send(text);
   }
 
@@ -542,8 +555,12 @@ export class Room {
     const data = this.data;
     const humans = this.humans().slice(0, data.match.maxPlayers);
     const roster = humans.map((c) => ({ name: c.name!, bot: false }));
-    for (let n = 1; this.botsOn() && roster.length < data.match.maxPlayers; n++) roster.push({ name: botName(data, n), bot: true });
-    this.match = createMatch(randomInt(1, 2 ** 31), roster, data);
+    const bots = this.botsOn() ? botTarget(data.match.maxPlayers - roster.length, this.botsElsewhere(), data.match.botBudget, data.match.minRoomBots) : 0;
+    for (let n = 1; n <= bots; n++) roster.push({ name: botName(data, n), bot: true });
+    // 미리 만든 경기가 있고 설정이 그대로면 그걸 쓴다 (RC-080)
+    const pre = this.prepared && this.prepared.data === data ? this.prepared.match : prepareMatch(randomInt(1, 2 ** 31), data);
+    this.prepared = null;
+    this.match = addRoster(pre, roster);
     this.matchStartedAt = Date.now();
     this.matchHumans = humans.length;
     this.watchBrains(this.match);
@@ -572,6 +589,22 @@ export class Room {
   }
 
   /** 이번 경기에 빈 자리를 봇으로 채우나: 서버 설정(match.fillWithBots)과 친구 방 선택 둘 다 */
+  /** 다른 방에 살아 있는 봇 수 (RoomManager 가 연결, RC-080) */
+  botsElsewhere: () => number = () => 0;
+
+  /** 이 방에 살아 있는 봇 수 (경기 중일 때만) */
+  liveBots(): number {
+    return this.state === 'match' && this.match ? this.match.players.reduce((n, p) => n + (p.bot && p.life !== 'dead' ? 1 : 0), 0) : 0;
+  }
+
+  /** 대기실 카운트다운이 돌기 시작하면 무거운 경기 생성(섬·아이템)을 미리 해 둔다 (RC-080 — 무료 서버에서 수송기 시작 2초 멈춤 방지) */
+  private prepare(): void {
+    if (this.prepared && this.prepared.data === this.data) return;
+    const t0 = performance.now();
+    this.prepared = { data: this.data, match: prepareMatch(randomInt(1, 2 ** 31), this.data) };
+    console.log(`[room ${this.id}] 다음 경기 미리 생성 ${(performance.now() - t0).toFixed(0)}ms`);
+  }
+
   private botsOn(): boolean {
     return this.data.match.fillWithBots && this.fillBots;
   }
@@ -641,6 +674,7 @@ export class Room {
       if (this.countdown !== null) {
         this.countdown = Math.max(0, this.countdown - elapsed);
         // 서버 업데이트를 기다리는 중이면 0 에서 멈춘다 (RC-068) — 풀리면 바로 시작
+        if (this.countdown > 0.5) this.prepare();
         if (this.countdown <= 0 && !this.holdReason()) this.startMatch();
         else if (now - this.lobbySent > 1000) {
           this.lobbySent = now;
@@ -690,10 +724,11 @@ export class Room {
     }
     const ended = m.phase === 'ended';
     if (this.tickCount % this.snapEvery === 0 || ended) {
-      const base = buildSnapshot(m, drainEvents(m));
+      // 공통 부분은 한 번만 문자열로 (RC-080 — 사람마다 다시 만들지 않음), 사람마다 me 만 붙인다
+      const baseText = JSON.stringify(buildSnapshot(m, drainEvents(m)));
       for (const c of this.clients) {
         const p = c.playerId !== null ? m.players[c.playerId - 1] : undefined;
-        this.send(c, p ? { ...base, me: selfState(p, c.ack) } : base);
+        this.sendText(c, p ? `${baseText.slice(0, -1)},"me":${JSON.stringify(selfState(p, c.ack))}}` : baseText, true);
       }
     }
     if (ended) {

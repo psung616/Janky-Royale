@@ -144,6 +144,7 @@ export class RoomManager {
     });
     room.onEmpty = () => this.close(room);
     room.holdReason = () => this.hold;
+    room.botsElsewhere = () => this.rooms.reduce((n, r) => n + (r === room ? 0 : r.liveBots()), 0);
     this.rooms.push(room);
     console.log(`[rooms] 방 ${id} 열림${friend ? ` (친구 방 ${friend.code}, 봇 ${friend.bots ? '채움' : '없음'})` : ''} — 열린 방 ${this.rooms.length}/${this.maxRooms}`);
     return room;

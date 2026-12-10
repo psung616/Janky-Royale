@@ -934,3 +934,11 @@
 - 사용자 선택: 버벅임 대책 중 '화면 보간 여유 늘리기'. 스냅숏 도착 간격의 최근 최대값(약 8초에 걸쳐 잊음) + 0.03초를 목표로 보간 시간을 `lagComp.interpSec`(0.12)~`interpMaxSec`(새 값 0.25) 에서 자동 조절(늘릴 땐 빨리, 줄일 땐 천천히 — `main.ts` updateInterp). `?fps` 에 '보간 ms'
 - 서버 지연 보정 상한 = 핑 + max(interpSec, interpMaxSec) + 여유, `maxRewindSec` 0.35 → 0.45 (historySec 0.5 그대로)
 - 확인: 측정 모드에서 큰 간격(144ms) 뒤 보간 217ms → 안정되면 120ms 로 돌아옴. 테스트 356개
+
+## RC-080 무료 서버 기준 최적화 (사용자 선택 4가지)
+- 사용자: 유료 서버는 쓰지 않음 → 무료(CPU 0.1·512MB) 기준. 평균보다 '순간 몰림'이 문제(무료 서버는 짧게 몰아 쓰면 멈춰 세움)
+- ① 경기 미리 만들기: `prepareMatch`(섬·수송기·자기장·바닥 아이템) + `addRoster`(참가자) 로 나눔(`createMatch` = 둘, 같은 시드 같은 결과 — 테스트). 방은 대기실 카운트다운이 돌면 미리 만들고(`room.ts` prepare) 시작 때 참가자만 넣음 → 수송기 시작 2.2초 멈춤을 대기실로
+- ② 순간 몰림: 스냅숏 공통 부분을 한 번만 문자열로(사람마다 me 만 붙임), 서버 실행 옵션 `--max-semi-space-size=32 --max-old-space-size=400`(package.json start)
+- ③ 방마다 봇 수 자동: 새 경기의 봇 = min(빈 자리, max(`match.minRoomBots` 20, `match.botBudget` 70 − 다른 방에 살아 있는 봇)) — `room.ts` botTarget, 어드민 '다음 경기'(live)
+- ④ 동시 방 수 `match.maxRooms` 3 → 2
+- 확인: 테스트 2개 추가(봇 수 계산·미리 만든 경기 결정론) — 전체 358개. 로컬 서버 연기 테스트(미리 생성 109ms → 경기 시작·스냅숏 정상)
