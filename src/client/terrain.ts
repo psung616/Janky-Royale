@@ -5,7 +5,8 @@
 import * as THREE from 'three';
 import type { MapData } from '../core/map.ts';
 import { createRng } from '../core/rng.ts';
-import type { Pt } from './environment.ts';
+import { ROCK_SLOPE, slopeAt, type Pt } from './environment.ts';
+import { sampleHeight } from '../core/heightmap.ts';
 
 const BASE = '#6da84a';
 const PATCHES = ['rgba(128,184,88,0.35)', 'rgba(84,146,62,0.35)', 'rgba(150,166,92,0.30)', 'rgba(98,160,70,0.30)'];
@@ -38,6 +39,11 @@ export function groundTexture(map: MapData, roads: Pt[][], res: number): THREE.C
     const shade = rng.range(-18, 18);
     g.fillStyle = `rgba(${109 + shade},${168 + shade},${74 + shade * 0.6},0.8)`;
     g.fillRect(rng.range(0, res), rng.range(0, res), rng.range(2, 8) * k, rng.range(2, 8) * k);
+  }
+  // 지형 색 (RC-084): 높은 곳은 마른 풀빛, 가파른 비탈은 바위·흙 — 높이 격자 크기로 그려 부드럽게 늘린다
+  if (map.heights) {
+    g.imageSmoothingEnabled = true;
+    g.drawImage(terrainTint(map), 0, 0, res, res);
   }
   // 섬 가장자리 12m: 풀 → 모래빛으로
   const edge = m(12);
@@ -106,4 +112,33 @@ export function groundTexture(map: MapData, roads: Pt[][], res: number): THREE.C
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
   return tex;
+}
+
+/** 높이·경사 색 덧칠 (투명 바탕, 높이 격자 한 점 = 1px) */
+function terrainTint(map: MapData): HTMLCanvasElement {
+  const hg = map.heights!;
+  const n = hg.n;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = n;
+  const g = cv.getContext('2d')!;
+  const img = g.createImageData(n, n);
+  const smooth = (a: number, b: number, v: number) => {
+    const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const x = -hg.half + i * hg.step;
+      const z = -hg.half + j * hg.step;
+      const h = sampleHeight(hg, x, z);
+      const sl = slopeAt(hg, x, z);
+      const rock = smooth(ROCK_SLOPE - 0.2, ROCK_SLOPE + 0.25, sl);
+      const dry = smooth(18, 55, h) * 0.45;
+      const k = (j * n + i) * 4;
+      if (rock > dry) img.data.set([132, 122, 104, Math.round(rock * 215)], k);
+      else img.data.set([158, 162, 98, Math.round(dry * 255)], k);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return cv;
 }

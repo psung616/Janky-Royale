@@ -7,6 +7,17 @@ import type { Building, MapData } from '../core/map.ts';
 import { sampleHeight, type HeightGrid } from '../core/heightmap.ts';
 import { createRng, type Rng } from '../core/rng.ts';
 
+/** 이보다 가파르면(높이/거리) 바위 비탈 — 땅 색이 바위로, 풀숲 없음 (지형 — RC-084) */
+export const ROCK_SLOPE = 0.6;
+
+/** (x,z) 경사 (높이/수평 거리, 2m 중심 차분) */
+export function slopeAt(g: HeightGrid, x: number, z: number): number {
+  const d = 2;
+  const gx = (sampleHeight(g, x + d, z) - sampleHeight(g, x - d, z)) / (2 * d);
+  const gz = (sampleHeight(g, x, z + d) - sampleHeight(g, x, z - d)) / (2 * d);
+  return Math.hypot(gx, gz);
+}
+
 export interface Pt {
   x: number;
   z: number;
@@ -65,6 +76,16 @@ export class GroundMask {
     for (const t of map.towns) this.stampCircle(t.x, t.z, t.r + 2);
     for (const b of map.buildings) this.stampRect(b.x - b.hw - 1, b.z - b.hd - 1, b.x + b.hw + 1, b.z + b.hd + 1);
     for (const r of roads) for (const p of r) this.stampCircle(p.x, p.z, ROAD_HALF);
+    // 가파른 비탈(바위 색)엔 풀·덤불 없음 (지형 — RC-084)
+    if (map.heights) {
+      for (let j = 0; j < this.n; j++) {
+        for (let i = 0; i < this.n; i++) {
+          const x = -this.half + (i + 0.5) * this.cell;
+          const z = -this.half + (j + 0.5) * this.cell;
+          if (slopeAt(map.heights, x, z) > ROCK_SLOPE) this.data[j * this.n + i] = 1;
+        }
+      }
+    }
   }
 
   /** (x,z) 땅 높이 (지형이 꺼져 있으면 0) */
