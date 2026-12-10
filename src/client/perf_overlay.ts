@@ -12,6 +12,12 @@ export class PerfOverlay {
   private on = false;
   /** 서버가 잰 왕복 지연(ms, RC-059) — main 이 ping 을 받을 때 넣는다 */
   ping = 0;
+  /** 스냅숏 도착 간격 최대(ms, RC-078) — 정상은 약 66ms, 크면 서버·네트워크가 밀림 */
+  private gapMax = 0;
+
+  snapGap(ms: number): void {
+    if (ms > this.gapMax) this.gapMax = ms;
+  }
 
   setVisible(v: boolean): void {
     this.on = v;
@@ -35,7 +41,8 @@ export class PerfOverlay {
     if (this.acc < 0.5) return;
     const fps = this.frames / this.acc;
     const ms = (this.acc / this.frames) * 1000;
-    this.el.textContent = `${fps.toFixed(0)} FPS · ${ms.toFixed(1)}ms (최대 ${(this.worst * 1000).toFixed(0)}) · 드로우 ${info.render.calls} · 삼각형 ${(info.render.triangles / 1000).toFixed(0)}k${this.ping ? ` · 핑 ${this.ping}ms` : ''}`;
+    this.el.textContent = `${fps.toFixed(0)} FPS · ${ms.toFixed(1)}ms (최대 ${(this.worst * 1000).toFixed(0)}) · 드로우 ${info.render.calls} · 삼각형 ${(info.render.triangles / 1000).toFixed(0)}k${this.ping ? ` · 핑 ${this.ping}ms` : ''}${this.gapMax ? ` · 수신 간격 최대 ${this.gapMax.toFixed(0)}ms` : ''}`;
+    this.gapMax = 0;
     this.frames = 0;
     this.acc = 0;
     this.worst = 0;

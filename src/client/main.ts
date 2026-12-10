@@ -860,7 +860,9 @@ function handleSnap(s: Snapshot): void {
   g.snaps.push(ps);
   if (g.snaps.length > 40) g.snaps.shift();
   g.lastSnapTime = ps.time;
-  g.lastSnapAt = performance.now();
+  const snapNow = performance.now();
+  world?.perf.snapGap(snapNow - g.lastSnapAt); // 스냅숏 도착 간격 (RC-078, 정상 약 66ms)
+  g.lastSnapAt = snapNow;
 
   for (const e of s.ev) {
     switch (e.e) {

@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { RoomManager } from './rooms.ts';
+import { perf } from './perf.ts';
 import { mailerFromEnv } from './auth/mailer.ts';
 import { AuthService } from './auth/service.ts';
 import { JsonAccountStore, readStoreFile, type AccountStore } from './auth/store.ts';
@@ -77,7 +78,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
   // 첫 화면용 서버 상태 (RC-051): 사람 수·대기실/경기·배경음악 선택. 봇·개인 정보 없음
   if (urlPath === '/api/status') {
     const st = room.stats();
-    const body = JSON.stringify({ ok: true, online: st.humans, phase: st.state === 'lobby' ? 'lobby' : 'match', bgm: cleanBgm(settings.current().match.audio?.bgm) });
+    const body = JSON.stringify({ ok: true, online: st.humans, phase: st.state === 'lobby' ? 'lobby' : 'match', bgm: cleanBgm(settings.current().match.audio?.bgm), ...(perf.last ? { perf: perf.last } : {}) });
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }).end(body);
     return;
   }

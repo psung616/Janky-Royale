@@ -6,6 +6,7 @@
  * 친구 방 (RC-067): 코드가 있는 방. 빠른 매칭에 안 나오고, 대기실 카운트다운 없이 방장이 시작(begin)한다.
  *   방장이 나가면 다음 사람이 방장. 빈 자리 봇 채우기는 방장이 켜고 끈다 (끄면 2명 이상이어야 시작).
  */
+import { perf } from './perf.ts';
 import { randomInt } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { BRAIN_ACTIONS } from '../src/core/bot_brain.ts';
@@ -350,7 +351,10 @@ export class Room {
   }
 
   private send(c: Client, msg: ServerMsg): void {
-    if (c.ws.readyState === c.ws.OPEN) c.ws.send(JSON.stringify(msg));
+    if (c.ws.readyState !== c.ws.OPEN) return;
+    const text = JSON.stringify(msg);
+    perf.sent(text.length, msg.t === 'snap');
+    c.ws.send(text);
   }
 
   /** 이번 경기에 참가 중인(나가지 않은) 사람 */
@@ -628,7 +632,9 @@ export class Room {
 
   private update(): void {
     const now = performance.now();
-    const elapsed = Math.min(0.25, (now - this.last) / 1000);
+    const rawElapsed = (now - this.last) / 1000;
+    const elapsed = Math.min(0.25, rawElapsed);
+    if (rawElapsed > 0.25 && this.state === 'match') perf.stall(); // 서버가 밀려 경기 시간이 잘림 (RC-078)
     this.last = now;
 
     if (this.state === 'lobby') {
@@ -656,7 +662,9 @@ export class Room {
     this.accumulator += elapsed;
     while (this.accumulator >= this.dt && this.state === 'match') {
       this.accumulator -= this.dt;
+      const t0 = performance.now();
       this.tick();
+      perf.tick(performance.now() - t0);
     }
   }
 
