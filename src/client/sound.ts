@@ -29,7 +29,7 @@ export interface SoundPos {
 }
 
 /** 계속 나는 소리 이름 */
-export type LoopName = 'engine' | 'wind' | 'ufo' | 'cart';
+export type LoopName = 'engine' | 'wind' | 'ufo' | 'cart' | 'rocket';
 
 interface Loop {
   gain: GainNode;
@@ -131,8 +131,8 @@ export class Sound {
     }
     const v = Math.max(0, Math.min(1, level));
     const t = ctx.currentTime;
-    lp.gain.gain.setTargetAtTime(v * (name === 'engine' ? 0.32 : name === 'ufo' ? 0.3 : name === 'cart' ? 0.42 : 0.38), t, 0.12);
-    lp.filter.frequency.setTargetAtTime(name === 'engine' ? 260 + v * 900 : name === 'ufo' ? 300 + v * 700 : name === 'cart' ? 1400 + v * 1800 : 450 + v * 1100, t, 0.15);
+    lp.gain.gain.setTargetAtTime(v * (name === 'engine' ? 0.32 : name === 'ufo' ? 0.3 : name === 'cart' ? 0.42 : name === 'rocket' ? 0.5 : 0.38), t, 0.12);
+    lp.filter.frequency.setTargetAtTime(name === 'engine' ? 260 + v * 900 : name === 'ufo' ? 300 + v * 700 : name === 'cart' ? 1400 + v * 1800 : name === 'rocket' ? 500 + v * 2200 : 450 + v * 1100, t, 0.15);
     if (lp.rate) lp.rate.frequency.setTargetAtTime(6 + v * 22, t, 0.15);
     if (lp.pan) lp.pan.pan.setTargetAtTime(Math.max(-1, Math.min(1, pan)), t, 0.1);
   }
@@ -192,6 +192,27 @@ export class Sound {
         o.connect(og).connect(filter);
         o.start();
       }
+      lfo.start();
+    } else if (name === 'rocket') {
+      // 로켓 분사 '쉬이이익—': 낮은 잡음 굉음 + 타닥거림(잡음을 불규칙하게 출렁) + 낮은 톱니파 웅
+      filter.type = 'lowpass';
+      filter.Q.value = 0.9;
+      const crackle = ctx.createGain();
+      crackle.gain.value = 0.7;
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sawtooth';
+      lfo.frequency.value = 23;
+      const depth = ctx.createGain();
+      depth.gain.value = 0.3;
+      lfo.connect(depth).connect(crackle.gain);
+      noise.connect(crackle).connect(filter);
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = 58;
+      const og = ctx.createGain();
+      og.gain.value = 0.18;
+      o.connect(og).connect(filter);
+      o.start();
       lfo.start();
     } else if (name === 'cart') {
       // 카트 바퀴 '드르르륵': 높은 잡음을 빠르게 끊어(속도에 따라 초당 6~28번) + 철망 떨리는 '찰랑'

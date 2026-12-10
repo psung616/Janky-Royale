@@ -58,6 +58,8 @@ const _t = new THREE.Vector3();
 const _gm = new THREE.Matrix4();
 /** 엎드렸을 때 팔꿈치로 상체를 드는 각 (라디안) */
 const PRONE_CHEST = 0.42;
+/** 의자에 앉았을 때 엉덩이 관절 높이(발 기준 m) — 로켓 의자 방석 0.5m 위 (vehicles.ts SEAT_Y) */
+const SIT_HIPS_Y = 0.6;
 const POLE = new THREE.Vector3(0, 0.25, 1);
 /** 총에서 손이 갈 곳 (총 좌표): 오른손 = 손잡이, 왼손 = 총열 아래 */
 export const GRIP = new THREE.Vector3(0, -0.1, -0.06);
@@ -317,6 +319,9 @@ export class Humanoid {
   proneW = 0;
   /** 두 손이 잡을 곳 [왼손, 오른손] (캐릭터 발 기준 좌표, 앞 +z) — 카트 손잡이 (RC-085). null 이면 평소대로 */
   grip: [THREE.Vector3, THREE.Vector3] | null = null;
+  /** 의자에 앉음 (RC-088 로켓 의자): 허벅지 수평·정강이 수직·엉덩이 = 방석 높이. world 가 매 프레임 정한다 */
+  seated = false;
+  private seatW = 0;
   /** 쓰러진 뒤 지난 시간(초) — world 가 정한다 (처음 보는 쓰러진 몸은 큰 값 → 동작 없이 누운 채) */
   deathT = 99;
   private readonly blendJoints: THREE.Object3D[] = [];
@@ -471,6 +476,20 @@ export class Humanoid {
       this.hips.rotation.z *= 1 - cw;
       this.torso.rotation.x += 0.18 * cw;
       this.head.rotation.x -= 0.12 * cw; // 숙인 만큼 고개를 들어 앞을 본다
+    }
+    // 의자에 앉기 (RC-088): 엉덩이를 방석(SIT_HIPS_Y)에, 허벅지 앞으로 수평, 무릎 90°, 등은 살짝 기댐
+    this.seatW = toward(this.seatW, this.seated ? 1 : 0, 0.2);
+    const sw = this.seatW;
+    if (sw > 0) {
+      L.x += (-1.5 - L.x) * sw;
+      R.x += (-1.5 - R.x) * sw;
+      L.z += (0.1 - L.z) * sw;
+      R.z += (-0.1 - R.z) * sw;
+      this.kneeL.rotation.x += (1.5 - this.kneeL.rotation.x) * sw;
+      this.kneeR.rotation.x += (1.5 - this.kneeR.rotation.x) * sw;
+      this.hips.position.y += (SIT_HIPS_Y - this.hips.position.y) * sw;
+      this.hips.rotation.z *= 1 - sw;
+      this.torso.rotation.x -= 0.08 * sw;
     }
     const pw = this.proneW;
     if (pw <= 0) return;

@@ -45,7 +45,7 @@ function game(n = 3, seed = 11): { m: Match; ps: Player[]; v: Vehicle; spot: { x
   for (const p of m.players.slice(n)) p.x = spot.x + 80;
   m.phase = 'playing';
   // 차 하나만 남기고 빈 땅 가운데로
-  const v = m.vehicles[0]!;
+  const v = m.vehicles.find((o) => o.kind === 'cart')!;
   m.vehicles = [v];
   Object.assign(v, { x: spot.x, z: spot.z, y: 0, yaw: 0, speed: 0 });
   // 빈 땅 근처 아이템은 치워 줍기와 섞이지 않게
@@ -83,11 +83,15 @@ describe('병맛 차량 배치 (RC-085)', () => {
     const m = createMatch(7, [{ name: 'a', bot: true }], data(true));
     expect(m.vehicles.length).toBeGreaterThanOrEqual(VC.count * 0.8);
     expect(m.vehicles.length).toBeLessThanOrEqual(VC.count);
+    expect(new Set(m.vehicles.map((v) => v.kind))).toEqual(new Set(['cart', 'chair']));
     for (const v of m.vehicles) {
-      expect(isBlocked(m.map, v.x, v.z, CART.radius, v.y)).toBe(false);
-      expect(v.hp).toBe(CART.hp);
-      expect(v.seats).toEqual([null, null]);
-      const near = m.map.towns.some((t) => Math.hypot(t.x - v.x, t.z - v.z) <= t.r * VC.spawnRing[1] + 1e-6);
+      const k = VC.kinds[v.kind]!;
+      expect(isBlocked(m.map, v.x, v.z, k.radius, v.y)).toBe(false);
+      expect(v.hp).toBe(k.hp);
+      expect(v.seats).toEqual(new Array(k.seats).fill(null));
+      expect(v.fuel).toBe(k.rocket?.fuelSec);
+      // 의자는 도시·공단 둘레에만 (RC-088)
+      const near = m.map.towns.some((t) => (!k.towns || k.towns.includes(t.kind)) && Math.hypot(t.x - v.x, t.z - v.z) <= t.r * VC.spawnRing[1] + 1e-6);
       expect(near).toBe(true);
       for (const o of m.vehicles) if (o !== v) expect(Math.hypot(o.x - v.x, o.z - v.z)).toBeGreaterThanOrEqual(4);
     }
@@ -391,7 +395,7 @@ describe('사격·치임·폭발 (RC-085)', () => {
 
 describe('벽 (RC-085 검증에서 찾음)', () => {
   /** 1층 바깥벽 하나를 사이에 두고 사람 자리(벽 안쪽 바로 옆)와 차 자리(바깥 0.8m) */
-  function acrossWall(m: Match): { px: number; pz: number; vx: number; vz: number } {
+  function acrossWall(m: Match, vDist = 0.8): { px: number; pz: number; vx: number; vz: number; nx: number; nz: number; wx: number; wz: number; half: number } {
     const pr = DATA.match.player.radius;
     for (const w of m.map.obstacles) {
       if (w.part !== 'wall' || w.shape !== 'box' || w.y0 > 0.01 || w.h <= 2) continue;
@@ -402,11 +406,11 @@ describe('벽 (RC-085 검증에서 찾음)', () => {
         const half = thinX ? w.hw : w.hd;
         const px = w.x - nx * (half + pr + 0.05);
         const pz = w.z - nz * (half + pr + 0.05);
-        const vx = w.x + nx * (half + 0.8);
-        const vz = w.z + nz * (half + 0.8);
+        const vx = w.x + nx * (half + vDist);
+        const vz = w.z + nz * (half + vDist);
         if (isBlocked(m.map, px, pz, pr, 0) || isBlocked(m.map, vx, vz, CART.radius, 0)) continue;
         if (groundHeight(m.map, px, pz, pr, 1, 0) > 0.01) continue;
-        return { px, pz, vx, vz };
+        return { px, pz, vx, vz, nx, nz, wx: w.x, wz: w.z, half };
       }
     }
     throw new Error('벽 없음');
@@ -423,6 +427,23 @@ describe('벽 (RC-085 검증에서 찾음)', () => {
     tick(m);
     expect(p.vehicle).toBeNull();
     expect(Math.hypot(p.x - s.px, p.z - s.pz)).toBeLessThan(0.5);
+  });
+
+  it('카트를 후진해 벽에 붙여도 미는 사람 몸이 벽을 뚫지 않는다 (RC-088)', () => {
+    const { m, ps, v } = game(1);
+    const s = acrossWall(m, 1.3);
+    // 뒤(운전석)가 벽 쪽을 보게 놓고 벽 쪽으로 후진
+    Object.assign(v, { x: s.vx, z: s.vz, yaw: Math.atan2(s.nx, s.nz), speed: 0 });
+    const p = ps[0]!;
+    enter(m, p, v);
+    expect(p.seat).toBe(0);
+    p.input.mx = -s.nx;
+    p.input.mz = -s.nz;
+    tick(m, 30 * 3);
+    const side = (p.x - s.wx) * s.nx + (p.z - s.wz) * s.nz;
+    expect(side).toBeGreaterThanOrEqual(s.half + CART.seatRadius! - 0.02);
+    // 차는 벽 쪽으로 조금은 움직였다 (처음 자리보다 가까움)
+    expect((v.x - s.wx) * s.nx + (v.z - s.wz) * s.nz).toBeLessThan(s.half + 1.3);
   });
 
   it('폭발은 벽 뒤 사람에게 닿지 않는다', () => {
@@ -537,7 +558,7 @@ describe('봇·마무리 (RC-087 V1c)', () => {
     const p = m.players[0]!;
     const spot = openSpot(m.map, 25);
     Object.assign(p, { life: 'ground', alt: 0, vy: 0, x: spot.x + 0.2, z: spot.z + 4 });
-    const v = m.vehicles[0]!;
+    const v = m.vehicles.find((o) => o.kind === "cart")!;
     m.vehicles = [v];
     Object.assign(v, { x: spot.x, z: spot.z, y: 0, yaw: 0, speed: 8 });
     m.phase = 'playing';
@@ -562,5 +583,86 @@ describe('봇·마무리 (RC-087 V1c)', () => {
     const d = structuredClone(DATA) as GameData;
     d.bots.vehicleDodge = { range: -1, minSpeed: 4, margin: 1 };
     expect(validateData(d).join('\n')).toContain('bots.vehicleDodge');
+  });
+});
+
+describe('로켓 사무실 의자 (RC-088 V2)', () => {
+  const CHAIR = VC.kinds.chair!;
+  const RK = CHAIR.rocket!;
+  function chairGame(): { m: Match; p: Player; v: Vehicle } {
+    const { m, ps, v } = game(1);
+    Object.assign(v, { kind: 'chair', hp: CHAIR.hp, seats: [null], fuel: RK.fuelSec });
+    return { m, p: ps[0]!, v };
+  }
+
+  it('앞으로 누르면 연료를 태워 걷기보다 훨씬 빨라지고, 다 쓰면 천천히 굴러가며 줄어든다', () => {
+    const { m, p, v } = chairGame();
+    enter(m, p, v);
+    expect(p.vehicle).toBe(v.id);
+    p.input.mz = 1;
+    tick(m, 30 * 3);
+    expect(v.speed).toBeGreaterThan(CHAIR.maxSpeed * 3);
+    expect(v.speed).toBeLessThanOrEqual(RK.maxSpeed + 1e-9);
+    expect(v.fuel!).toBeCloseTo(RK.fuelSec - 3 - dt, 1);
+    expect(vehicleList(m)[VEH_FIELDS - 1]).toBe(1); // 뿜는 중 칸 (화면 불꽃·소리)
+    // 연료를 다 쓰게 한 틱: 속도가 뚝 떨어지지 않음
+    v.fuel = 0;
+    const before = v.speed;
+    tick(m);
+    expect(v.speed).toBeGreaterThan(before - 1);
+    expect(v.fuel).toBe(0); // 타고 있으면 안 차오름
+  });
+
+  it('후진·브레이크는 연료를 안 쓴다', () => {
+    const { m, p, v } = chairGame();
+    enter(m, p, v);
+    p.input.mz = -1;
+    tick(m, 30);
+    expect(v.speed).toBeLessThan(0);
+    expect(v.fuel).toBe(RK.fuelSec);
+  });
+
+  it('아무도 안 타면 refillSec 에 가득 찬다', () => {
+    const { m, v } = chairGame();
+    v.fuel = 0;
+    tick(m, Math.round(RK.refillSec / 2 / dt));
+    expect(v.fuel!).toBeCloseTo(RK.fuelSec / 2, 1);
+    tick(m, Math.round(RK.refillSec / dt));
+    expect(v.fuel).toBe(RK.fuelSec);
+  });
+
+  it('운전자 예측 = 서버 (연료 포함)', () => {
+    const { m, p, v } = chairGame();
+    enter(m, p, v);
+    const me = selfState(p, 0, m).veh!;
+    expect(me[7]).toBe(v.fuel);
+    const pred: VehicleBody = { x: me[2], z: me[3], y: me[4], yaw: me[5], speed: me[6], fuel: me[7] };
+    for (let i = 0; i < 120; i++) {
+      p.input.mx = Math.sin(i / 20) * 0.5;
+      p.input.mz = 1;
+      stepMatch(m, dt);
+      stepVehicle(pred, p.input.mx, p.input.mz, m.map, CHAIR, dt);
+    }
+    expect(pred).toEqual({ x: v.x, z: v.z, y: v.y, yaw: v.yaw, speed: v.speed, fuel: v.fuel });
+  });
+
+  it('스냅숏 줄에 연료 (0.1 단위), 카트는 0', () => {
+    const { m, v } = chairGame();
+    v.fuel = 3.14159;
+    const row = vehicleList(m);
+    expect(row.length).toBe(VEH_FIELDS);
+    expect(row[VEH_FIELDS - 2]).toBe(3.1);
+    expect(row[VEH_FIELDS - 1]).toBe(0); // 안 뿜음
+    const { m: m2 } = game(1);
+    expect(vehicleList(m2)[VEH_FIELDS - 2]).toBe(0);
+  });
+
+  it('로켓 설정 검사', () => {
+    const d = structuredClone(DATA) as GameData;
+    d.match.vehicles!.kinds.chair!.rocket!.maxSpeed = 1;
+    d.match.vehicles!.kinds.chair!.towns = ['moon' as never];
+    const errs = validateData(d).join('\n');
+    expect(errs).toContain('rocket');
+    expect(errs).toContain('towns');
   });
 });

@@ -331,7 +331,37 @@
           { "forward": -0.85, "up": 0, "pose": 0 },
           { "forward": 0.05, "up": 0.5, "pose": 1 }
         ],
+        "seatRadius": 0.25,
         "weight": 1
+      },
+      "chair": {
+        "name": "로켓 사무실 의자",
+        "seats": 1,
+        "hp": 120,
+        "radius": 0.4,
+        "halfLength": 0.28,
+        "halfWidth": 0.28,
+        "bodyH": 0.55,
+        "maxSpeed": 2.5,
+        "reverseSpeed": 1.5,
+        "accel": 1.5,
+        "brake": 4,
+        "rollDrag": 0.8,
+        "turnRate": 0.9,
+        "slopeGravity": 9,
+        "ramMinSpeed": 5,
+        "ramDamagePerMs": 5,
+        "ramKnockM": 4,
+        "crashMinSpeed": 7,
+        "crashDamagePerMs": 5,
+        "explodeRadius": 4,
+        "explodeDamage": 60,
+        "seatsAt": [
+          { "forward": 0, "up": 0, "pose": 1 }
+        ],
+        "weight": 0.6,
+        "towns": ["city", "industrial"],
+        "rocket": { "fuelSec": 8, "refillSec": 20, "thrust": 9, "maxSpeed": 16 }
       }
     }
   },

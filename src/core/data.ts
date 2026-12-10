@@ -398,6 +398,10 @@ export function validateData(d: GameData): string[] {
       if (!(k.seats >= 1 && k.seatsAt.length === k.seats)) errors.push(`match.vehicles.kinds.${id}: seats 와 seatsAt 개수가 같아야 함`);
       if (k.seatsAt.some((q) => ![0, 1, 2].includes(q.pose))) errors.push(`match.vehicles.kinds.${id}.seatsAt: pose 는 0·1·2`);
       if (!(k.hp > 0 && k.radius > 0 && k.halfLength > 0 && k.halfWidth > 0 && k.bodyH > 0 && k.maxSpeed > 0 && k.accel > 0 && k.brake > 0 && k.turnRate > 0 && k.weight >= 0)) errors.push(`match.vehicles.kinds.${id}: 수치는 0 초과`);
+      const rk = k.rocket;
+      if (rk && !(rk.fuelSec > 0 && rk.refillSec > 0 && rk.thrust >= 0 && rk.maxSpeed >= k.maxSpeed)) errors.push(`match.vehicles.kinds.${id}.rocket: 연료·차오름 0 초과, 분사 최고 속도 ≥ maxSpeed`);
+      if (k.seatRadius !== undefined && !(k.seatRadius > 0 && k.seatRadius < 1)) errors.push(`match.vehicles.kinds.${id}.seatRadius 는 0~1`);
+      if (k.towns?.some((t) => !['village', 'city', 'industrial'].includes(t))) errors.push(`match.vehicles.kinds.${id}.towns: village·city·industrial`);
       if (!(k.explodeRadius >= 0 && k.explodeDamage >= 0 && k.ramMinSpeed >= 0 && k.ramDamagePerMs >= 0 && k.crashMinSpeed >= 0 && k.crashDamagePerMs >= 0)) errors.push(`match.vehicles.kinds.${id}: 폭발·치임 수치는 0 이상`);
     }
   }

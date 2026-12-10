@@ -4,7 +4,19 @@
  * 반대쪽이면 감속 → 후진. 맨땅 경사는 중력 성분으로 오르막은 힘이 딸리고 내리막은 밀려 내려간다.
  * 미끄러짐 없음(바퀴 방향으로만 감) — 속도는 방향 × 앞뒤 속도 하나.
  */
-import { groundHeight, resolveCollision, terrainAt, type MapData } from './map.ts';
+import { groundHeight, isBlocked, resolveCollision, terrainAt, type MapData, type TownKind } from './map.ts';
+
+/** 로켓 (RC-088 V2 — 로켓 사무실 의자): 앞으로 누르는 동안 연료를 태워 추진, 다 쓰면 굴러가기만. 아무도 안 타면 다시 차오름 */
+export interface RocketConfig {
+  /** 가득 찬 연료(분사 초) */
+  fuelSec: number;
+  /** 빈 연료가 가득 차는 시간(초, 아무도 안 탈 때) */
+  refillSec: number;
+  /** 분사 가속(m/s², 발로 미는 accel 에 더함) */
+  thrust: number;
+  /** 분사 중 최고 속도(m/s) */
+  maxSpeed: number;
+}
 
 /** 차종 하나의 수치 (data/match.json match.vehicles.kinds) */
 export interface VehicleKindConfig {
@@ -41,6 +53,12 @@ export interface VehicleKindConfig {
   seatsAt: { forward: number; up: number; pose: number }[];
   /** 배치 비율 */
   weight: number;
+  /** 운전석 몸 반지름 — 운전석이 판정 원 밖으로 나가면 이만큼 벽 검사(후진으로 몸이 벽을 뚫지 않게, RC-088). 없으면 검사 안 함 */
+  seatRadius?: number;
+  /** 놓는 마을 종류 (없으면 아무 마을) — 의자 = 도시·공단 */
+  towns?: TownKind[];
+  /** 로켓 (없으면 일반 차) */
+  rocket?: RocketConfig;
 }
 
 export interface VehiclesConfig {
@@ -68,11 +86,22 @@ export interface VehicleBody {
   yaw: number;
   /** 앞(+)뒤(−) 속도 m/s */
   speed: number;
+  /** 로켓 연료(분사 초) — 로켓 없는 차는 없음 (RC-088) */
+  fuel?: number;
 }
 
 /** 이번 틱 결과: 벽에 박힌 속도(0 = 안 박힘) */
 export interface VehicleStepResult {
   crash: number;
+  /** 이번 틱에 로켓을 뿜었나 (RC-088) */
+  thrust: boolean;
+}
+
+/** 운전석이 판정 원 밖으로 나가는 차면, 그 자리(몸)가 벽에 막혔는지 — 바퀴가 넘는 낮은 턱(0.45m)은 무시 */
+function seatBlocked(map: MapData, k: VehicleKindConfig, x: number, z: number, y: number, yaw: number): boolean {
+  const s = k.seatsAt[0];
+  if (!s || !k.seatRadius || Math.abs(s.forward) + k.seatRadius <= k.radius) return false;
+  return isBlocked(map, x + Math.sin(yaw) * s.forward, z + Math.cos(yaw) * s.forward, k.seatRadius, y + 0.45, 1.3);
 }
 
 /** 한 번에 이만큼보다 멀리 가면 나눠서 충돌 검사 */
@@ -87,6 +116,9 @@ export function stepVehicle(v: VehicleBody, mx: number, mz: number, map: MapData
   const len = Math.min(1, Math.hypot(mx, mz));
   let fx = Math.sin(v.yaw);
   let fz = Math.cos(v.yaw);
+  let thrust = false;
+  // 운전석 몸이 이미 벽에 닿아 있으면(놓인 자리 등) 검사하지 않음 — 갇히지 않게
+  const seatWasBlocked = seatBlocked(map, k, v.x, v.z, v.y, v.yaw);
   if (len > 0.1) {
     const want = Math.atan2(mx, mz);
     const diff = wrap(want - v.yaw);
@@ -95,9 +127,20 @@ export function stepVehicle(v: VehicleBody, mx: number, mz: number, map: MapData
     // 서 있을 때도 조금은 돈다(손으로 미는 카트) — 속도가 붙을수록 회전 한도까지
     const turn = k.turnRate * Math.min(1, 0.35 + Math.abs(v.speed) / 3) * dt;
     const target = forward ? diff : wrap(diff + Math.PI);
-    v.yaw = wrap(v.yaw + Math.max(-turn, Math.min(turn, target)));
-    if (forward) v.speed = v.speed < 0 ? Math.min(0, v.speed + k.brake * dt) : Math.min(k.maxSpeed, v.speed + k.accel * len * dt);
-    else v.speed = v.speed > 0 ? Math.max(0, v.speed - k.brake * dt) : Math.max(-k.reverseSpeed, v.speed - k.accel * len * dt);
+    const yaw = wrap(v.yaw + Math.max(-turn, Math.min(turn, target)));
+    // 돌다가 운전석 몸이 벽에 들어가면 돌지 않음 (RC-088)
+    if (seatWasBlocked || !seatBlocked(map, k, v.x, v.z, v.y, yaw)) v.yaw = yaw;
+    const rk = k.rocket;
+    if (forward && rk && (v.fuel ?? 0) > 0 && v.speed >= 0) {
+      // 로켓 분사: 연료를 태우며 분사 최고 속도까지
+      thrust = true;
+      v.fuel = Math.max(0, (v.fuel ?? 0) - dt);
+      v.speed = v.speed < rk.maxSpeed ? Math.min(rk.maxSpeed, v.speed + (k.accel + rk.thrust) * len * dt) : Math.max(rk.maxSpeed, v.speed - k.rollDrag * dt);
+    } else if (forward) {
+      if (v.speed < 0) v.speed = Math.min(0, v.speed + k.brake * dt);
+      // 최고 속도보다 빠르면(로켓·내리막) 굴러가며 줄어듦 — 한 번에 뚝 떨어지지 않게
+      else v.speed = v.speed < k.maxSpeed ? Math.min(k.maxSpeed, v.speed + k.accel * len * dt) : Math.max(k.maxSpeed, v.speed - k.rollDrag * dt);
+    } else v.speed = v.speed > 0 ? Math.max(0, v.speed - k.brake * dt) : Math.max(-k.reverseSpeed, v.speed - k.accel * len * dt);
   } else {
     // 손 뗌: 굴러가며 천천히 멈춤
     v.speed = Math.sign(v.speed) * Math.max(0, Math.abs(v.speed) - k.rollDrag * dt);
@@ -109,7 +152,7 @@ export function stepVehicle(v: VehicleBody, mx: number, mz: number, map: MapData
     const grade = terrainAt(map, v.x + fx, v.z + fz) - terrainAt(map, v.x, v.z);
     v.speed -= k.slopeGravity * grade * dt;
   }
-  const cap = k.maxSpeed * 1.5;
+  const cap = Math.max(k.maxSpeed, k.rocket?.maxSpeed ?? 0) * 1.5;
   v.speed = Math.max(-cap, Math.min(cap, v.speed));
   // 이동 + 충돌 (원 하나). 막혀서 덜 간 만큼 속도를 잃는다
   const dist = Math.abs(v.speed) * dt;
@@ -119,7 +162,9 @@ export function stepVehicle(v: VehicleBody, mx: number, mz: number, map: MapData
   for (let i = 0; i < n; i++) {
     const sx = (fx * v.speed * dt) / n;
     const sz = (fz * v.speed * dt) / n;
-    const p = resolveCollision(map, v.x + sx, v.z + sz, v.y, dims);
+    let p = resolveCollision(map, v.x + sx, v.z + sz, v.y, dims);
+    // 운전석 몸이 벽에 들어가는 걸음은 못 감 (RC-088 — 카트를 후진해 벽에 붙이면 미는 사람 몸이 벽 너머로 나오던 것)
+    if (!seatWasBlocked && seatBlocked(map, k, p.x, p.z, v.y, v.yaw)) p = { x: v.x, z: v.z };
     const want = Math.hypot(sx, sz);
     const got = (p.x - v.x) * Math.sign(v.speed) * fx + (p.z - v.z) * Math.sign(v.speed) * fz;
     v.x = p.x;
@@ -132,7 +177,7 @@ export function stepVehicle(v: VehicleBody, mx: number, mz: number, map: MapData
   }
   // 바퀴는 땅·낮은 턱(계단 높이)을 따라간다 — 공중에 뜨지 않는다(떨어지면 바로 아래 땅)
   v.y = groundHeight(map, v.x, v.z, 0.3, v.y + 0.45, 0.45);
-  return { crash };
+  return { crash, thrust };
 }
 
 /** 자리 위치 (세계 좌표 x, z, 발 높이) */

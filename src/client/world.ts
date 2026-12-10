@@ -50,7 +50,7 @@ export interface RenderPlayer {
   color: number;
   /** 병맛 장비 연출 비트 (RC-065): 1 무지개 꼬리 · 2 반짝임(멀리서도 보임) · 4 조용한 발 · 8 큰 발소리 */
   fx?: number;
-  /** 차에 탐 (RC-085): 1 운전(카트를 밀며 걷는 모습) · 2 동승(바구니 안에 앉아 걸음 없음) */
+  /** 차에 탐 (RC-085): 1 운전(카트를 밀며 걷는 모습) · 2 동승(바구니 안에 앉아 걸음 없음) · 3 의자에 앉음(RC-088 — 걸음 없음, 든 것 숨김) */
   ride?: number;
 }
 
@@ -536,9 +536,10 @@ export class World {
       pm.label.visible = rp.id !== localId && life === 2;
       pm.human.setArmor(rp.armor > 0 && life !== 3);
       // 운전자는 두 손으로 손잡이를 잡는다 — 든 것을 숨김
-      const h = life === 2 && rp.ride !== 1 ? held[rp.weapon] : undefined;
+      const h = life === 2 && rp.ride !== 1 && rp.ride !== 3 ? held[rp.weapon] : undefined;
       pm.human.setHeld((h?.kind ?? null) as HeldKind, h?.id ?? null, h?.color ?? null);
-      pm.human.stance = life === 2 ? rp.pose : 0;
+      pm.human.stance = life === 2 && rp.ride !== 3 ? rp.pose : 0;
+      pm.human.seated = life === 2 && rp.ride === 3;
       if (life === 3) {
         // 주저앉은 뒤(DEATH_KNEEL) 옆으로 기울며 눕는다 — 가속하듯 (DEATH_TIME 에 끝)
         const t = Math.max(0, Math.min(1, (pm.human.deathT - DEATH_KNEEL) / (DEATH_TIME - DEATH_KNEEL)));
@@ -557,7 +558,7 @@ export class World {
         g.position.set(rp.x - Math.sin(rp.yaw) * back, rp.alt + PRONE_LIFT * e, rp.z - Math.cos(rp.yaw) * back);
       }
       pm.human.grip = life === 2 && rp.ride === 1 ? this.cartGrip() : null;
-      pm.human.animate(dt, life === 2 && rp.ride !== 2 ? moved : 0, pose, rp.pitch);
+      pm.human.animate(dt, life === 2 && rp.ride !== 2 && rp.ride !== 3 ? moved : 0, pose, rp.pitch);
     }
     // 피격 부위 디버그 (개발 서버 ?hitbox, RC-056)
     if (this.hitboxDebug) {

@@ -85,6 +85,8 @@ const weaponName = (id: string | null) => (id ? (DATA.items.weapons[id]?.name ??
 /** 화면이 아는 차 한 대 (스냅숏 기준) — seats = [운전자 id, 동승자 id] (0 = 빔) */
 interface VehSnap extends RenderVehicle {
   seats: [number, number];
+  /** 로켓 연료(초, 로켓 없으면 0) — 뿜는 중은 RenderVehicle.thrust (RC-088) */
+  fuel: number;
 }
 const VEH_KINDS = vehicleKinds({ data: DATA });
 const vehKindOf = (kind: string | undefined): VehicleKindConfig | undefined => (kind ? DATA.match.vehicles?.kinds[kind] : undefined);
@@ -93,8 +95,8 @@ const RIDE_CAM_DIST = 1.4;
 function applyVehRows(map: Map<number, VehSnap>, rows: number[] | undefined): void {
   if (!rows) return;
   for (let i = 0; i + VEH_FIELDS <= rows.length; i += VEH_FIELDS) {
-    const [id, ki, x, z, y, yaw, speed, hp, s0, s1] = rows.slice(i, i + VEH_FIELDS) as [number, number, number, number, number, number, number, number, number, number];
-    map.set(id, { id, kind: VEH_KINDS[ki] ?? '', x, z, y, yaw, speed, hp, seats: [s0, s1] });
+    const [id, ki, x, z, y, yaw, speed, hp, s0, s1, fuel, thrust] = rows.slice(i, i + VEH_FIELDS) as [number, number, number, number, number, number, number, number, number, number, number, number];
+    map.set(id, { id, kind: VEH_KINDS[ki] ?? '', x, z, y, yaw, speed, hp, seats: [s0, s1], fuel, thrust: thrust === 1 });
   }
 }
 const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -169,6 +171,8 @@ interface GameState {
   /** 운전 중 예측하는 차 (서버와 같은 stepVehicle) · 직전 틱 상태(틱 사이 보간) */
   drive: VehicleBody | null;
   prevDrive: VehicleBody | null;
+  /** 내가 모는 로켓 의자가 지난 입력 틱에 뿜었나 (RC-088) */
+  thrusting: boolean;
 }
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -858,6 +862,7 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
     ride: null,
     drive: null,
     prevDrive: null,
+    thrusting: false,
   };
   applyVehRows(game.vehBase, msg.vehicles);
   lastVeh = new Map(game.vehBase);
@@ -914,6 +919,7 @@ function handleSnap(s: Snapshot): void {
   if (before && before.toR >= before.r - 0.5 && ps.zone.toR < ps.zone.r - 0.5 && ps.zone.stage === 0) {
     hud.showNotice('<i class="zone">첫 안전 구역이 표시되었습니다 (지도 M)</i>');
   }
+  // 앞 스냅숏 값을 이어받는다 (바뀐 차만 오므로 — 뿜기를 멈추면 thrust 0 줄이 옴)
   ps.vehicles = new Map(g.snaps.at(-1)?.vehicles ?? g.vehBase);
   applyVehRows(ps.vehicles, s.v);
   for (const e of s.ev) if (e.e === 'vehBoom') ps.vehicles.delete(e.veh);
@@ -1105,7 +1111,7 @@ function handleSnap(s: Snapshot): void {
       if (mv && vk) {
         myPose = vk.seatsAt[mv[1]]?.pose ?? 0;
         if (mv[1] === 0) {
-          const drv: VehicleBody = { x: mv[2], z: mv[3], y: mv[4], yaw: mv[5], speed: mv[6] };
+          const drv: VehicleBody = { x: mv[2], z: mv[3], y: mv[4], yaw: mv[5], speed: mv[6], ...(vk.rocket ? { fuel: mv[7] } : {}) };
           for (const p of g.pending) stepVehicle(drv, p.mx, p.mz, g.map, vk, 1 / DATA.match.tickRate);
           // 직전 틱 상태도 같이 옮겨 틱 사이 보간이 튀지 않게
           if (g.drive && g.prevDrive) {
@@ -1421,6 +1427,7 @@ function sendInput(g: GameState): void {
     if (vk && ride.seat === 0 && g.drive) {
       g.prevDrive = { ...g.drive };
       const r = stepVehicle(g.drive, mx, mz, g.map, vk, dt);
+      g.thrusting = r.thrust;
       if (r.crash > vk.crashMinSpeed) {
         sound.play('crash');
         world?.kick();
@@ -1608,6 +1615,7 @@ function frame(now: number): void {
     sound.setLoop('wind', 0);
     sound.setLoop('ufo', 0);
     sound.setLoop('cart', 0);
+    sound.setLoop('rocket', 0);
     return;
   }
 
@@ -1646,7 +1654,7 @@ function frame(now: number): void {
     if (g.drive && g.ride?.seat === 0 && g.ride.id === v.id) {
       const pd = g.prevDrive ?? g.drive;
       const k = Math.min(1, g.acc * DATA.match.tickRate);
-      myCart = { ...v, x: pd.x + (g.drive.x - pd.x) * k + g.smoothX, z: pd.z + (g.drive.z - pd.z) * k + g.smoothZ, y: pd.y + (g.drive.y - pd.y) * k, yaw: pd.yaw + wrapAngle(g.drive.yaw - pd.yaw) * k, speed: g.drive.speed };
+      myCart = { ...v, x: pd.x + (g.drive.x - pd.x) * k + g.smoothX, z: pd.z + (g.drive.z - pd.z) * k + g.smoothZ, y: pd.y + (g.drive.y - pd.y) * k, yaw: pd.yaw + wrapAngle(g.drive.yaw - pd.yaw) * k, speed: g.drive.speed, fuel: g.drive.fuel ?? 0, thrust: g.thrusting };
       vlist.push(myCart);
     } else vlist.push(v);
   }
@@ -1655,8 +1663,9 @@ function frame(now: number): void {
       if (!pid) return;
       const rp = list.find((p) => p.id === pid);
       if (!rp) return;
-      rp.ride = seat === 0 ? 1 : 2;
-      if (seat === 0) rp.yaw = v.yaw; // 운전자 몸은 카트 방향
+      const vk = vehKindOf(v.kind);
+      rp.ride = seat !== 0 ? 2 : vk?.rocket ? 3 : 1;
+      if (seat === 0) rp.yaw = v.yaw; // 운전자 몸은 차 방향
       if (v === myCart) {
         const q = seatPos(v, vehKindOf(v.kind)!, seat);
         Object.assign(rp, { x: q.x, z: q.z, alt: q.alt });
@@ -1750,12 +1759,16 @@ function frame(now: number): void {
     if (g.ride && vc) {
       const v = lastVeh.get(g.ride.id);
       const vk = vehKindOf(v?.kind);
-      if (v && vk) prompt = `${isTouch ? '줍기 버튼' : '[F]'} 내리기 · ${vk.name} 체력 ${Math.ceil(v.hp)}/${vk.hp}${g.ride.seat === 0 ? ' · 운전 중엔 사격 불가' : ''}`;
+      // 로켓 의자는 연료 % (내가 몰면 예측 값)
+      const fuel = vk?.rocket ? Math.round(((g.drive?.fuel ?? v?.fuel ?? 0) / vk.rocket.fuelSec) * 100) : -1;
+      if (v && vk) prompt = `${isTouch ? '줍기 버튼' : '[F]'} 내리기 · ${vk.name} 체력 ${Math.ceil(v.hp)}/${vk.hp}${fuel >= 0 ? ` · 🚀 연료 ${fuel}%${fuel === 0 ? ' (굴러가기만 — 내려 두면 다시 참)' : ''}` : ''}${g.ride.seat === 0 ? ' · 운전 중엔 사격 불가' : ''}`;
     } else if (vc) {
       let near: VehSnap | null = null;
       let nearD = vc.enterRange;
       for (const v of lastVeh.values()) {
-        if (Math.abs(view.alt - v.y) > 1.5 || (v.seats[0] && v.seats[1])) continue;
+        // 꽉 찬 차는 빼기 — 자리 수는 차종마다(의자 1, 카트 2)
+        const nSeats = vehKindOf(v.kind)?.seats ?? 2;
+        if (Math.abs(view.alt - v.y) > 1.5 || v.seats.slice(0, nSeats).every((s) => s)) continue;
         const d = Math.hypot(v.x - view.x, v.z - view.z);
         if (d < nearD && hasLineOfSight(g.map, view.x, view.alt + 0.6, view.z, v.x, v.y + 0.5, v.z)) {
           near = v;
@@ -1763,7 +1776,7 @@ function frame(now: number): void {
         }
       }
       const vk = vehKindOf(near?.kind);
-      if (near && vk && (!best || Math.sqrt(bestD) >= nearD)) prompt = `${isTouch ? '줍기 버튼' : '[F]'} ${vk.name} 타기 (${near.seats[0] ? '동승석 — 권총·기관단총만' : '운전'})`;
+      if (near && vk && (!best || Math.sqrt(bestD) >= nearD)) prompt = `${isTouch ? '줍기 버튼' : '[F]'} ${vk.name} 타기 (${near.seats[0] ? '동승석 — 권총·기관단총만' : vk.rocket ? `앞으로 = 로켓, 연료 ${Math.round((near.fuel / vk.rocket.fuelSec) * 100)}%` : '운전'})`;
     }
     const wpn = me.slot < 2 ? me.weapons[me.slot] : null;
     if (me.reload > 0 && wpn) progress = { label: '장전 중', k: 1 - me.reload / (DATA.items.weapons[wpn.id]!.reload * effectsOf(DATA.gear, wpn.trait).reloadMul) };
@@ -1818,6 +1831,19 @@ function frame(now: number): void {
     }
     if (cart) sound.setLoop('cart', Math.min(1, Math.abs(cart.speed) / 8) * (1 - cd / 45), soundAt(cart.x, cart.z).pan);
     else sound.setLoop('cart', 0);
+    // 로켓 분사 (RC-088): 가장 가까운 뿜는 의자 하나 (멀리까지 들림)
+    let rocket: VehSnap | null = null;
+    let rd = 90;
+    for (const v of vlist) {
+      if (!v.thrust) continue;
+      const d = Math.hypot(v.x - view.x, v.z - view.z);
+      if (d < rd) {
+        rocket = v;
+        rd = d;
+      }
+    }
+    if (rocket) sound.setLoop('rocket', 1 - rd / 90, soundAt(rocket.x, rocket.z).pan);
+    else sound.setLoop('rocket', 0);
   }
   // UFO 보급상자 (RC-072): 날고 있는 UFO 의 웅웅(가까울수록 크게) · 빛줄기·착지 소리 한 번씩 · 착지 30초 뒤까지 지도 표시
   const ut = renderTime(g);

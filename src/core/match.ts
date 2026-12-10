@@ -115,6 +115,8 @@ export interface Vehicle extends VehicleBody {
   lastHitBy: number | null;
   /** 치인 사람 id → 다시 치일 수 있는 시각 */
   ramCd: Map<number, number>;
+  /** 이번 틱에 로켓을 뿜었나 (RC-088 — 스냅숏 줄로 화면 불꽃·소리) */
+  thrust?: boolean;
 }
 
 export interface Player {
@@ -1835,8 +1837,11 @@ function spawnVehicles(m: Match): void {
   for (let i = 0; i < vc.count; i++) {
     const kind = weightedPick(g, weights);
     const k = vc.kinds[kind]!;
+    // 놓을 마을 종류 (의자 = 도시·공단, RC-088). 그런 마을이 없으면 아무 마을
+    const only = k.towns?.length ? m.map.towns.filter((t) => k.towns!.includes(t.kind)) : [];
+    const towns = only.length ? only : m.map.towns;
     for (let tries = 0; tries < 30; tries++) {
-      const t = m.map.towns[g.int(0, m.map.towns.length)]!;
+      const t = towns[g.int(0, towns.length)]!;
       const a = g.range(0, Math.PI * 2);
       const d = t.r * g.range(vc.spawnRing[0], vc.spawnRing[1]);
       const x = t.x + Math.cos(a) * d;
@@ -1846,7 +1851,7 @@ function spawnVehicles(m: Match): void {
       // 빈 땅: 둘레가 안 막히고 위에 아무것도 없음 · 다른 차와 떨어짐
       if (isBlocked(m.map, x, z, k.radius * 1.5, ground) || groundHeight(m.map, x, z, k.radius, 1000, 0) > ground + 0.3) continue;
       if (m.vehicles.some((o) => Math.hypot(o.x - x, o.z - z) < 4)) continue;
-      m.vehicles.push({ id: m.vehicles.length + 1, kind, x, z, y: ground, yaw: g.range(-Math.PI, Math.PI), speed: 0, hp: k.hp, seats: new Array<number | null>(k.seats).fill(null), lastHitBy: null, ramCd: new Map() });
+      m.vehicles.push({ id: m.vehicles.length + 1, kind, x, z, y: ground, yaw: g.range(-Math.PI, Math.PI), speed: 0, ...(k.rocket ? { fuel: k.rocket.fuelSec } : {}), hp: k.hp, seats: new Array<number | null>(k.seats).fill(null), lastHitBy: null, ramCd: new Map() });
       break;
     }
   }
@@ -1992,6 +1997,9 @@ function stepVehicles(m: Match, dt: number): void {
     const driver = dId !== null && dId !== undefined ? playerById(m, dId) : null;
     const drive = driver && driver.life === 'ground' && driver.healLeft <= 0 && !driver.bot; // 못 내린 봇은 몰지 않음 (RC-087)
     const res = stepVehicle(v, drive ? driver.input.mx : 0, drive ? driver.input.mz : 0, m.map, k, dt);
+    v.thrust = res.thrust;
+    // 로켓 연료: 아무도 안 타면 천천히 다시 차오름 (RC-088)
+    if (k.rocket && !driver) v.fuel = Math.min(k.rocket.fuelSec, (v.fuel ?? 0) + (k.rocket.fuelSec / k.rocket.refillSec) * dt);
     if (res.crash > k.crashMinSpeed) damageVehicle(m, v, (res.crash - k.crashMinSpeed) * k.crashDamagePerMs, null);
     if (v.hp <= 0) continue;
     // 치임: 움직이는 쪽(앞 또는 뒤)에 닿은 걷는 사람

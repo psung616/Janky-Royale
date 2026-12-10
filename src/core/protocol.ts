@@ -9,7 +9,7 @@ import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 import { effectsOf } from './gear.ts';
 
-export const PROTOCOL_VERSION = 24;
+export const PROTOCOL_VERSION = 25;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -139,8 +139,8 @@ export interface SelfState {
   vy: number;
   /** 서버가 정한 내 자세 (예측 보정용, RC-054) */
   pose: number;
-  /** 타고 있는 차 (RC-085 V1b): [차 id, 자리, x, z, y, yaw, speed] — 운전자 예측 보정용(반올림 안 함) */
-  veh?: [number, number, number, number, number, number, number];
+  /** 타고 있는 차 (RC-085 V1b): [차 id, 자리, x, z, y, yaw, speed, 로켓 연료(RC-088, 없으면 0)] — 운전자 예측 보정용(반올림 안 함) */
+  veh?: [number, number, number, number, number, number, number, number];
 }
 
 export interface Snapshot {
@@ -188,8 +188,8 @@ export type ServerMsg =
   | { t: 'notice'; message: string };
 
 export const PLAYER_FIELDS = 12;
-/** 차 한 대: id, 종류 번호(match.vehicles.kinds 순서), x, z, y, yaw, speed, hp, 운전자 id(0 = 빔), 동승자 id(0 = 빔) */
-export const VEH_FIELDS = 10;
+/** 차 한 대: id, 종류 번호(match.vehicles.kinds 순서), x, z, y, yaw, speed, hp, 운전자 id(0 = 빔), 동승자 id(0 = 빔), 로켓 연료(초, 0.1 단위 — 로켓 없으면 0, RC-088), 뿜는 중(1/0, RC-088) */
+export const VEH_FIELDS = 12;
 
 /** 차종 번호표 (kinds 의 키 순서) */
 export function vehicleKinds(m: Pick<Match, 'data'>): string[] {
@@ -197,7 +197,7 @@ export function vehicleKinds(m: Pick<Match, 'data'>): string[] {
 }
 
 function vehRow(m: Match, v: Vehicle): number[] {
-  return [v.id, vehicleKinds(m).indexOf(v.kind), r2(v.x), r2(v.z), r2(v.y), Math.round(v.yaw * 1000) / 1000, r2(v.speed), Math.ceil(Math.max(0, v.hp)), v.seats[0] ?? 0, v.seats[1] ?? 0];
+  return [v.id, vehicleKinds(m).indexOf(v.kind), r2(v.x), r2(v.z), r2(v.y), Math.round(v.yaw * 1000) / 1000, r2(v.speed), Math.ceil(Math.max(0, v.hp)), v.seats[0] ?? 0, v.seats[1] ?? 0, Math.round((v.fuel ?? 0) * 10) / 10, v.thrust ? 1 : 0];
 }
 
 /** 시작 메시지용: 지금 있는 차 전부 */
@@ -283,7 +283,7 @@ export function buildSnapshot(m: Match, events: GameEvent[]): Omit<Snapshot, 'me
 export function selfState(p: Player, ack: number, m?: Match): SelfState {
   const veh = m && p.vehicle !== null ? m.vehicles.find((x) => x.id === p.vehicle) : undefined;
   return {
-    ...(veh ? { veh: [veh.id, p.seat, veh.x, veh.z, veh.y, veh.yaw, veh.speed] as [number, number, number, number, number, number, number] } : {}),
+    ...(veh ? { veh: [veh.id, p.seat, veh.x, veh.z, veh.y, veh.yaw, veh.speed, veh.fuel ?? 0] as [number, number, number, number, number, number, number, number] } : {}),
     ack,
     // 효과용 상태(탄 걸림 남은 발 수·고장 탄창 등)는 보내지 않는다 — 정체만
     weapons: p.weapons.map((w) =>
