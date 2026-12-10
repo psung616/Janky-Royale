@@ -22,6 +22,8 @@ export type Sfx =
 export interface SoundPos {
   dist: number;
   pan: number;
+  /** 언덕·산에 가려짐 (지형 — RC-083): 작고 먹먹하게 */
+  muffled?: boolean;
 }
 
 /** 계속 나는 소리 이름 */
@@ -37,6 +39,9 @@ interface Loop {
 const MAX_VOICES = 24;
 /** 소리 속도(m/s) — 먼 총소리가 늦게 들린다 */
 const SOUND_SPEED = 340;
+/** 지형에 가려진 소리: 음량 배율·높은 소리 자르는 주파수 */
+const MUFFLE_GAIN = 0.55;
+const MUFFLE_HZ = 500;
 
 /** 거리 → 음량 배율 (멀면 0 에 가깝다) */
 export function distGain(dist: number): number {
@@ -200,7 +205,8 @@ export class Sound {
     if (!ctx || !bus || !this.noise || this.volume <= 0) return;
     const dist = typeof at === 'number' ? at : at.dist;
     const pan = typeof at === 'number' ? 0 : at.pan;
-    const vol = distGain(dist) * gain;
+    const muffled = typeof at !== 'number' && at.muffled === true;
+    const vol = distGain(dist) * gain * (muffled ? MUFFLE_GAIN : 1);
     if (vol < 0.03) return;
     if (this.voices >= MAX_VOICES) return;
     this.voices++;
@@ -210,10 +216,10 @@ export class Sound {
     // 출력: 음량 → (멀면 높은 소리를 깎는 필터) → 좌우 → 효과음 버스
     const out = ctx.createGain();
     let tail: AudioNode = out;
-    if (dist > 25) {
+    if (dist > 25 || muffled) {
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = Math.max(700, 16000 / (1 + dist / 40));
+      lp.frequency.value = Math.min(muffled ? MUFFLE_HZ : Infinity, Math.max(700, 16000 / (1 + dist / 40)));
       tail.connect(lp);
       tail = lp;
     }

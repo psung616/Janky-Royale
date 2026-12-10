@@ -4,7 +4,7 @@
 import type { GameData } from '../core/data.ts';
 import { traitDisplayName } from '../core/gear.ts';
 import type { Item } from '../core/match.ts';
-import type { MapData } from '../core/map.ts';
+import { terrainAt, type MapData } from '../core/map.ts';
 import type { ClientInfo, SelfState } from '../core/protocol.ts';
 import { weaponIcon } from './hud_icons.ts';
 
@@ -159,6 +159,7 @@ export class Hud {
     g.fillRect(0, 0, res, res);
     g.fillStyle = '#6da84a';
     g.fillRect(2, 2, res - 4, res - 4);
+    if (map.heights) g.drawImage(hillShade(map, res), 0, 0);
     for (const t of map.towns) {
       g.fillStyle = '#a99268';
       g.beginPath();
@@ -574,4 +575,39 @@ export class Hud {
     }
     this.drawArrow(g, P(d.px), P(d.pz), d.yaw, 9);
   }
+}
+
+/** 미니맵 높낮이 음영 (지형 — RC-083): 북서쪽 빛으로 비탈 밝기 + 10m 등고선. 투명 바탕에 흑백 덧칠 */
+function hillShade(map: MapData, res: number): HTMLCanvasElement {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = res;
+  const g = cv.getContext('2d')!;
+  const img = g.createImageData(res, res);
+  const px = map.size / res;
+  const H = (i: number, j: number) => terrainAt(map, -map.half + (i + 0.5) * px, -map.half + (j + 0.5) * px);
+  let prev = new Float32Array(res + 1);
+  let row = new Float32Array(res + 1);
+  for (let i = 0; i <= res; i++) prev[i] = H(i, -1);
+  for (let j = 0; j < res; j++) {
+    for (let i = 0; i <= res; i++) row[i] = H(i, j);
+    for (let i = 0; i < res; i++) {
+      const h = row[i]!;
+      // 빛: 북서(−x, −z) 위쪽에서 — 그쪽을 보는 비탈은 밝게
+      const gx = (row[i + 1]! - h) / px;
+      const gz = (h - prev[i]!) / px;
+      const shade = Math.max(-1, Math.min(1, (gx + gz) * 0.9)); // +x·+z 로 솟는 비탈은 북서를 본다
+      const k = (j * res + i) * 4;
+      const contour = Math.floor(h / 10) !== Math.floor(row[i + 1]! / 10) || Math.floor(h / 10) !== Math.floor(prev[i]! / 10);
+      if (contour && h > 1) {
+        img.data.set([40, 60, 30, 70], k);
+      } else if (shade < 0) {
+        img.data.set([0, 0, 0, Math.round(-shade * 110)], k);
+      } else {
+        img.data.set([255, 255, 230, Math.round(shade * 70 + Math.min(1, h / 60) * 25)], k);
+      }
+    }
+    [prev, row] = [row, prev];
+  }
+  g.putImageData(img, 0, 0);
+  return cv;
 }

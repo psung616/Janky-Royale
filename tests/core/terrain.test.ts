@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DATA, type GameData } from '../../src/core/data.ts';
 import { createMatch, stepMatch } from '../../src/core/match.ts';
-import { generateMap, groundHeight, terrainAt } from '../../src/core/map.ts';
+import { generateMap, groundHeight, hasLineOfSight, raycast, terrainAt, terrainBlocks } from '../../src/core/map.ts';
 import { stepBody, type Body } from '../../src/core/movement.ts';
 import { uphillMul } from '../../src/core/heightmap.ts';
 
@@ -135,5 +135,63 @@ describe('지형 높낮이 (RC-082, T1)', () => {
     expect(cells.size).toBeGreaterThan(5);
     expect(m.players.filter((p) => p.life !== 'dead').length).toBeGreaterThan(10);
     for (const it of m.items.values()) expect(it.y).toBeGreaterThanOrEqual(terrainAt(m.map, it.x, it.z) - 0.6);
+  });
+});
+
+describe('지형 가림 (RC-083, T3)', () => {
+  const map = on(7);
+  const g = map.heights!;
+  /** 아주 촘촘한 직접 계산 (5cm 걸음) */
+  const brute = (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number) => {
+    for (let t = 0; t <= max; t += 0.05) if (oy + dy * t < terrainAt(map, ox + dx * t, oz + dz * t)) return t;
+    return Infinity;
+  };
+
+  it('광선이 땅에 닿는 거리 = 촘촘한 직접 계산 (무작위 광선 300개, 오차 10cm)', async () => {
+    const { rayTerrain } = await import('../../src/core/heightmap.ts');
+    const { createRng } = await import('../../src/core/rng.ts');
+    const rng = createRng(5);
+    let hits = 0;
+    for (let i = 0; i < 300; i++) {
+      const ox = rng.range(-700, 700);
+      const oz = rng.range(-700, 700);
+      const oy = terrainAt(map, ox, oz) + rng.range(0.3, 20);
+      const yaw = rng.range(0, Math.PI * 2);
+      const pitch = rng.range(-0.3, 0.15);
+      const dx = Math.sin(yaw) * Math.cos(pitch);
+      const dz = Math.cos(yaw) * Math.cos(pitch);
+      const dy = Math.sin(pitch);
+      const a = rayTerrain(g, ox, oy, oz, dx, dy, dz, 300);
+      const b = brute(ox, oy, oz, dx, dy, dz, 300);
+      if (b === Infinity) expect(a).toBe(Infinity);
+      else {
+        hits++;
+        expect(Math.abs(a - b)).toBeLessThan(0.1);
+      }
+    }
+    expect(hits).toBeGreaterThan(30);
+  });
+
+  it('산 너머는 안 보이고 총알이 막힌다, 산 위로는 트였다', () => {
+    // 가장 높은 곳을 사이에 두고 양쪽 산기슭
+    let bi = 0;
+    for (let i = 0; i < g.data.length; i++) if (g.data[i]! > g.data[bi]!) bi = i;
+    const px = -g.half + (bi % g.n) * g.step;
+    const pz = -g.half + Math.floor(bi / g.n) * g.step;
+    const ax = px - 120;
+    const bx = px + 120;
+    const ay = terrainAt(map, ax, pz) + 1.6;
+    const by = terrainAt(map, bx, pz) + 1.6;
+    expect(terrainBlocks(map, ax, ay, pz, bx, by, pz)).toBe(true);
+    expect(hasLineOfSight(map, ax, ay, pz, bx, by, pz)).toBe(false);
+    expect(raycast(map, ax, ay, pz, 1, 0, 0, 240)).toBeLessThan(200);
+    // 아주 높이 (산보다 위)
+    expect(terrainBlocks(map, ax, g.maxH + 10, pz, bx, g.maxH + 10, pz)).toBe(false);
+  });
+
+  it('지형이 꺼진 섬은 광선 결과가 예전과 같다', () => {
+    const flat = generateMap(7, DATA.match.map);
+    expect(flat.heights).toBeUndefined();
+    expect(terrainBlocks(flat, 0, 1, 0, 100, 1, 0)).toBe(false);
   });
 });

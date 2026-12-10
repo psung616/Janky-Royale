@@ -18,6 +18,9 @@ export interface HeightGrid {
   /** 오르막 감속 (경사 1 = 45° 당 속도 감소 비율)과 최소 배율 */
   uphillSlow: number;
   minUphillMul: number;
+  /** 가장 높은 땅(m)·가장 가파른 경사(높이/수평 거리) — 광선이 땅을 건너뛸 수 있는 거리 계산용 (T3) */
+  maxH: number;
+  maxGrade: number;
 }
 
 /** 지형 난수는 지도 난수와 따로 (지도 생성 순서가 바뀌지 않게) */
@@ -119,7 +122,7 @@ export function buildHeights(seed: number, half: number, cfg: TerrainConfig, tow
       data[j * n + i] = Math.max(0, h * smooth(edge));
     }
   }
-  const grid: HeightGrid = { step, n, half, data, uphillSlow: cfg.uphillSlow, minUphillMul: cfg.minUphillMul };
+  const grid: HeightGrid = { step, n, half, data, uphillSlow: cfg.uphillSlow, minUphillMul: cfg.minUphillMul, maxH: 0, maxGrade: 0 };
   // 건물 자리: 발자국 안은 중심 높이로 buildingFlatten 만큼, 밖으로 buildingPadM 에 걸쳐 원래 땅으로
   for (const p of pads) {
     const target = sampleHeight(grid, p.x, p.z);
@@ -140,7 +143,60 @@ export function buildHeights(seed: number, half: number, cfg: TerrainConfig, tow
       }
     }
   }
+  // 쌍선형 면의 경사는 칸 안에서 이웃 점 차이 / 간격을 넘지 않는다 (대각선 √2 여유)
+  let maxH = 0;
+  let maxDiff = 0;
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const v = data[j * n + i]!;
+      if (v > maxH) maxH = v;
+      if (i + 1 < n) maxDiff = Math.max(maxDiff, Math.abs(data[j * n + i + 1]! - v));
+      if (j + 1 < n) maxDiff = Math.max(maxDiff, Math.abs(data[(j + 1) * n + i]! - v));
+    }
+  }
+  grid.maxH = maxH;
+  grid.maxGrade = (maxDiff / step) * Math.SQRT2;
   return grid;
+}
+
+/**
+ * 광선(단위 방향)이 땅에 닿는 거리 (maxDist 안에 없으면 Infinity, 원점이 땅 밑이면 0).
+ * 땅과의 높이 차를 '땅이 가장 빨리 솟을 수 있는 속도'로 나눈 만큼씩 건너뛴다(구 추적) — 평평한 곳·높은 곳은 몇 걸음,
+ * 땅을 스치는 광선만 촘촘히. 넘어가는 순간은 이분법으로 1cm 까지.
+ */
+export function rayTerrain(g: HeightGrid, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number): number {
+  const gap0 = oy - sampleHeight(g, ox, oz);
+  if (gap0 < 0) return 0;
+  // 위로 가는 광선이 이미 가장 높은 땅보다 높으면 못 닿음
+  if (dy >= 0 && oy > g.maxH) return Infinity;
+  const hlen = Math.hypot(dx, dz);
+  // 한 걸음(t) 동안 '광선 높이 − 땅 높이'가 줄어들 수 있는 최대 속도
+  const close = g.maxGrade * hlen + Math.max(0, -dy);
+  if (close <= 1e-9) return Infinity;
+  const MIN_STEP = 0.3;
+  let t = 0;
+  let gap = gap0;
+  while (t < maxDist) {
+    const y = oy + dy * t;
+    if (dy >= 0 && y > g.maxH) return Infinity;
+    const nt = Math.min(maxDist, t + Math.max(MIN_STEP, gap / close));
+    const ngap = oy + dy * nt - sampleHeight(g, ox + dx * nt, oz + dz * nt);
+    if (ngap < 0) {
+      // t(위) ~ nt(밑) 사이를 이분법으로
+      let lo = t;
+      let hi = nt;
+      while (hi - lo > 0.01) {
+        const mid = (lo + hi) / 2;
+        if (oy + dy * mid - sampleHeight(g, ox + dx * mid, oz + dz * mid) < 0) hi = mid;
+        else lo = mid;
+      }
+      return hi;
+    }
+    if (nt >= maxDist) break;
+    t = nt;
+    gap = ngap;
+  }
+  return Infinity;
 }
 
 /** (x,z) 의 지형 높이 (쌍선형 보간). 격자가 없으면 0 */

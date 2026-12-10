@@ -6,7 +6,7 @@
 import type { MatchConfig } from './data.ts';
 import { createRng, type Rng } from './rng.ts';
 import { addBuilding, stairFits } from './building.ts';
-import { buildHeights, sampleHeight, type HeightGrid } from './heightmap.ts';
+import { buildHeights, rayTerrain, sampleHeight, type HeightGrid } from './heightmap.ts';
 
 export type ObstacleType = 'building' | 'crate' | 'tree' | 'rock';
 /** 건물 조각의 역할 (렌더링용) */
@@ -311,6 +311,8 @@ export function raycast(map: MapData, ox: number, oy: number, oz: number, dx: nu
   const d: Vec3 = [dx, dy, dz];
   // 지면(y=0) 아래로는 못 간다
   if (dy < -1e-9 && oy >= 0) best = Math.min(best, -oy / dy);
+  // 지형 (T3 — 언덕·산이 총알·시야·카메라를 막는다)
+  if (map.heights) best = Math.min(best, rayTerrain(map.heights, ox, oy, oz, dx, dy, dz, best));
   let tCell = 0;
   while (tCell <= best) {
     if (cx >= 0 && cz >= 0 && cx < map.cols && cz < map.cols) {
@@ -338,6 +340,17 @@ export function raycast(map: MapData, ox: number, oy: number, oz: number, dx: nu
     }
   }
   return best;
+}
+
+/** 두 점 사이를 지형(맨땅)만 가리는지 — 소리 먹먹함 등 가벼운 검사용 (지형이 꺼져 있으면 false) */
+export function terrainBlocks(map: MapData, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean {
+  if (!map.heights) return false;
+  const dx = x1 - x0;
+  const dy = y1 - y0;
+  const dz = z1 - z0;
+  const d = Math.hypot(dx, dy, dz);
+  if (d < 1e-6) return false;
+  return rayTerrain(map.heights, x0, y0, z0, dx / d, dy / d, dz / d, d) < d - 0.05;
 }
 
 /** 두 3D 점 사이 시야가 트였는지. */

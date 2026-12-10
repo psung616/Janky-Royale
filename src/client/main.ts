@@ -11,7 +11,7 @@ import '../style.css';
 import * as THREE from 'three';
 import { DATA } from '../core/data.ts';
 import { effectsOf, moveMods, traitDisplayName } from '../core/gear.ts';
-import { generateMap, hasLineOfSight, raycast, rayCylinder, terrainAt, type MapData } from '../core/map.ts';
+import { generateMap, hasLineOfSight, raycast, rayCylinder, terrainAt, terrainBlocks, type MapData } from '../core/map.ts';
 import { LEAVE_WEAPON, type EndReason, type Item, type Ufo } from '../core/match.ts';
 import { stepBody, type Body } from '../core/movement.ts';
 import { poseDims, posturesOn, resolvePose } from '../core/posture.ts';
@@ -37,7 +37,7 @@ import { coinText } from './shop.ts';
 import { showHome } from './home.ts';
 import { Net } from './net.ts';
 import { BENCH, Bench, LocalNet } from './bench.ts';
-import { Sound, type Sfx } from './sound.ts';
+import { Sound, type Sfx, type SoundPos } from './sound.ts';
 import { World, type HeldInfo, type RenderPlayer, type ViewMode } from './world.ts';
 import { weaponIndex } from '../core/protocol.ts';
 import { Hud, deviceIcon, escapeHtml, fmtTime } from './hud.ts';
@@ -858,11 +858,14 @@ function distToMe(x: number, z: number): number {
 const revealed = new Map<number, number>();
 
 /** 소리 자리: 거리 + 내가 보는 방향 기준 좌우 (RC-031) */
-function soundAt(x: number, z: number): { dist: number; pan: number } {
+function soundAt(x: number, z: number, y?: number): SoundPos {
   const p = game ? viewTarget() : null;
-  if (!p) return { dist: 0, pan: 0 };
+  if (!p || !game) return { dist: 0, pan: 0 };
   const dist = Math.hypot(p.x - x, p.z - z);
-  return { dist, pan: dist < 0.5 ? 0 : Math.sin(hitAngle(p.x, p.z, input.yaw, x, z)) * 0.8 };
+  // 언덕·산 너머 소리는 먹먹하게 (지형 — RC-083). 높이를 모르면 땅 위 1.5m
+  const map = game.map;
+  const muffled = dist > 8 && terrainBlocks(map, p.x, p.alt + 1.6, p.z, x, y ?? terrainAt(map, x, z) + 1.5, z);
+  return { dist, pan: dist < 0.5 ? 0 : Math.sin(hitAngle(p.x, p.z, input.yaw, x, z)) * 0.8, muffled };
 }
 
 function handleSnap(s: Snapshot): void {
@@ -905,7 +908,7 @@ function handleSnap(s: Snapshot): void {
           if (e.fx !== 'boing') sound.play('shell');
         } else {
           // 병맛 장비 연출 (RC-064): 킹받는 = '뿅', 쏘지마요제발 = 애원 + 2배 멀리 들림
-          const at = soundAt(e.x0, e.z0);
+          const at = soundAt(e.x0, e.z0, e.y0);
           if (e.fx === 'loud' || e.fx === 'plead') at.dist /= 2;
           sound.play(e.fx === 'boing' ? 'boing' : shotSfx(e.w), at);
           if (e.fx === 'plead') sound.play('plead', at);
@@ -916,7 +919,7 @@ function handleSnap(s: Snapshot): void {
       }
       case 'gearFx': {
         const sp = g.snaps.at(-1)?.players.get(e.id);
-        const at = e.id === g.you ? 0 : sp ? soundAt(sp.x, sp.z) : 60;
+        const at = e.id === g.you ? 0 : sp ? soundAt(sp.x, sp.z, sp.alt + 1.5) : 60;
         const sfx: Record<typeof e.fx, Sfx> = { dry: 'dry', jam: 'jam', break: 'clang', teleport: 'teleport', ding: 'ding', party: 'party', ouch: 'ouch', pop: 'pop', tear: 'tear' };
         sound.play(sfx[e.fx], at);
         const msg: Partial<Record<typeof e.fx, string>> = { jam: '탄 걸림! 고치는 중…', break: '고장! 장비가 망가졌어요', teleport: '자기장 안내견이 안전한 곳으로 모셔다 드렸어요', tear: '조끼가 찢어졌어요' };
@@ -926,7 +929,7 @@ function handleSnap(s: Snapshot): void {
       case 'melee': {
         const local = e.id === g.you;
         const sp = g.snaps.at(-1)?.players.get(e.id);
-        const dist = local ? 0 : sp ? soundAt(sp.x, sp.z) : 50;
+        const dist = local ? 0 : sp ? soundAt(sp.x, sp.z, sp.alt + 1.5) : 50;
         // 내가 클릭해서 이미 화면에서 휘두른 것이면 동작·휘두르는 소리는 건너뛴다 (명중 소리만)
         if (!(local && takePredictedSwing())) {
           world?.attack(e.id, local);
@@ -1428,7 +1431,7 @@ function playFootsteps(g: GameState, list: RenderPlayer[], dt: number): void {
       // 병맛 신발 (RC-065): 층간소음 슬리퍼는 거의 안 들리고 퇴근 5분 전은 크게, 내 헤드셋이면 남의 발소리를 더 멀리서
       const gearGain = p.fx && p.fx & 4 ? 0.1 : p.fx && p.fx & 8 ? 3 : 1;
       const gain = poseDims(DATA.match.player, p.pose).footstepMul * gearGain;
-      const at = p.id === g.you ? 0 : soundAt(p.x, p.z);
+      const at = p.id === g.you ? 0 : soundAt(p.x, p.z, p.alt + 0.3);
       if (typeof at !== 'number') at.dist /= effectsOf(DATA.gear, g.me?.helmetTrait).hearMul;
       sound.play(`step-${surfaceAt(g.map, p.x, p.z, p.alt)}` as Sfx, at, gain);
     }

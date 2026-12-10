@@ -9,7 +9,7 @@
 import { BRAIN_ACTIONS, combineTuning, decideTuned, hash01, personaFor, pickType, type BrainAction, type BrainNet, type BrainTuning, type Persona } from './bot_brain.ts';
 import type { AmmoType } from './data.ts';
 import { botValueOf, effectsOf } from './gear.ts';
-import { buildingAt, hasLineOfSight, type MapData } from './map.ts';
+import { buildingAt, hasLineOfSight, terrainAt, type MapData } from './map.ts';
 import type { InvSlot, Item, Match, Player } from './match.ts';
 import { poseDims, posturesOn, POSE_CROUCH, POSE_PRONE, POSE_STAND, type Pose } from './posture.ts';
 import { aliveCount, botInv, currentWeapon, gearOn, heldMelee, nearestItem, usableHeal } from './match.ts';
@@ -159,8 +159,16 @@ export function createBrain(m: Match, p: Player): BotBrain {
   };
 }
 
+/** 1층 높이인가 — 맨땅이거나 건물 1층 바닥(받침대 위) (지형 — RC-083) */
+function groundLevel(map: MapData, x: number, z: number, y: number): boolean {
+  if (Math.abs(y - terrainAt(map, x, z)) <= 0.5) return true;
+  const b = buildingAt(map, x, z);
+  return b >= 0 && Math.abs(y - (map.buildings[b]!.base ?? 0)) <= 0.5;
+}
+
 function wantsItem(m: Match, p: Player, it: Item): boolean {
-  if (Math.abs(it.y - p.alt) > 0.5) return false; // 다른 층 아이템은 못 간다
+  // 다른 층 아이템은 못 간다. 지형을 켜면 높이가 달라도 둘 다 1층(맨땅·건물 1층)이면 간다
+  if (Math.abs(it.y - p.alt) > 0.5 && !(m.map.heights && groundLevel(m.map, it.x, it.z, it.y) && groundLevel(m.map, p.x, p.z, p.alt))) return false;
   if (p.brain?.rejected.has(it.id)) return false; // 방금 버린 것
   const g = m.data.gear;
   const items = m.data.items;

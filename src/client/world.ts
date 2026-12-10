@@ -121,6 +121,7 @@ export class World {
   /** 지금 섬 (지형 높이 — 낙하산 고도를 땅 기준으로) */
   private mapRef: MapData | null = null;
   private nextRing: THREE.Mesh | null = null;
+  private nextRingKey = '';
   /** 장비 연출 시계 (무지개 색·반짝임 간격) */
   private fxClock = 0;
   private readonly itemGeo = {
@@ -269,9 +270,9 @@ export class World {
     this.zoneWall.position.y = 70;
     this.root.add(this.zoneWall);
     const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false });
-    this.nextRing = new THREE.Mesh(new THREE.RingGeometry(0.992, 1, 160), ringMat);
-    this.nextRing.rotation.x = -Math.PI / 2;
-    this.nextRing.position.y = 0.08;
+    // 다음 구역 고리: 땅을 따라가는 띠 (지형 — RC-083). 구역이 바뀔 때만 다시 만든다
+    this.nextRing = new THREE.Mesh(new THREE.BufferGeometry(), ringMat);
+    this.nextRingKey = '';
     this.root.add(this.nextRing);
   }
 
@@ -633,9 +634,12 @@ export class World {
     }
     if (this.nextRing) {
       this.nextRing.visible = zone.toR < zone.r - 0.5;
-      this.nextRing.position.x = zone.toX;
-      this.nextRing.position.z = zone.toZ;
-      this.nextRing.scale.set(Math.max(zone.toR, 0.01), Math.max(zone.toR, 0.01), 1);
+      const key = `${zone.toX},${zone.toZ},${zone.toR}`;
+      if (this.nextRing.visible && key !== this.nextRingKey && this.mapRef) {
+        this.nextRingKey = key;
+        this.nextRing.geometry.dispose();
+        this.nextRing.geometry = ringRibbon(this.mapRef, zone.toX, zone.toZ, Math.max(zone.toR, 0.01));
+      }
     }
     // 아이템은 수가 많아 가까운 것만 그린다 (멀리 있는 건 어차피 안 보임)
     const cx = this.camera.position.x;
@@ -797,7 +801,7 @@ export class World {
       else this.camDist += (s.distance - this.camDist) * blend(back, dt);
       this.camSide = Math.abs(s.side) < Math.abs(this.camSide) ? s.side : this.camSide + (s.side - this.camSide) * blend(C.returnRate * 2, dt);
       const p = cameraPosition(pivot, yaw, pitch, this.camSide, this.camDist, alt + C.groundClearance);
-      // 비탈 뒤로 카메라가 땅에 묻히지 않게 (지형 — RC-082, 광선은 아직 지형을 모름)
+      // 비탈 뒤로 카메라가 땅에 묻히지 않게 (지형 — RC-082. RC-083 부터 광선도 지형을 보지만 어깨 옆 이동은 광선 밖이라 그대로 둠)
       if (map.heights) p.y = Math.max(p.y, terrainAt(map, p.x, p.z) + C.groundClearance);
       const f = forward(yaw, pitch);
       this.camera.position.set(p.x, p.y, p.z);
@@ -866,5 +870,32 @@ function groundGeometry(map: MapData): THREE.BufferGeometry {
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) pos.setZ(i, terrainAt(map, pos.getX(i), -pos.getY(i)));
   geo.computeVertexNormals();
+  return geo;
+}
+
+/** 땅을 따라가는 고리 띠 (안쪽 0.992r ~ r, 땅 위 0.3m — 평지면 예전처럼 0.08m) */
+function ringRibbon(map: MapData, cx: number, cz: number, r: number): THREE.BufferGeometry {
+  // 큰 고리는 더 잘게 (현 사이로 땅이 띠 위로 올라오지 않게 — 약 6m 마다 한 점)
+  const SEG = Math.max(160, Math.min(1024, Math.ceil((Math.PI * 2 * r) / 6)));
+  const lift = map.heights ? 0.3 : 0.08;
+  const pos = new Float32Array((SEG + 1) * 2 * 3);
+  for (let i = 0; i <= SEG; i++) {
+    const a = (i / SEG) * Math.PI * 2;
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    for (const [k, rr] of [[0, r * 0.992], [1, r]] as const) {
+      const x = cx + c * rr;
+      const z = cz + sn * rr;
+      pos.set([x, terrainAt(map, x, z) + lift, z], (i * 2 + k) * 3);
+    }
+  }
+  const idx: number[] = [];
+  for (let i = 0; i < SEG; i++) {
+    const a = i * 2;
+    idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setIndex(idx);
   return geo;
 }
