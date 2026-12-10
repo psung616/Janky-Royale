@@ -252,6 +252,8 @@ export class Hud {
       this.setHtml(slots, '');
       this.setHtml(inv, '');
     }
+    // 내 상태가 없으면(죽음·관전) 빈 패널 대신 막대만 (RC-092)
+    slots.parentElement!.classList.toggle('bare', !me);
 
     this.hitTimer -= dt;
     this.hit.style.opacity = this.hitTimer > 0 ? '1' : '0';
