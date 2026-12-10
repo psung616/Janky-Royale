@@ -31,6 +31,7 @@ import { HANDLE_HW, HANDLE_Y, HANDLE_Z, VehicleView } from './vehicles.ts';
 import { Aircraft } from './aircraft.ts';
 import { chuteGeometry, chuteMaterial } from './chute.ts';
 import { chuteOpen, landCrouch } from './drop.ts';
+import { ItemView } from './item_view.ts';
 import { decayShake, SHAKE_BY_WEAPON } from './feedback.ts';
 import { blend, cameraPosition, clampVerticalFov, forward, solveShoulder, type RayFn } from './camera_rig.ts';
 
@@ -54,7 +55,6 @@ export interface RenderPlayer {
   ride?: number;
 }
 
-const ITEM_HEIGHT = 0.35;
 /** 엎드린 몸: 뒤로 미는 거리·땅에서 띄우는 높이 (몸 두께) */
 const PRONE_BACK = 0.85;
 /** 이 속도(m/s)를 넘으면 달리는 중으로 보고 몸을 움직이는 방향으로 돌린다 (걷기 4.5 · 달리기 8.5), 최대 각 */
@@ -62,7 +62,6 @@ const SPRINT_TURN_SPEED = 6;
 const SPRINT_TURN_MAX = Math.PI / 4;
 const PRONE_LIFT = 0.13;
 const FILL_UP = new THREE.Vector3(0, 6, 0);
-const ITEM_DRAW_DIST2 = 120 * 120;
 
 interface PlayerMesh {
   group: THREE.Group;
@@ -115,7 +114,8 @@ export class World {
   private readonly fillDir = new THREE.Vector3();
   private readonly root = new THREE.Group();
   private readonly players = new Map<number, PlayerMesh>();
-  private readonly items = new Map<number, THREE.Object3D>();
+  /** 바닥 아이템 (RC-107 — 종류별 묶음 그리기, item_view.ts) */
+  private readonly items: ItemView;
   private readonly tracers: Tracer[] = [];
   private plane: THREE.Group | null = null;
   private aircraft: Aircraft | null = null;
@@ -127,23 +127,6 @@ export class World {
   private nextRingKey = '';
   /** 장비 연출 시계 (무지개 색·반짝임 간격) */
   private fxClock = 0;
-  private readonly itemGeo = {
-    weapon: new THREE.BoxGeometry(0.9, 0.18, 0.25),
-    ammo: new THREE.BoxGeometry(0.35, 0.3, 0.25),
-    armor: new THREE.BoxGeometry(0.55, 0.6, 0.2),
-    heal: new THREE.BoxGeometry(0.4, 0.3, 0.4),
-    melee: new THREE.BoxGeometry(0.08, 0.08, 0.9),
-    // 병맛 장비 D 단계 (RC-065)
-    helmet: new THREE.SphereGeometry(0.22, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-    shoes: new THREE.BoxGeometry(0.32, 0.14, 0.18),
-  };
-  private readonly ringGeo = new THREE.RingGeometry(0.45, 0.6, 20);
-  private readonly ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
-  /** UFO 보급품 바닥 표시 (초록 테두리, RC-072) */
-  private readonly supplyRingMat = new THREE.MeshBasicMaterial({ color: 0x5dff8a, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
-  /** 지금 F 로 주울 아이템의 고리 (RC-099 — 어느 것을 줍는지 금색으로) */
-  private readonly pickRingMat = new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.95, side: THREE.DoubleSide });
-  private pickId: number | null = null;
   /** UFO 보급상자 연출 (RC-072) */
   readonly ufos = new UfoView();
   /** 병맛 차량 (RC-085 V1b) */
@@ -158,6 +141,7 @@ export class World {
 
   constructor(canvas: HTMLCanvasElement, data: GameData) {
     this.data = data;
+    this.items = new ItemView(data);
     // 안티앨리어싱은 렌더러를 만들 때만 정할 수 있다 → 품질을 바꾸면 다음 접속(새로고침)부터
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: canvasMsaa() });
     // 후처리가 여러 번 그려도 FPS 표시의 드로우콜이 한 프레임 전체를 세게
@@ -271,12 +255,12 @@ export class World {
     this.vehicles.clear();
     this.players.clear();
     this.items.clear();
-    this.pickId = null;
     this.tracers.length = 0;
     this.mapHalf = map.half;
     this.mapRef = map;
     this.buildTerrain(map);
     this.buildObstacles(map);
+    this.root.add(this.items.group);
     for (const r of roster) this.addPlayer(r.id, r.name, r.color, r.bot, r.skin ? DATA.economy.skins[r.skin] : undefined);
     for (const it of items) this.addItem(it);
     this.aircraft = new Aircraft();
@@ -406,57 +390,16 @@ export class World {
   }
 
   addItem(it: Item): void {
-    const def = this.data.items;
-    const color =
-      it.kind === 'weapon'
-        ? def.weapons[it.ref]?.color
-        : it.kind === 'ammo'
-          ? def.ammo[it.ref as 'light']?.color
-          : it.kind === 'armor'
-            ? def.armor[it.ref]?.color
-            : it.kind === 'melee'
-              ? def.melee[it.ref]?.color
-              : it.kind === 'helmet'
-                ? this.data.gear.helmets[it.ref]?.color
-                : it.kind === 'shoes'
-                  ? this.data.gear.shoes[it.ref]?.color
-                  : def.heals[it.ref]?.color;
-    const g = new THREE.Group();
-    const mesh = new THREE.Mesh(this.itemGeo[it.kind], new THREE.MeshLambertMaterial({ color: color ?? '#ffffff', emissive: color ?? '#ffffff', emissiveIntensity: 0.25 }));
-    mesh.position.y = ITEM_HEIGHT;
-    const ring = new THREE.Mesh(this.ringGeo, it.supply ? this.supplyRingMat : this.ringMat);
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.05;
-    g.add(mesh, ring);
-    g.position.set(it.x, it.y, it.z);
-    g.userData.phase = it.id * 0.7;
-    g.userData.supply = !!it.supply;
-    this.root.add(g);
-    this.items.set(it.id, g);
+    this.items.add(it);
   }
 
   /** 줍기 대상 강조 (RC-099): 그 아이템 고리만 금색·조금 크게, 나머지는 원래대로. null 이면 모두 원래대로 */
   highlightItem(id: number | null): void {
-    if (id === this.pickId) return;
-    const set = (iid: number | null, on: boolean) => {
-      const g = iid === null ? undefined : this.items.get(iid);
-      const ring = g?.children[1] as THREE.Mesh | undefined;
-      if (!g || !ring) return;
-      ring.material = on ? this.pickRingMat : g.userData.supply ? this.supplyRingMat : this.ringMat;
-      ring.scale.setScalar(on ? 1.25 : 1);
-    };
-    set(this.pickId, false);
-    set(id, true);
-    this.pickId = id;
+    this.items.highlight(id);
   }
 
   removeItem(id: number): void {
-    if (id === this.pickId) this.pickId = null;
-    const g = this.items.get(id);
-    if (!g) return;
-    this.root.remove(g);
-    ((g.children[0] as THREE.Mesh).material as THREE.Material).dispose();
-    this.items.delete(id);
+    this.items.remove(id);
   }
 
   /** 총알 궤적. 판정 광선은 눈에서 나가지만, 쏜 사람의 총이 보이면 총구에서 그린다(보이기만) */
@@ -698,16 +641,8 @@ export class World {
         this.nextRing.geometry = ringRibbon(this.mapRef, zone.toX, zone.toZ, Math.max(zone.toR, 0.01));
       }
     }
-    // 아이템은 수가 많아 가까운 것만 그린다 (멀리 있는 건 어차피 안 보임)
-    const cx = this.camera.position.x;
-    const cz = this.camera.position.z;
-    for (const g of this.items.values()) {
-      g.visible = (g.position.x - cx) ** 2 + (g.position.z - cz) ** 2 < ITEM_DRAW_DIST2;
-      if (!g.visible) continue;
-      const mesh = g.children[0]!;
-      mesh.rotation.y = this.time * 1.5 + (g.userData.phase as number);
-      mesh.position.y = ITEM_HEIGHT + Math.sin(this.time * 2 + (g.userData.phase as number)) * 0.08;
-    }
+    // 아이템은 수가 많아 가까운 것만 묶음으로 그린다 (RC-107)
+    this.items.update(this.time, this.camera.position.x, this.camera.position.z);
     for (let i = this.tracers.length - 1; i >= 0; i--) {
       const t = this.tracers[i]!;
       t.life -= dt;
