@@ -63,6 +63,7 @@ button.primary:disabled { opacity: .5; cursor: default; }
 .players { list-style: none; padding: 0; margin: 12px 0; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 .players li { background: #3a2e27; padding: 4px 12px; border-radius: 99px; }
 .countdown { font-size: 22px; font-weight: 700; color: #ffd166; }
+.lobby-status.go .countdown { color: #8fe39a; } /* RC-100: 모두 준비 → 짧은 출발 카운트 */
 .results table { margin: 14px auto; border-collapse: collapse; min-width: 380px; }
 .results td, .results th { padding: 5px 12px; text-align: left; border-bottom: 1px solid rgba(255,255,255,.08); }
 .results tr.me td { color: #ffd166; font-weight: 700; }
@@ -551,14 +552,18 @@ body.touch #kill-banner { top: 18%; font-size: 13px; }
 #board-info { position: absolute; top: calc(var(--hud-edge) + var(--safe-t) + 46px); left: 50%; transform: translateX(-50%); background: var(--hud-bg);
   border-radius: var(--hud-pill); padding: 4px 14px; font-size: var(--hud-fs); font-weight: 700; color: var(--hud-text); white-space: nowrap; }
 #board-info b { color: var(--hud-accent); }
-#drop-gauge { position: absolute; left: calc(28px + var(--safe-l)); top: 50%; transform: translateY(-50%); display: flex; align-items: stretch; gap: 8px; }
-#drop-gauge .track { position: relative; width: 8px; height: 200px; border-radius: 4px; background: var(--hud-bg); border: 1px solid var(--hud-line); overflow: visible; }
-#drop-gauge .fill { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 4px; background: linear-gradient(to top, #7cc0ff, #f2f2f2); }
-#drop-gauge .mark { position: absolute; left: -5px; right: -5px; height: 2px; background: var(--hud-accent); }
-#drop-gauge .mark::after { content: '낙하산'; position: absolute; left: 16px; top: -7px; font-size: var(--hud-fs-sm); color: var(--hud-accent); font-weight: 700; white-space: nowrap; }
-#drop-gauge .nums { display: flex; flex-direction: column; justify-content: flex-start; gap: 2px; font-weight: 800; padding-left: 2px; }
-#drop-gauge .alt { font-size: 20px; color: var(--hud-text); }
-#drop-gauge .spd { font-size: var(--hud-fs); color: var(--hud-dim); }
+/* 고도 막대 (RC-100): 10×240px, 50m 눈금·숫자, 고도 숫자는 패널 위 */
+#drop-gauge { position: absolute; left: calc(28px + var(--safe-l)); top: 50%; transform: translateY(-50%); display: flex; align-items: stretch; gap: 10px; }
+#drop-gauge .track { position: relative; width: 10px; height: 240px; margin-left: 30px; border-radius: 5px; background: var(--hud-panel); border: 1px solid rgba(255,255,255,.35); overflow: visible; }
+#drop-gauge .ticks { position: absolute; inset: 0; pointer-events: none; }
+#drop-gauge .ticks span { position: absolute; right: calc(100% + 4px); transform: translateY(50%); font-size: 12px; font-weight: 700; color: #f2ece4; text-shadow: 0 1px 2px rgba(0,0,0,.9); line-height: 1; }
+#drop-gauge .ticks span::after { content: ''; position: absolute; left: calc(100% + 1px); top: 50%; width: 6px; height: 2px; margin-top: -1px; background: rgba(255,255,255,.75); }
+#drop-gauge .fill { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 5px; background: linear-gradient(to top, #7cc0ff, #f2f2f2); }
+#drop-gauge .mark { position: absolute; left: -6px; right: -6px; height: 3px; background: var(--hud-accent); box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
+#drop-gauge .mark::after { content: '낙하산'; position: absolute; left: 20px; top: -9px; font-size: 13px; color: var(--hud-accent); font-weight: 800; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,.9); }
+#drop-gauge .nums { display: flex; flex-direction: column; justify-content: flex-start; align-self: flex-start; gap: 2px; font-weight: 800; padding: 6px 10px; border-radius: 8px; background: var(--hud-panel); box-shadow: var(--hud-shadow); }
+#drop-gauge .alt { font-size: 22px; color: var(--hud-text); }
+#drop-gauge .spd { font-size: 14px; color: var(--hud-dim); }
 #speed-lines { position: absolute; inset: 0; opacity: 0; transition: opacity .3s;
   background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,.0) 0deg 5deg, rgba(255,255,255,.18) 5deg 5.6deg, rgba(255,255,255,0) 5.6deg 11deg);
   -webkit-mask: radial-gradient(circle at 50% 50%, transparent 38%, #000 75%); mask: radial-gradient(circle at 50% 50%, transparent 38%, #000 75%);

@@ -397,6 +397,16 @@ export class Hud {
     $('speed-lines').style.opacity = d ? String(d.lines) : '0';
     el.hidden = !d;
     if (!d) return;
+    // 눈금 (RC-100): 50m 마다 숫자(높으면 넓게), 수송기 고도(top)가 바뀔 때만 다시 만든다
+    const ticks = el.querySelector('.ticks') as HTMLElement;
+    if (ticks.dataset.top !== String(d.top)) {
+      ticks.dataset.top = String(d.top);
+      let html = '';
+      // 고도가 높아지면 간격을 넓혀 눈금 6개 이하 (휴대폰 120px 에서도 숫자가 안 겹치게)
+      const step = [50, 100, 200, 250, 500, 1000].find((v) => d.top / v <= 6) ?? Math.ceil(d.top / 6000) * 1000;
+      for (let m = 0; m <= d.top; m += step) html += `<span style="bottom:${((m / d.top) * 100).toFixed(1)}%">${m}</span>`;
+      ticks.innerHTML = html;
+    }
     const k = Math.max(0, Math.min(1, d.alt / d.top));
     (el.querySelector('.fill') as HTMLElement).style.height = `${(k * 100).toFixed(1)}%`;
     (el.querySelector('.mark') as HTMLElement).style.bottom = `${((d.chuteAlt / d.top) * 100).toFixed(1)}%`;

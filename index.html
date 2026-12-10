@@ -39,7 +39,7 @@
       #loading .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #e0702a, #ffd166); border-radius: 4px;
         animation: jr-load 2.4s cubic-bezier(.2,.7,.3,1) forwards; transition: width .35s ease; }
       #loading.ready .bar i { animation: none; width: 100%; }
-      #loading p { margin: 12px 0 0; font-size: 14px; color: #c9b8ae; }
+      #loading p { margin: 14px 0 0; font-size: 16px; color: #e6d8cc; } /* RC-100: 14 → 16px, 밝게 */
       #loading .dot { display: inline-block; animation: jr-blink 1.2s infinite; }
       @keyframes jr-load { from { width: 0; } to { width: 85%; } }
       @keyframes jr-blink { 50% { opacity: .2; } }
@@ -60,7 +60,7 @@
       <div id="center-msg"></div>
       <div id="speed-lines"></div>
       <div id="board-info" hidden></div>
-      <div id="drop-gauge" hidden><div class="track"><i class="fill"></i><b class="mark" title="낙하산 펼침"></b></div><div class="nums"><span class="alt"></span><span class="spd"></span></div></div>
+      <div id="drop-gauge" hidden><div class="track"><div class="ticks"></div><i class="fill"></i><b class="mark" title="낙하산 펼침"></b></div><div class="nums"><span class="alt"></span><span class="spd"></span></div></div>
       <div id="prompt" hidden></div>
       <div id="item-tag" hidden></div>
       <div id="progress" hidden><i></i><span></span></div>

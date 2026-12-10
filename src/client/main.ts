@@ -761,7 +761,11 @@ function renderLobby(): void {
     // 서버 업데이트를 기다리는 중 (RC-068): 카운트다운이 0 에서 멈춰 있다
     status = `<div class="lobby-status hold"><b>잠시 기다려 주세요</b><span>${escapeHtml(l.hold)}</span></div>`;
   } else if (l?.countdown != null) {
-    status = `<div class="lobby-status"><b class="countdown">${l.countdown}초 뒤 시작</b><span>모두 준비하면 바로 시작합니다</span></div>`;
+    // RC-100: 서버는 처음 lobbyCountdownSec 를 세다가 모두 준비하면(친구 방은 방장이 시작하면) 짧은 카운트로 줄인다 — 숫자가 갑자기 줄어드는 이유를 문구로
+    const allReady = players.length > 0 && players.every((p) => p.state === 'ready');
+    const short = !!fr || allReady;
+    const sub = fr ? '방장이 시작했습니다' : allReady ? '모두 준비 완료!' : '모두 준비하면 곧 출발';
+    status = `<div class="lobby-status${short ? ' go' : ''}"><b class="countdown">${l.countdown}초 뒤 ${short ? '출발' : '시작'}</b><span>${sub}</span></div>`;
   }
   const list = players
     .map((p) => {
