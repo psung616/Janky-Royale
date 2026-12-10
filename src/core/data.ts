@@ -2,6 +2,7 @@
  * data/*.json 을 읽어 타입을 붙인다. 밸런스 수치는 전부 여기서 나온다 (PRINCIPLES 2).
  * 브라우저(Vite)와 서버(Node) 모두 import attributes 로 같은 파일을 읽는다.
  */
+import type { VehiclesConfig } from './vehicle.ts';
 import matchJson from '../../data/match.json' with { type: 'json' };
 import itemsJson from '../../data/items.json' with { type: 'json' };
 import botsJson from '../../data/bots.json' with { type: 'json' };
@@ -123,7 +124,9 @@ export interface MatchConfig {
   lagComp?: { maxRewindSec: number; interpSec: number; slackSec: number; historySec: number; interpMaxSec?: number };
   /** 단계별 기능 스위치 (gear_design.md §10.2) — 덜 된 기능은 꺼 둔다 */
   /** 단계별 기능 스위치 (gear_design §10.2). gear = 병맛 장비 B 단계(RC-062: 특성·꾸러미·총 옆 탄약·탄약 자동 줍기) */
-  features?: { postures?: boolean; gear?: boolean; supplyDrop?: boolean; terrain?: boolean };
+  features?: { postures?: boolean; gear?: boolean; supplyDrop?: boolean; terrain?: boolean; vehicles?: boolean };
+  /** 병맛 차량 (RC-085, 스위치 features.vehicles) */
+  vehicles?: VehiclesConfig;
   /** UFO 보급상자 (RC-072, gear_design §11 — 서버만 읽음, 화면은 ufo 사건의 시각으로 그린다) */
   supplyDrop?: SupplyDropConfig;
   tickRate: number;
@@ -382,6 +385,19 @@ export function validateData(d: GameData): string[] {
     if (!(pair(ter.mountains) && pair(ter.mountainHeightM) && pair(ter.mountainRadiusM) && ter.mountainRadiusM[0] > 0)) errors.push('match.map.terrain: 산 범위 [최소, 최대]');
     if (!(ter.buildingFlatten >= 0 && ter.buildingFlatten <= 1 && ter.buildingPadM > 0)) errors.push('match.map.terrain: buildingFlatten 0~1, buildingPadM 0 초과');
     if (!(ter.townFlatten >= 0 && ter.townFlatten <= 1 && ter.uphillSlow >= 0 && ter.minUphillMul > 0 && ter.minUphillMul <= 1)) errors.push('match.map.terrain: townFlatten 0~1, uphillSlow ≥ 0, minUphillMul 0~1');
+  }
+  const vc = d.match.vehicles;
+  if (vc) {
+    if (!(Number.isInteger(vc.count) && vc.count >= 0 && vc.count <= 200 && vc.enterRange > 0)) errors.push('match.vehicles: count 0~200 정수, enterRange 0 초과');
+    if (!(vc.bulletMul >= 0 && vc.ramCooldownSec >= 0)) errors.push('match.vehicles: bulletMul·ramCooldownSec 0 이상');
+    if (!(vc.spawnRing[0] > 0 && vc.spawnRing[1] >= vc.spawnRing[0])) errors.push('match.vehicles.spawnRing: [최소, 최대]');
+    for (const g of vc.passengerGuns) if (!d.items.weapons[g]) errors.push(`match.vehicles.passengerGuns: 없는 총 ${g}`);
+    for (const [id, k] of Object.entries(vc.kinds)) {
+      if (!(k.seats >= 1 && k.seatsAt.length === k.seats)) errors.push(`match.vehicles.kinds.${id}: seats 와 seatsAt 개수가 같아야 함`);
+      if (k.seatsAt.some((q) => ![0, 1, 2].includes(q.pose))) errors.push(`match.vehicles.kinds.${id}.seatsAt: pose 는 0·1·2`);
+      if (!(k.hp > 0 && k.radius > 0 && k.halfLength > 0 && k.halfWidth > 0 && k.bodyH > 0 && k.maxSpeed > 0 && k.accel > 0 && k.brake > 0 && k.turnRate > 0 && k.weight >= 0)) errors.push(`match.vehicles.kinds.${id}: 수치는 0 초과`);
+      if (!(k.explodeRadius >= 0 && k.explodeDamage >= 0 && k.ramMinSpeed >= 0 && k.ramDamagePerMs >= 0 && k.crashMinSpeed >= 0 && k.crashDamagePerMs >= 0)) errors.push(`match.vehicles.kinds.${id}: 폭발·치임 수치는 0 이상`);
+    }
   }
   const bb = d.match.botBudget;
   const mb = d.match.minRoomBots;

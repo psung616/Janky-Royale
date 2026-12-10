@@ -16,7 +16,8 @@
     "postures": true,
     "gear": true,
     "supplyDrop": true,
-    "terrain": false
+    "terrain": false,
+    "vehicles": false
   },
   "audio": {
     "bgm": {
@@ -295,6 +296,44 @@
         "dps": 15
       }
     ]
+  },
+  "vehicles": {
+    "count": 20,
+    "enterRange": 2.5,
+    "passengerGuns": ["pistol", "smg"],
+    "bulletMul": 0.5,
+    "ramCooldownSec": 0.8,
+    "spawnRing": [0.9, 1.25],
+    "kinds": {
+      "cart": {
+        "name": "장바구니 카트",
+        "seats": 2,
+        "hp": 220,
+        "radius": 0.75,
+        "halfLength": 0.5,
+        "halfWidth": 0.3,
+        "bodyH": 1.0,
+        "maxSpeed": 9,
+        "reverseSpeed": 3,
+        "accel": 3,
+        "brake": 7,
+        "rollDrag": 1.5,
+        "turnRate": 2.0,
+        "slopeGravity": 7,
+        "ramMinSpeed": 4,
+        "ramDamagePerMs": 6,
+        "ramKnockM": 3,
+        "crashMinSpeed": 6,
+        "crashDamagePerMs": 4,
+        "explodeRadius": 5,
+        "explodeDamage": 70,
+        "seatsAt": [
+          { "forward": -0.85, "up": 0, "pose": 0 },
+          { "forward": 0.05, "up": 0.5, "pose": 1 }
+        ],
+        "weight": 1
+      }
+    }
   },
   "supplyDrop": {
     "_note": "UFO 보급상자 (RC-072, gear_design §11). phases = 자기장 몇 단계(2부터 — 1단계 기다림은 경기 시작과 함께) 기다림에 하나씩. 내용의 특성은 장비 스위치(features.gear)가 켜졌을 때만",

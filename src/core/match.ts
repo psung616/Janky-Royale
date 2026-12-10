@@ -11,6 +11,7 @@ import { poseChangeSec, poseDims, posturesOn, resolvePose, POSE_STAND, type Pose
 import { createRng, weightedPick, type Rng } from './rng.ts';
 import { createZone, isOutsideZone, stepZone, type ZoneState } from './zone.ts';
 import { createBrain, thinkBot, type BotBrain } from './bots.ts';
+import { rayVehicle, seatPos, stepVehicle, type VehicleBody, type VehicleKindConfig } from './vehicle.ts';
 import { effectsOf, GEAR_RNG_SALT, gearSlotOf, healDefOf, magSizeOf, moveMods, normalTrait, pickTrait, pickTraitOf, type GearEffects } from './gear.ts';
 
 export type { LifeState } from './movement.ts';
@@ -99,6 +100,22 @@ export interface Ufo {
 }
 /** 보급상자 위치 전용 난수 소금 — m.rng·m.gearRng 순서를 바꾸지 않는다 */
 export const DROP_RNG_SALT = 0x0f0d_ab1e;
+/** 차 배치 전용 난수 소금 (RC-085) — 다른 난수 순서를 바꾸지 않는다 */
+export const VEH_RNG_SALT = 0x0ca7_0b1e;
+
+/** 병맛 차량 하나 (RC-085, terrain_vehicle_plan §5). 움직임 상태는 VehicleBody(vehicle.ts) */
+export interface Vehicle extends VehicleBody {
+  id: number;
+  /** match.vehicles.kinds 의 키 */
+  kind: string;
+  hp: number;
+  /** 자리마다 탄 사람 id (0 = 운전) */
+  seats: (number | null)[];
+  /** 마지막으로 차를 맞힌 사람 (폭발 처치 기록용) */
+  lastHitBy: number | null;
+  /** 치인 사람 id → 다시 치일 수 있는 시각 */
+  ramCd: Map<number, number>;
+}
 
 export interface Player {
   id: number;
@@ -186,6 +203,9 @@ export interface Player {
   /** 가방 요청 (F 단계 — 사람만, 다음 틱에 처리) */
   inv: InvRequest[];
   brain: BotBrain | null;
+  /** 타고 있는 차 id (RC-085) · 자리 번호(0 = 운전) */
+  vehicle: number | null;
+  seat: number;
 }
 
 /** 병맛 장비 연출: dry 안 나감 · jam 탄 걸림 · break 고장 · teleport 순간이동 · (D) ding 냄비 · party 고깔 · ouch 엄살 · pop 뽁뽁이 · tear 조끼 찢어짐 */
@@ -211,6 +231,11 @@ export type GameEvent =
   | { e: 'zone'; phase: number; stage: ZoneState['stage'] }
   /** UFO 보급상자 등장 (RC-072) — 모두에게, 시각·위치 전부 */
   | { e: 'ufo'; ufo: Ufo }
+  /** 차 타기·내리기·맞음·폭발 (RC-085) */
+  | { e: 'vehEnter'; id: number; veh: number; seat: number }
+  | { e: 'vehExit'; id: number; veh: number }
+  | { e: 'vehHit'; veh: number; by: number; hp: number }
+  | { e: 'vehBoom'; veh: number; x: number; y: number; z: number }
   | { e: 'end'; winner: number | null; reason: EndReason };
 
 /** last = 최후의 1인, humansOut = 사람이 모두 탈락 */
@@ -248,6 +273,9 @@ export interface Match {
   /** UFO 보급상자 (RC-072) — 스위치 features.supplyDrop 이 꺼지면 늘 비어 있음 */
   ufos: Ufo[];
   dropRng: Rng;
+  /** 병맛 차량 (RC-085) — 스위치 features.vehicles 가 꺼지면 늘 비어 있음 */
+  vehicles: Vehicle[];
+  vehRng: Rng;
   /** 떨어진 총의 효과 상태 (아이템 id → 칸 상태, 서버만 — RC-064). 다시 주우면 이어 간다 */
   gunStates: Map<number, WeaponSlot>;
   /** 떨어진 조끼·신발의 효과 상태 (RC-065). 가방에서 버린 탄약 묶음은 빈 상태 {} (할인 배율 다시 안 붙음, RC-070) */
@@ -481,6 +509,8 @@ export function prepareMatch(seed: number, data: GameData): Match {
     gearRng: createRng(seed ^ GEAR_RNG_SALT),
     ufos: [],
     dropRng: createRng(seed ^ DROP_RNG_SALT),
+    vehicles: [],
+    vehRng: createRng(seed ^ VEH_RNG_SALT),
     gearReveals: [],
     gunStates: new Map(),
     wearStates: new Map(),
@@ -490,6 +520,7 @@ export function prepareMatch(seed: number, data: GameData): Match {
     hadHumans: false,
   };
   spawnLoot(m);
+  spawnVehicles(m);
   PLANE_YAW.set(m, ang);
   return m;
 }
@@ -572,6 +603,8 @@ export function addRoster(m: Match, roster: RosterEntry[]): Match {
       actions: [],
       inv: [],
       brain: null,
+      vehicle: null,
+      seat: 0,
     };
     if (r.bot) p.brain = createBrain(m, p);
     m.players.push(p);
@@ -1035,6 +1068,7 @@ export function forfeitPlayer(m: Match, p: Player): void {
 export const LEAVE_WEAPON = 'leave';
 
 function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: string | null, head = false): void {
+  if (victim.vehicle !== null) leaveVehicle(m, victim, false);
   victim.life = 'dead';
   victim.hp = 0;
   victim.placement = aliveCount(m) + 1;
@@ -1335,6 +1369,16 @@ function fire(m: Match, p: Player): void {
     let best = raycast(m.map, ox, oy, oz, dx, dy, dz, range);
     let target: Player | null = null;
     let part: Part = PART_TORSO;
+    // 차 몸체 (RC-085): 내가 탄 차는 빼고. 사람보다 먼저 맞으면 차가 맞는다
+    let hitVeh: Vehicle | null = null;
+    for (const v of m.vehicles) {
+      if (v.id === p.vehicle) continue;
+      const t = rayVehicle(v, vehKind(m, v), ox, oy, oz, dx, dy, dz);
+      if (t < best) {
+        best = t;
+        hitVeh = v;
+      }
+    }
     for (const o of m.players) {
       if (o === p || o.life !== 'ground') continue;
       // 지연 보정 (RC-059): 쏜 사람이 보던 시점의 위치·자세 (기록이 없거나 되돌림 0 이면 지금)
@@ -1346,12 +1390,17 @@ function fire(m: Match, p: Player): void {
         best = hit.t;
         target = o;
         part = hit.part;
+        hitVeh = null;
       }
     }
     const hy = oy + dy * best;
     const head = !!target && part === PART_HEAD;
     const hitHead = !!target && (part === PART_HEAD || e.headAlways); // 알잘딱깔센: 어디를 맞혀도 머리
     m.events.push({ e: 'shot', id: p.id, w: w.id, x0: ox, y0: oy, z0: oz, x1: ox + dx * best, y1: hy, z1: oz + dz * best, hit: !!target, head: hitHead || head, part: target ? (hitHead ? PART_HEAD : part) : -1, ...(fx ? { fx } : {}) });
+    if (hitVeh) {
+      const vc = m.data.match.vehicles!;
+      damageVehicle(m, hitVeh, def.headDamage * e.damageMul * a.damageMul * magMul * vc.bulletMul, p);
+    }
     if (target) {
       const rnd = e.randomDamage ? m.gearRng.range(e.randomDamage[0], e.randomDamage[1]) : 1;
       hitPart(m, target, def.headDamage * e.damageMul * a.damageMul * magMul * rnd, def.headshotKill === true, hitHead ? PART_HEAD : part, p, w.id, fixed, a.armorPierce);
@@ -1467,10 +1516,12 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
   }
 
   const healing = p.healLeft > 0;
+  // 차에 탄 사람 (RC-085): 걷지 않고 자리 자세. 위치는 stepVehicles 가 자리에 맞춘다
+  const veh = p.vehicle !== null ? vehicleOf(m, p.vehicle) : null;
   // 자세 (RC-054): 땅에 서 있을 때만. 달리기·점프를 누르면 일어선다 (점프는 그 틱엔 일어서기만)
   const jumpKey = actions.includes('jump');
   const wasDown = p.pose !== POSE_STAND;
-  const pose = resolvePose(p.pose, inp.pose ?? POSE_STAND, { enabled: posturesOn(m.data.match), onGround: p.life === 'ground' && (p.vy ?? 0) === 0, sprint: inp.sprint, jump: jumpKey });
+  const pose = veh ? ((vehKind(m, veh).seatsAt[p.seat]?.pose ?? POSE_STAND) as Pose) : resolvePose(p.pose, inp.pose ?? POSE_STAND, { enabled: posturesOn(m.data.match), onGround: p.life === 'ground' && (p.vy ?? 0) === 0, sprint: inp.sprint, jump: jumpKey });
   if (pose !== p.pose) {
     p.cooldown = Math.max(p.cooldown, poseChangeSec(cfg, p.pose, pose)); // 바꾸는 동안 사격 불가
     p.pose = pose;
@@ -1480,7 +1531,7 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
   const mods = playerMoveMods(m, p);
   const bx = p.x;
   const bz = p.z;
-  const landed = stepBody(
+  const landed = veh ? false : stepBody(
     p,
     {
       mx: inp.mx, mz: inp.mz, sprint: inp.sprint, healing, jump, pose, yaw: inp.yaw, picking: p.pickLeft > 0,
@@ -1504,9 +1555,14 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
   if (p.life !== 'ground') return;
 
   for (const a of actions) {
-    if (a === 'pickup') startPickup(m, p);
-    else if (a === 'reload') startReload(m, p);
-    else if (a === 'heal') startHeal(m, p);
+    if (a === 'pickup') {
+      // F: 타고 있으면 내리기, 아니면 아이템보다 가까운 차에 타기 (RC-085)
+      if (p.vehicle !== null) leaveVehicle(m, p, true);
+      else if (!tryEnterVehicle(m, p)) startPickup(m, p);
+    } else if (a === 'reload') startReload(m, p);
+    else if (a === 'heal') {
+      if (!(p.vehicle !== null && p.seat === 0)) startHeal(m, p); // 운전 중엔 못 씀
+    }
     else if (a === 'slot1' || a === 'slot2' || a === 'slot3') {
       const s = a === 'slot1' ? 0 : a === 'slot2' ? 1 : 2;
       if (s !== p.slot) {
@@ -1574,7 +1630,8 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
       if (w.trait) w.magsUsed = (w.magsUsed ?? 0) + 1;
     }
   }
-  const melee = heldMelee(p);
+  // 차에 타면 근접 공격 못 함 (RC-085)
+  const melee = p.vehicle === null ? heldMelee(p) : null;
   // 근접 (RC-055): 클릭(attack)마다 한 번 — 간격(tapInterval) 안이면 1방까지 저장했다가 간격이 끝나면 나간다.
   // 누르고 있으면 예전처럼 interval 마다 자동(봇은 이 길만 씀 → 봇 동작·난수 순서 그대로)
   const taps = melee ? actions.filter((a) => a === 'attack').length : 0;
@@ -1597,7 +1654,7 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
     if (inp.fire && taps === 0 && p.tapPending === 0 && p.cooldown <= 0 && p.holdWait <= 0) swing(m, p, melee);
   }
   // 퇴근 5분 전 폭주 중 달리면 사격 불가 (§5.1)
-  if (inp.fire && w && p.healLeft <= 0 && p.reloadLeft <= 0 && !(p.burstLeft > 0 && inp.sprint && (inp.mx !== 0 || inp.mz !== 0))) {
+  if (inp.fire && w && p.healLeft <= 0 && p.reloadLeft <= 0 && seatCanFire(m, p, w.id) && !(p.burstLeft > 0 && inp.sprint && (inp.mx !== 0 || inp.mz !== 0))) {
     const def = items.weapons[w.id]!;
     const trigger = def.auto || !p.prevFire;
     if (w.mag <= 0) {
@@ -1624,6 +1681,7 @@ export function stepMatch(m: Match, dt: number): void {
 
   for (const p of m.players) if (p.brain && p.life !== 'dead') thinkBot(m, p, dt);
   for (const p of m.players) stepPlayer(m, p, dt);
+  stepVehicles(m, dt);
 
   if (m.phase === 'plane' && m.players.every((p) => p.life !== 'plane')) m.phase = 'playing';
   recordHistory(m);
@@ -1751,6 +1809,229 @@ function landCrate(m: Match, u: Ufo): void {
     const item = addItem(m, it.kind, it.ref, it.amount, x, zz, terrainAt(m.map, x, zz), true, it.trait);
     item.supply = true;
   });
+}
+
+// ---- 병맛 차량 (RC-085, terrain_vehicle_plan §5) ----
+
+/** 차량 스위치 */
+export const vehiclesOn = (m: Pick<Match, 'data'>): boolean => m.data.match.features?.vehicles === true && !!m.data.match.vehicles;
+
+export const vehKind = (m: Match, v: Vehicle): VehicleKindConfig => m.data.match.vehicles!.kinds[v.kind]!;
+export const vehicleOf = (m: Match, id: number): Vehicle | null => m.vehicles.find((v) => v.id === id) ?? null;
+const playerById = (m: Match, id: number): Player | null => {
+  const p = m.players[id - 1];
+  return p && p.id === id ? p : (m.players.find((o) => o.id === id) ?? null);
+};
+
+/** 마을 둘레(마을 반지름 × spawnRing)의 빈 땅에 차를 놓는다 — m.vehRng 만 쓴다 */
+function spawnVehicles(m: Match): void {
+  const vc = m.data.match.vehicles;
+  if (!vehiclesOn(m) || !vc || !m.map.towns.length) return;
+  const g = m.vehRng;
+  const weights: Record<string, number> = {};
+  for (const [id, k] of Object.entries(vc.kinds)) weights[id] = k.weight;
+  for (let i = 0; i < vc.count; i++) {
+    const kind = weightedPick(g, weights);
+    const k = vc.kinds[kind]!;
+    for (let tries = 0; tries < 30; tries++) {
+      const t = m.map.towns[g.int(0, m.map.towns.length)]!;
+      const a = g.range(0, Math.PI * 2);
+      const d = t.r * g.range(vc.spawnRing[0], vc.spawnRing[1]);
+      const x = t.x + Math.cos(a) * d;
+      const z = t.z + Math.sin(a) * d;
+      if (Math.abs(x) > m.map.half - 20 || Math.abs(z) > m.map.half - 20) continue;
+      const ground = terrainAt(m.map, x, z);
+      // 빈 땅: 둘레가 안 막히고 위에 아무것도 없음 · 다른 차와 떨어짐
+      if (isBlocked(m.map, x, z, k.radius * 1.5, ground) || groundHeight(m.map, x, z, k.radius, 1000, 0) > ground + 0.3) continue;
+      if (m.vehicles.some((o) => Math.hypot(o.x - x, o.z - z) < 4)) continue;
+      m.vehicles.push({ id: m.vehicles.length + 1, kind, x, z, y: ground, yaw: g.range(-Math.PI, Math.PI), speed: 0, hp: k.hp, seats: new Array<number | null>(k.seats).fill(null), lastHitBy: null, ramCd: new Map() });
+      break;
+    }
+  }
+}
+
+/** F 를 눌렀을 때: 가장 가까운 아이템보다 가까운, 빈자리 있는 차에 탄다 (봇은 아직 안 탐 — V1c) */
+function tryEnterVehicle(m: Match, p: Player): boolean {
+  const vc = m.data.match.vehicles;
+  if (!m.vehicles.length || !vc || p.bot || p.life !== 'ground' || (p.vy ?? 0) !== 0) return false;
+  let best: Vehicle | null = null;
+  let bestD = vc.enterRange;
+  for (const v of m.vehicles) {
+    if (Math.abs(p.alt - v.y) > 1.5 || !v.seats.includes(null)) continue;
+    const d = Math.hypot(v.x - p.x, v.z - p.z);
+    // 벽 너머 차는 못 탄다 (허리 높이에서 차 가운데까지 막힘 없음)
+    if (d < bestD && hasLineOfSight(m.map, p.x, p.alt + 0.6, p.z, v.x, v.y + 0.5, v.z)) {
+      best = v;
+      bestD = d;
+    }
+  }
+  if (!best) return false;
+  const it = nearestItem(m, p, m.data.match.player.pickupRange);
+  if (it && Math.hypot(it.x - p.x, it.z - p.z) < bestD) return false;
+  const seat = best.seats.indexOf(null);
+  best.seats[seat] = p.id;
+  p.vehicle = best.id;
+  p.seat = seat;
+  p.vy = 0;
+  p.pickLeft = 0;
+  p.pickItem = -1;
+  if (seat === 0) {
+    p.healLeft = 0; // 운전하면 회복 취소
+    p.healRef = null;
+  }
+  placeRider(m, best, vehKind(m, best), p);
+  m.events.push({ e: 'vehEnter', id: p.id, veh: best.id, seat });
+  return true;
+}
+
+/** 차에서 내린다. place = 차 옆 빈 땅에 내려 놓기 (죽을 때는 그 자리). 내릴 곳이 모두 막혔으면 안 내린다 */
+function leaveVehicle(m: Match, p: Player, place: boolean): void {
+  const v = p.vehicle !== null ? vehicleOf(m, p.vehicle) : null;
+  if (place && v && !placeOutside(m, p, v)) return;
+  p.vehicle = null;
+  const seat = p.seat;
+  p.seat = 0;
+  p.pose = POSE_STAND;
+  p.vy = 0;
+  if (!v) return;
+  if (v.seats[seat] === p.id) v.seats[seat] = null;
+  m.events.push({ e: 'vehExit', id: p.id, veh: v.id });
+}
+
+/** 차 옆(오른쪽·왼쪽·뒤·앞 순서)의 빈 땅으로 — 차에서 그곳까지 벽이 없어야 함. 다 막혔으면 false (그대로 탄 채) */
+function placeOutside(m: Match, p: Player, v: Vehicle): boolean {
+  const k = vehKind(m, v);
+  const r = m.data.match.player.radius;
+  const s = Math.sin(v.yaw);
+  const c = Math.cos(v.yaw);
+  const side = k.halfWidth + r + 0.35;
+  const back = Math.max(k.halfLength, ...k.seatsAt.map((q) => -q.forward)) + r + 0.35;
+  const cands: [number, number][] = [[side, 0], [-side, 0], [0, -back], [0, k.halfLength + r + 0.35]];
+  for (const [sd, f] of cands) {
+    const x = v.x + s * f + c * sd;
+    const z = v.z + c * f - s * sd;
+    const alt = groundHeight(m.map, x, z, r, v.y + 0.6, 0.6);
+    if (Math.abs(alt - v.y) > 1.2 || isBlocked(m.map, x, z, r, alt)) continue;
+    if (!hasLineOfSight(m.map, v.x, v.y + 0.5, v.z, x, alt + 0.5, z)) continue;
+    p.x = x;
+    p.z = z;
+    p.alt = alt;
+    return true;
+  }
+  return false;
+}
+
+function placeRider(m: Match, v: Vehicle, k: VehicleKindConfig, p: Player): void {
+  const q = seatPos(v, k, p.seat);
+  p.x = q.x;
+  p.z = q.z;
+  p.alt = q.alt;
+  p.vy = 0;
+}
+
+/** 이 자리에서 이 총을 쏠 수 있는가: 운전자 못 쏨, 동승자는 passengerGuns 만 */
+function seatCanFire(m: Match, p: Player, gun: string): boolean {
+  if (p.vehicle === null) return true;
+  if (p.seat === 0) return false;
+  return m.data.match.vehicles?.passengerGuns.includes(gun) === true;
+}
+
+/** 차에 피해. 체력이 다하면 폭발 */
+function damageVehicle(m: Match, v: Vehicle, dmg: number, by: Player | null): void {
+  if (v.hp <= 0 || dmg <= 0) return;
+  v.hp -= dmg;
+  if (by) {
+    v.lastHitBy = by.id;
+    m.events.push({ e: 'vehHit', veh: v.id, by: by.id, hp: Math.max(0, Math.round(v.hp)) });
+  }
+  if (v.hp <= 0) explodeVehicle(m, v);
+}
+
+/** 폭발: 탄 사람을 내려놓고, 반경 안의 사람에게 거리만큼 줄어드는 피해 (마지막으로 맞힌 사람 기록), 차는 없어진다 */
+function explodeVehicle(m: Match, v: Vehicle): void {
+  const k = vehKind(m, v);
+  const i = m.vehicles.indexOf(v);
+  if (i >= 0) m.vehicles.splice(i, 1);
+  v.hp = 0;
+  m.events.push({ e: 'vehBoom', veh: v.id, x: v.x, y: v.y, z: v.z });
+  const r = m.data.match.player.radius;
+  for (let s = 0; s < v.seats.length; s++) {
+    const id = v.seats[s];
+    if (id === null || id === undefined) continue;
+    v.seats[s] = null;
+    const p = playerById(m, id);
+    if (!p) continue;
+    p.vehicle = null;
+    p.seat = 0;
+    p.pose = POSE_STAND;
+    p.alt = groundHeight(m.map, p.x, p.z, r, p.alt + 0.1, 0.6);
+    m.events.push({ e: 'vehExit', id: p.id, veh: v.id });
+  }
+  const by = v.lastHitBy !== null ? playerById(m, v.lastHitBy) : null;
+  for (const o of m.players) {
+    if (o.life !== 'ground' && o.life !== 'air') continue;
+    const d = Math.hypot(o.x - v.x, o.z - v.z, o.alt - v.y);
+    if (d >= k.explodeRadius) continue;
+    // 벽 뒤는 안전 (차 가운데 → 몸 가운데)
+    if (!hasLineOfSight(m.map, v.x, v.y + 0.5, v.z, o.x, o.alt + 0.9, o.z)) continue;
+    applyDamage(m, o, k.explodeDamage * (1 - d / k.explodeRadius), by, v.kind, false);
+  }
+}
+
+/** 차 움직이기 (모든 사람이 움직인 뒤): 운전자 입력 → 이동·경사 → 벽 충돌 피해 → 치임 → 탄 사람 자리 맞추기 */
+function stepVehicles(m: Match, dt: number): void {
+  if (!m.vehicles.length) return;
+  const vc = m.data.match.vehicles!;
+  const pr = m.data.match.player.radius;
+  for (const v of m.vehicles.slice()) {
+    if (v.hp <= 0) continue;
+    const k = vehKind(m, v);
+    const dId = v.seats[0];
+    const driver = dId !== null && dId !== undefined ? playerById(m, dId) : null;
+    const drive = driver && driver.life === 'ground' && driver.healLeft <= 0;
+    const res = stepVehicle(v, drive ? driver.input.mx : 0, drive ? driver.input.mz : 0, m.map, k, dt);
+    if (res.crash > k.crashMinSpeed) damageVehicle(m, v, (res.crash - k.crashMinSpeed) * k.crashDamagePerMs, null);
+    if (v.hp <= 0) continue;
+    // 치임: 움직이는 쪽(앞 또는 뒤)에 닿은 걷는 사람
+    const sp = Math.abs(v.speed);
+    if (sp > k.ramMinSpeed) {
+      const dir = Math.sign(v.speed);
+      const fx = Math.sin(v.yaw) * dir;
+      const fz = Math.cos(v.yaw) * dir;
+      const reach = k.radius + pr;
+      for (const o of m.players) {
+        if (o.life !== 'ground' || o.vehicle !== null) continue;
+        if (o.alt > v.y + k.bodyH || o.alt + 1 < v.y) continue;
+        const dx = o.x - v.x;
+        const dz = o.z - v.z;
+        const d = Math.hypot(dx, dz);
+        if (d >= reach || (d > 0.01 && (dx * fx + dz * fz) / d < 0.2)) continue;
+        if (m.time < (v.ramCd.get(o.id) ?? -1)) continue;
+        v.ramCd.set(o.id, m.time + vc.ramCooldownSec);
+        // 밀어내기: 차가 가는 방향 + 옆으로 비킨 쪽, 0.25m 씩 (벽을 뚫지 않게)
+        const ux = d > 0.01 ? dx / d : fx;
+        const uz = d > 0.01 ? dz / d : fz;
+        const kx = fx + ux;
+        const kz = fz + uz;
+        const kl = Math.hypot(kx, kz) || 1;
+        const knock = Math.min(k.ramKnockM, k.ramKnockM * (sp / k.maxSpeed));
+        for (let s = 0.25; s <= knock + 1e-9; s += 0.25) {
+          const nx = o.x + (kx / kl) * 0.25;
+          const nz = o.z + (kz / kl) * 0.25;
+          if (isBlocked(m.map, nx, nz, pr, o.alt)) break;
+          o.x = nx;
+          o.z = nz;
+        }
+        applyDamage(m, o, (sp - k.ramMinSpeed) * k.ramDamagePerMs, drive ? driver : null, v.kind, true);
+        v.speed *= 0.7;
+      }
+    }
+    for (const id of v.seats) {
+      if (id === null || id === undefined) continue;
+      const p = playerById(m, id);
+      if (p && p.life !== 'dead') placeRider(m, v, k, p);
+    }
+  }
 }
 
 /** 쌓인 이벤트를 꺼내고 비운다 (서버가 스냅숏마다 호출) */
