@@ -118,11 +118,14 @@ button.primary:disabled { opacity: .5; cursor: default; }
   padding: 7px 16px 7px 8px; border-radius: 8px; font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 10px; white-space: nowrap; }
 #prompt kbd { min-width: 28px; height: 28px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center;
   border-radius: 6px; background: #ffd166; color: #1b140c; font: 900 15px system-ui, sans-serif; box-shadow: inset 0 -3px 0 rgba(0,0,0,.25); }
-/* 줍기 대상 이름표 (RC-099): 아이템 위에 하나만, 위치는 hud.setItemTag */
-#item-tag { position: absolute; left: 0; top: 0; pointer-events: none; padding: 4px 10px; border-radius: 6px;
-  background: rgba(20,15,14,.82); border: 1px solid rgba(255,209,102,.75); color: #ffe9b0; font-size: 15px; font-weight: 800;
+/* 바닥 아이템 이름표 (RC-099 → RC-104 가까운 것 여러 개·특성 공개): 위치는 hud.setItemTags. 줍기 대상(.pick)만 금색·화살표 */
+#item-tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.item-tag { position: absolute; left: 0; top: 0; pointer-events: none; padding: 2px 7px; border-radius: 5px;
+  background: rgba(20,15,14,.62); border: 1px solid rgba(255,255,255,.35); color: #f2ece4; font-size: 12px; font-weight: 700;
   white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,.8); }
-#item-tag::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -5px; border: 5px solid transparent; border-bottom: 0; border-top-color: rgba(255,209,102,.75); }
+.item-tag.pick { padding: 4px 10px; border-radius: 6px; background: rgba(20,15,14,.82); border-color: rgba(255,209,102,.75); color: #ffe9b0;
+  font-size: 15px; font-weight: 800; z-index: 1; }
+.item-tag.pick::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -5px; border: 5px solid transparent; border-bottom: 0; border-top-color: rgba(255,209,102,.75); }
 #progress { position: absolute; top: 64%; left: 50%; transform: translateX(-50%); width: 200px; height: 18px;
   background: rgba(0,0,0,.5); border-radius: 9px; overflow: hidden; }
 #progress i { position: absolute; inset: 0 auto 0 0; background: #ffd166; }
@@ -763,7 +766,8 @@ button.primary.loading:disabled { opacity: .85; }
   body.touch .tbtn.t-crouch, body.touch .tbtn.t-prone { font-size: 11px; letter-spacing: -.5px; white-space: nowrap; }
   /* 줍기 안내·회복 막대·알림: 조준점 바로 아래 (버튼·무기 줄과 안 겹치게) */
   body.touch #prompt { top: 55%; font-size: 13px; max-width: 70vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 5px 12px; display: block; }
-  body.touch #item-tag { font-size: 13px; }
+  body.touch .item-tag { font-size: 11px; }
+  body.touch .item-tag.pick { font-size: 13px; }
   body.touch #progress { top: 60%; width: 170px; }
   body.touch #notice { bottom: auto; top: 64%; }
   /* 위 알약: '무기'는 아래 무기 칸을 눌러 바꾸므로 숨김 */

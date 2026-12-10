@@ -340,27 +340,92 @@ export class Hud {
 
   private promptBox: { top: number; w: number; h: number; vh: number } | null = null;
 
-  /** 줍기 대상 이름표 (RC-099): 아이템 위 화면 좌표에 이름 하나. p 가 null 이거나 화면 밖이면 숨김 */
-  setItemTag(name: string, p: { x: number; y: number; on: boolean } | null): void {
-    const el = $('item-tag');
-    const show = !!name && !!p && p.on;
-    el.hidden = !show;
-    if (!show) return;
-    if (el.textContent !== name) el.textContent = name;
-    // 가운데 안내 줄과 겹치면 숨긴다 (아이템이 화면 가운데 아래에 있을 때)
-    const y = p!.y;
+  /** 이름표 div 묶음 (RC-104) — 같은 아이템은 같은 div 를 다시 쓴다(글자·폭을 매 프레임 다시 재지 않게) */
+  private tagEls = new Map<number, { el: HTMLDivElement; text: string; w: number; h: number }>();
+
+  /**
+   * 가까운 바닥 아이템 이름표 (RC-099 하나 → RC-104 여러 개, 특성까지 공개).
+   * 줍기 대상(pick)은 금색 테두리·화살표, 나머지는 작게·등급 색 테두리. 줍기 대상 이름표는 가운데 안내 줄과 겹치면 숨기고
+   * (이름이 안내 줄에 있음), 나머지는 안내 줄·조준점·먼저 놓인 이름표와 겹치면 그 위로 비켜 쌓고, 조준점에 막히면
+   * 안내 줄 아래로 쌓고, 그래도 안 되면 숨긴다.
+   * tags 는 줍기 대상 → 가까운 순서로
+   */
+  setItemTags(tags: { id: number; name: string; color: string | null; pick: boolean; p: { x: number; y: number; on: boolean } }[]): void {
+    const box = $('item-tags');
     const pr = $('prompt');
+    let pb: { top: number; w: number; h: number } | null = null;
     if (!pr.hidden) {
       // 안내 글자가 바뀔 때만 다시 잰다 (매 프레임 레이아웃 읽기 피함). 창 크기가 바뀌면 높이 기준으로 새로
       if (!this.promptBox || this.promptBox.vh !== window.innerHeight) this.promptBox = { top: pr.offsetTop - 8, w: pr.offsetWidth, h: pr.offsetHeight, vh: window.innerHeight };
-      const b = this.promptBox;
-      if (Math.abs(p!.x - window.innerWidth / 2) < b.w / 2 + 80 && y > b.top && y < b.top + b.h + 60) {
-        // 안내 줄과 겹치면 숨김 — 위로 올리면 조준점을 가린다 (휴대폰 가로). 이름은 안내 줄에 있음
-        el.hidden = true;
-        return;
-      }
+      pb = this.promptBox;
     }
-    el.style.transform = `translate(${Math.round(p!.x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
+    const keep = new Set<number>();
+    const cx = window.innerWidth / 2;
+    const cy = window.innerHeight / 2;
+    // 비켜야 할 곳: 조준점 주변, 안내 줄
+    const placed: { l: number; r: number; t: number; b: number }[] = [{ l: cx - 36, r: cx + 36, t: cy - 36, b: cy + 36 }];
+    if (pb) placed.push({ l: cx - pb.w / 2, r: cx + pb.w / 2, t: pb.top, b: pb.top + pb.h + 8 });
+    for (const tg of tags) {
+      if (!tg.p.on) continue;
+      // 줍기 대상은 안내 줄과 겹치면 숨김 — 위로 올리면 조준점을 가린다 (휴대폰 가로). 이름은 안내 줄에 있음
+      if (tg.pick && pb && Math.abs(tg.p.x - cx) < pb.w / 2 + 80 && tg.p.y > pb.top && tg.p.y < pb.top + pb.h + 60) continue;
+      let rec = this.tagEls.get(tg.id);
+      if (!rec) {
+        const el = document.createElement('div');
+        el.className = 'item-tag';
+        box.appendChild(el);
+        rec = { el, text: '', w: 0, h: 0 };
+        this.tagEls.set(tg.id, rec);
+      }
+      const cls = tg.pick ? 'item-tag pick' : 'item-tag';
+      if (rec.el.className !== cls) {
+        rec.el.className = cls;
+        rec.text = '';
+      }
+      if (rec.text !== tg.name) {
+        rec.el.textContent = tg.name;
+        rec.text = tg.name;
+        rec.el.hidden = false;
+        rec.w = rec.el.offsetWidth;
+        rec.h = rec.el.offsetHeight;
+      }
+      rec.el.style.color = tg.color ?? '';
+      rec.el.style.borderColor = tg.pick ? '' : (tg.color ?? '');
+      // 겹침 피하기: 겹친 것 바로 위로 (최대 4번). 조준점 칸에 닿으면 숨김 (조준점을 가리지 않게)
+      let y = tg.p.y;
+      const l = tg.p.x - rec.w / 2;
+      const r = tg.p.x + rec.w / 2;
+      let ok = false;
+      for (let k = 0; k < 5 && !ok; k++) {
+        const t = y - rec.h;
+        const hit = placed.find((q) => l < q.r && r > q.l && t < q.b && y > q.t);
+        if (!hit) ok = true;
+        else if (hit === placed[0]) break;
+        else y = hit.t - 3;
+      }
+      // 위가 막히면(조준점) 안내 줄 아래로 쌓기
+      if (!ok && pb) {
+        y = pb.top + pb.h + 8 + rec.h + 3;
+        for (let k = 0; k < 5 && !ok; k++) {
+          const hit = placed.find((q) => l < q.r && r > q.l && y - rec.h < q.b && y > q.t);
+          if (!hit) ok = true;
+          else y = hit.b + rec.h + 3;
+        }
+      }
+      if (!ok) continue;
+      placed.push({ l, r, t: y - rec.h, b: y });
+      keep.add(tg.id);
+      rec.el.hidden = false;
+      rec.el.style.transform = `translate(${Math.round(tg.p.x)}px, ${Math.round(y)}px) translate(-50%, -100%)`;
+    }
+    for (const [id, rec] of this.tagEls) {
+      if (keep.has(id)) continue;
+      // 잠깐 안 보이는 건 숨기기만, 목록이 커지면 지운다
+      if (this.tagEls.size > 24) {
+        rec.el.remove();
+        this.tagEls.delete(id);
+      } else rec.el.hidden = true;
+    }
   }
 
   /** 데미지 숫자 위치·수명 (매 프레임, 3D → 화면 좌표는 main 이 넘긴다) */

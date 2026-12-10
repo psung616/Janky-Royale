@@ -1880,7 +1880,8 @@ function frame(now: number): void {
   );
   // 이름표는 안내 줄을 그린 뒤에 (겹침 판단이 이번 프레임 안내 줄 기준)
   w.highlightItem(tagItem?.id ?? null);
-  hud.setItemTag(tagItem ? itemName(tagItem) : '', tagItem ? w.project(tagItem.x, tagItem.y + 0.75, tagItem.z) : null);
+  // 차에 탄 동안은 이름표 없음 (줍기도 못 함)
+  hud.setItemTags(me && myLife === 'ground' && view && !g.ride ? nearTags(g, view, tagItem) : []);
   const nowMs = performance.now();
   const marks: { x: number; z: number }[] = [];
   for (const [id, until] of revealed) {
@@ -1991,22 +1992,57 @@ function updateDropFx(g: GameState, view: ReturnType<typeof viewTarget>, latest:
   sound.setLoop('wind', falling ? windGain(dropSpeed) : 0);
 }
 
+/** 바닥 이름표 (RC-104): 이 거리 안·보이는 것만, 줍기 대상 포함 최대 개수 (휴대폰은 화면이 작아 적게) */
+const TAG_RANGE_M = 10;
+const TAG_MAX = isTouch ? 6 : 8;
+/** 시야 검사는 프레임마다 이만큼만 (아이템이 몰린 곳에서도 가볍게) */
+const TAG_LOS_CHECKS = 16;
+
+function nearTags(g: GameState, view: { x: number; z: number; alt: number }, pick: Item | null): Parameters<Hud['setItemTags']>[0] {
+  const tagOf = (it: Item, isPick: boolean) => ({ id: it.id, name: itemName(it), color: itemColor(it), pick: isPick, p: world!.project(it.x, it.y + 0.75, it.z) });
+  const out = pick ? [tagOf(pick, true)] : [];
+  const cand: { it: Item; d: number }[] = [];
+  const r2 = TAG_RANGE_M * TAG_RANGE_M;
+  for (const it of g.items.values()) {
+    if (it === pick) continue;
+    const d = (it.x - view.x) ** 2 + (it.z - view.z) ** 2;
+    if (d < r2 && Math.abs(it.y - view.alt) < 4) cand.push({ it, d });
+  }
+  cand.sort((a, b) => a.d - b.d);
+  // 벽 너머 아이템은 이름을 띄우지 않는다 (건물 안 아이템이 밖에서 보이면 안 됨)
+  const eyeY = view.alt + poseDims(DATA.match.player, myPose).eye;
+  let checks = 0;
+  for (const { it } of cand) {
+    if (out.length >= TAG_MAX || checks >= TAG_LOS_CHECKS) break;
+    checks++;
+    if (hasLineOfSight(g.map, view.x, eyeY, view.z, it.x, it.y + 0.3, it.z)) out.push(tagOf(it, false));
+  }
+  return out;
+}
+
+/** 특성 등급 색 (정상·특성 없음은 null = 기본색) */
+function itemColor(it: Item): string | null {
+  const t = it.trait ? DATA.gear.traits[it.trait] : undefined;
+  return t && t.rarity !== 'normal' ? DATA.gear.rarities[t.rarity].color : null;
+}
+
 function itemName(it: Item): string {
   const d = DATA.items;
-  if (it.kind === 'weapon') return d.weapons[it.ref]?.name ?? it.ref;
+  // RC-104: 바닥 특성 공개 — 접두사·완성형 이름 그대로 (특성이 없으면 원래 이름)
+  const named = (base: string) => (it.trait ? traitDisplayName(DATA.gear, it.trait, base) : base);
+  const supply = it.supply ? '📦 ' : '';
+  if (it.kind === 'weapon') return supply + named(d.weapons[it.ref]?.name ?? it.ref);
   if (it.kind === 'ammo') {
     const base = d.ammo[it.ref as 'light']?.name ?? it.ref;
-    const named = it.trait ? traitDisplayName(DATA.gear, it.trait, base) : base;
-    return `${named === base ? base : `${named}(${base})`} ${it.amount}발`;
+    const nm = named(base);
+    return `${supply}${nm === base ? base : `${nm}(${base})`} ${it.amount}발`;
   }
-  // 장비 스위치를 켜면 바닥 조끼는 '조끼'로만 (§6 — 정체를 줍기 전엔 모름), 죽어서 떨어진 것은 공개된 이름
-  if (it.kind === 'armor') return DATA.match.features?.gear ? (it.trait ? traitDisplayName(DATA.gear, it.trait, d.armor[it.ref]?.name ?? '조끼') : '조끼') : (d.armor[it.ref]?.name ?? it.ref);
-  if (it.kind === 'melee') return d.melee[it.ref]?.name ?? it.ref;
-  if (it.kind === 'helmet') return DATA.gear.helmets[it.ref]?.name ?? it.ref;
-  if (it.kind === 'shoes') return DATA.gear.shoes[it.ref]?.name ?? it.ref;
-  // 장비 스위치를 켜면 바닥 회복은 '회복 아이템'으로만 (E 단계 — 줍기 전엔 모름), 죽어서 떨어진 것은 공개된 이름
-  const healName = DATA.match.features?.gear ? (it.trait ? traitDisplayName(DATA.gear, it.trait, d.heals[it.ref]?.name ?? '회복') : '회복 아이템') : (d.heals[it.ref]?.name ?? it.ref);
-  return `${healName}${it.amount > 1 ? ` ${it.amount}개` : ''}`;
+  if (it.kind === 'armor') return supply + named(d.armor[it.ref]?.name ?? '조끼');
+  if (it.kind === 'melee') return supply + named(d.melee[it.ref]?.name ?? it.ref);
+  if (it.kind === 'helmet') return supply + named(DATA.gear.helmets[it.ref]?.name ?? it.ref);
+  if (it.kind === 'shoes') return supply + named(DATA.gear.shoes[it.ref]?.name ?? it.ref);
+  const healName = named(d.heals[it.ref]?.name ?? it.ref);
+  return `${supply}${healName}${it.amount > 1 ? ` ${it.amount}개` : ''}`;
 }
 
 // 개발 서버에서만: 자동화 테스트용 핸들

@@ -4,7 +4,7 @@
  */
 import type { AmmoType, GameData } from '../core/data.ts';
 import { FISTS } from '../core/data.ts';
-import { effectsOf, gearSlotOf, healDefOf, magSizeOf, traitDisplayName, type Rarity } from '../core/gear.ts';
+import { effectsOf, healDefOf, magSizeOf, traitDisplayName, type Rarity } from '../core/gear.ts';
 import { describeEffects } from '../core/gear_text.ts';
 import { hitboxConfig } from '../core/hitbox.ts';
 import type { Action, InvRequest, InvSlot, Item } from '../core/match.ts';
@@ -310,13 +310,12 @@ export class Inventory {
     });
   }
 
-  /** 바닥 아이템 이름: 종류만 + '???' (죽어서 떨어진 것은 공개된 이름) */
+  /** 바닥 아이템 이름: RC-104 부터 특성 공개 — 특성이 있으면 그 이름, 없으면 종류 이름 */
   private floorName(it: Item): string {
     const d = this.data;
     const base =
       it.kind === 'weapon' ? d.items.weapons[it.ref]?.name : it.kind === 'melee' ? d.items.melee[it.ref]?.name : it.kind === 'armor' ? '조끼' : it.kind === 'helmet' ? '헬멧' : it.kind === 'shoes' ? '신발' : it.kind === 'heal' ? '회복 아이템' : d.items.ammo[it.ref as AmmoType]?.name;
-    if (it.trait) return traitDisplayName(d.gear, it.trait, base ?? it.ref);
-    const name = gearSlotOf(it.kind, it.ref, FISTS) ? `${base ?? it.ref} ???` : (base ?? it.ref);
+    const name = it.trait ? traitDisplayName(d.gear, it.trait, base ?? it.ref) : (base ?? it.ref);
     return it.supply ? `📦 ${name}` : name;
   }
 }

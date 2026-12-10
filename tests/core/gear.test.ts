@@ -96,17 +96,38 @@ describe('장비 스위치와 바닥 생성 (RC-062)', () => {
   });
 
   it('봇 코드는 숨은 특성을 읽지 않는다 (줍기 전 정체를 봇도 모름)', () => {
-    for (const f of ['src/core/bots.ts', 'src/core/bot_brain.ts']) expect(readFileSync(f, 'utf8')).not.toMatch(/\.traits\b|gearReveals|gearRng/);
+    for (const f of ['src/core/bots.ts', 'src/core/bot_brain.ts']) {
+      const src = readFileSync(f, 'utf8');
+      expect(src).not.toMatch(/\.traits\b|gearReveals|gearRng/);
+      // RC-104: 바닥 아이템의 공개 특성(Item.trait)도 안 읽는다 (B15 — 쓸지는 재학습 때 결정)
+      expect(src).not.toMatch(/\b(it|item|x|best|target|cand)\.trait\b/);
+    }
   });
 
-  it('줍기 전 정체는 통신에 없다 (시작 아이템·스냅숏)', () => {
+  it('바닥 특성은 모두에게 공개 — 시작 아이템의 trait = 판정 원본(m.traits)과 같음 (RC-104)', () => {
     const m = createMatch(5, roster(10, 1), GEAR_ON);
     expect(m.traits.size).toBeGreaterThan(100);
-    expect(m.items.some((it) => 'trait' in it)).toBe(false);
-    const start = JSON.stringify(m.items);
-    expect(start).not.toMatch(/trait|gun\.|melee\./);
+    for (const it of m.items) expect(it.trait).toBe(m.traits.get(it.id));
+    expect(JSON.stringify(m.items)).toMatch(/"trait":"gun\./);
+    // 스냅숏(15Hz)에는 아이템을 싣지 않는다 — 특성은 시작 메시지·itemAdd 로만
     for (let i = 0; i < 60; i++) stepMatch(m, dt);
     expect(JSON.stringify(buildSnapshot(m, drainEvents(m)))).not.toMatch(/gun\.|melee\.\w/);
+  });
+
+  it('특성을 공개해도 탄약 처음 줍기 배율은 바닥에서 생긴 묶음에만 (죽어서 떨어진 묶음은 아님)', () => {
+    const m = landedOn();
+    const me = m.players[0]!;
+    const grab = (id: number, death: boolean): number => {
+      me.ammo.light = 0;
+      m.items.push({ id, kind: 'ammo', ref: 'light', amount: 60, x: 0.5, z: 0, y: 0, trait: 'ammo.discount' });
+      m.traits.set(id, 'ammo.discount');
+      if (death) m.deathDrops.add(id);
+      me.actions.push('pickup');
+      for (let i = 0; i < 20; i++) stepMatch(m, dt);
+      return me.ammo.light;
+    };
+    expect(grab(930, false)).not.toBe(60); // 할인 탄약은 처음 주울 때 수량 배율
+    expect(grab(931, true)).toBe(60);
   });
 });
 
@@ -159,7 +180,7 @@ describe('줍기·떨어뜨리기·공개 (RC-062)', () => {
     expect(drainGearReveals(m)).toEqual([]);
   });
 
-  it('바꾸며 내려놓은 장비는 숨김, 죽어서 떨어진 장비는 공개', () => {
+  it('바꾸며 내려놓은 장비도, 죽어서 떨어진 장비도 특성 공개 (RC-104)', () => {
     const m = landedOn();
     const me = m.players[0]!;
     me.weapons = [{ id: 'pistol', mag: 5, trait: 'gun.kingbat' }, { id: 'smg', mag: 9, trait: 'gun.budget' }];
@@ -170,7 +191,7 @@ describe('줍기·떨어뜨리기·공개 (RC-062)', () => {
     for (let i = 0; i < 20; i++) stepMatch(m, dt);
     drainEvents(m);
     const swapped = m.items.find((i) => i.ref === 'pistol')!;
-    expect(swapped.trait).toBeUndefined();
+    expect(swapped.trait).toBe('gun.kingbat');
     expect(m.traits.get(swapped.id)).toBe('gun.kingbat');
     // 죽음
     m.items = [];

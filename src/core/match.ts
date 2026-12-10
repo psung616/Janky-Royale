@@ -73,11 +73,11 @@ export interface Item {
   /** 놓인 높이 (층 바닥) */
   y: number;
   /**
-   * 공개된 특성 — 죽은 사람이 떨어뜨린 장비만 (gear_design §9 Q2). 바닥에서 생긴 장비·바꾸며 내려놓은 장비의 특성은
-   * 여기가 아니라 Match.traits 에만 둔다 → 통신(start.items·itemAdd)에 섞여 나갈 수 없다 (RC-062)
+   * 특성 — RC-104 부터 바닥 아이템 모두 공개(사용자 결정: 줍기 전에도 이름·특성이 보임, gear_design §8.1).
+   * 서버 판정은 여전히 Match.traits 가 원본이고, 이 칸은 화면 표시용 사본이다. 봇은 읽지 않는다(B15)
    */
   trait?: string;
-  /** UFO 보급상자에서 나온 아이템 (RC-072 — 바닥에 초록 테두리. 정체는 여전히 숨김) */
+  /** UFO 보급상자에서 나온 아이템 (RC-072 — 바닥에 초록 테두리. 특성은 RC-104 부터 공개) */
   supply?: true;
 }
 
@@ -272,8 +272,10 @@ export interface Match {
   players: Player[];
   items: Item[];
   nextItemId: number;
-  /** 아이템 id → 숨은 특성 (RC-062). 아이템 목록과 따로 둬서 통신에 실수로 섞이지 않게 */
+  /** 아이템 id → 특성 (RC-062, 판정 원본 — RC-104 부터 Item.trait 로 공개 사본도 같이) */
   traits: Map<number, string>;
+  /** 죽은 사람이 떨어뜨린 아이템 id (RC-104 — 전엔 Item.trait 유무로 구분. 탄약 처음 줍기 배율에 씀) */
+  deathDrops: Set<number>;
   /** 특성·꾸러미 전용 난수 — m.rng 순서를 바꾸지 않는다 (§1.5) */
   gearRng: Rng;
   /** UFO 보급상자 (RC-072) — 스위치 features.supplyDrop 이 꺼지면 늘 비어 있음 */
@@ -329,8 +331,9 @@ function addItem(m: Match, kind: ItemKind, ref: string, amount: number, x: numbe
   const item: Item = { id: m.nextItemId++, kind, ref, amount, x, z, y };
   if (trait) {
     m.traits.set(item.id, trait);
-    if (reveal) item.trait = trait;
+    item.trait = trait; // 모두에게 공개 (RC-104)
   }
+  if (reveal) m.deathDrops.add(item.id);
   m.items.push(item);
   if (emit) m.events.push({ e: 'itemAdd', item });
   return item;
@@ -341,6 +344,7 @@ function removeItem(m: Match, id: number): void {
   if (i >= 0) {
     m.items.splice(i, 1);
     m.traits.delete(id);
+    m.deathDrops.delete(id);
     m.gunStates.delete(id);
     m.wearStates.delete(id);
     m.events.push({ e: 'itemDel', id });
@@ -423,6 +427,7 @@ function enforceGearRules(m: Match, places: Map<number, Item[]>): void {
     const n = normalTrait(m.data.gear, 'gun', item.ref);
     if (!n) return;
     m.traits.set(item.id, n);
+    item.trait = n;
     item.amount = magSizeOf(m.data.gear, m.data.items.weapons[item.ref]!.mag, n); // 탄창도 정상 크기로
   };
   for (const guns of places.values()) if (!guns.some((x) => rarityOf(m, m.traits.get(x.id)) === 'normal')) toNormal(guns[0]!);
@@ -512,6 +517,7 @@ export function prepareMatch(seed: number, data: GameData): Match {
     items: [],
     nextItemId: 1,
     traits: new Map(),
+    deathDrops: new Set(),
     gearRng: createRng(seed ^ GEAR_RNG_SALT),
     ufos: [],
     dropRng: createRng(seed ^ DROP_RNG_SALT),
@@ -646,7 +652,7 @@ export function nearestItem(m: Match, p: Player, range: number, filter?: (it: It
   return best;
 }
 
-/** 떨어뜨리기. trait = 장비의 특성(따라간다), reveal = 죽어서 떨어뜨린 장비라 특성을 모두에게 공개 (§9 Q2) */
+/** 떨어뜨리기. trait = 장비의 특성(따라간다), reveal = 죽어서 떨어뜨린 장비 (RC-104 부터 특성은 늘 공개 — 이 표시는 탄약 처음 줍기 배율에만, m.deathDrops) */
 function dropNear(m: Match, p: Player, kind: ItemKind, ref: string, amount: number, trait?: string | null, reveal = false): Item {
   const s = m.data.match.player.dropScatter;
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -759,7 +765,7 @@ function takeItem(m: Match, p: Player, it: Item): void {
       const cur = p.slot === 2 ? null : p.slot;
       const slotIdx: 0 | 1 = cur !== null && !p.weapons[cur] ? cur : !p.weapons[0] ? 0 : !p.weapons[1] ? 1 : (cur ?? 0);
       const old = p.weapons[slotIdx];
-      if (old) dropGun(m, p, old, false); // 바꾸며 내려놓은 장비는 계속 숨김
+      if (old) dropGun(m, p, old, false); // 바꾸며 내려놓은 장비 (특성은 Item.trait 로 공개 — RC-104)
       p.weapons[slotIdx] = trait || m.gunStates.has(it.id) ? initGunState(m, p, { id: it.ref, mag: it.amount, ...(trait ? { trait } : {}) }, it.id) : { id: it.ref, mag: it.amount };
       p.slot = slotIdx;
       p.reloadLeft = 0;
@@ -767,7 +773,7 @@ function takeItem(m: Match, p: Player, it: Item): void {
       break;
     }
     case 'ammo':
-      addAmmo(m, p, it.ref as AmmoType, it.amount, trait, !it.trait && !m.wearStates.has(it.id));
+      addAmmo(m, p, it.ref as AmmoType, it.amount, trait, !m.deathDrops.has(it.id) && !m.wearStates.has(it.id));
       break;
     case 'armor': {
       if (gearOn(m)) {
@@ -844,7 +850,7 @@ function takeNearbyAmmo(m: Match, p: Player, gun: Item): void {
   const reachY = m.data.match.player.pickupHeight;
   for (const a of m.items.filter((x) => x.kind === 'ammo' && x.ref === ammo && Math.abs(x.y - gun.y) <= reachY && (x.x - gun.x) ** 2 + (x.z - gun.z) ** 2 <= r * r)) {
     const t = m.traits.get(a.id);
-    addAmmo(m, p, ammo, a.amount, t, !a.trait && !m.wearStates.has(a.id));
+    addAmmo(m, p, ammo, a.amount, t, !m.deathDrops.has(a.id) && !m.wearStates.has(a.id));
     removeItem(m, a.id);
     if (t && !p.bot) m.gearReveals.push({ to: p.id, kind: 'ammo', ref: ammo, trait: t });
   }
@@ -983,7 +989,7 @@ export function botInv(m: Match, p: Player, r: InvRequest): number | null {
 }
 
 /**
- * 가방 요청 처리 (F 단계, gear_design §8.3): 버린 장비는 '바꾸며 내려놓은 장비'처럼 정체를 숨긴 채 바닥에 (효과 상태는 아이템에 맡김).
+ * 가방 요청 처리 (F 단계, gear_design §8.3): 버린 장비는 '바꾸며 내려놓은 장비'처럼 특성을 단 채 바닥에 (효과 상태는 아이템에 맡김, 특성은 RC-104 부터 모두에게 공개).
  * 줍거나 회복하는 중이면 무시
  */
 function applyInv(m: Match, p: Player, r: InvRequest): void {
@@ -1099,7 +1105,7 @@ function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: str
   // 킬하면 장전끝
   if (kw && killer !== victim && gunFx(m, kw).refillOnKill) kw.mag = magSizeOf(m.data.gear, m.data.items.weapons[kw.id]!.mag, kw.trait);
   // 소지품을 그 자리에 떨어뜨린다
-  // 죽어서 떨어진 장비는 특성 공개 (§9 Q2)
+  // 죽어서 떨어진 장비 (특성은 RC-104 부터 늘 공개 — reveal 은 m.deathDrops 표시)
   for (const w of victim.weapons) if (w) dropGun(m, victim, w, true);
   dropAmmo(m, victim);
   const healBase = Object.keys(m.data.items.heals)[0]!;

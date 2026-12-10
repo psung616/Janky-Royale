@@ -58,7 +58,7 @@ function arena(on = true): { m: Match; me: Player } {
 }
 
 describe('가방 요청 (RC-070)', () => {
-  it('버린 장비는 정체를 숨긴 채 바닥에 (특성은 Match.traits 에만)', () => {
+  it('버린 장비는 특성을 단 채 바닥에 (RC-104 — 공개)', () => {
     const { m, me } = arena();
     me.weapons[0] = { id: 'rifle', mag: 10, trait: 'gun.budget' };
     me.helmet = 'helmet';
@@ -69,7 +69,7 @@ describe('가방 요청 (RC-070)', () => {
     expect(me.weapons[0]).toBeNull();
     expect(me.helmet).toBeNull();
     const gun = m.items.find((i) => i.kind === 'weapon')!;
-    expect(gun.trait).toBeUndefined();
+    expect(gun.trait).toBe('gun.budget');
     expect(m.traits.get(gun.id)).toBe('gun.budget');
     expect(gun.amount).toBe(10);
     expect(drainEvents(m).filter((e) => e.e === 'drop').length).toBe(2);
@@ -123,13 +123,13 @@ describe('가방 요청 (RC-070)', () => {
     expect(me.ammoQ.light).toEqual(['ammo.discount']);
   });
 
-  it('병맛 회복을 버리면 숨긴 채, 줍는 사람은 다시 정체를 받는다', () => {
+  it('병맛 회복을 버리면 특성을 단 채, 줍는 사람은 다시 정체를 받는다', () => {
     const { m, me } = arena();
     me.heals['heal.panacea'] = 2;
     queueInv(me, { op: 'drop', slot: 'heal:heal.panacea' });
     stepMatch(m, dt);
     const it = m.items.find((i) => i.kind === 'heal')!;
-    expect(it.trait).toBeUndefined();
+    expect(it.trait).toBe('heal.panacea');
     expect(m.traits.get(it.id)).toBe('heal.panacea');
     expect(it.amount).toBe(2);
     expect(me.heals['heal.panacea']).toBe(0);

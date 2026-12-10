@@ -94,8 +94,8 @@ describe('UFO 보급상자 (RC-072)', () => {
     expect(guns.length).toBe(1);
     const gt = m.traits.get(guns[0]!.id);
     expect(gt && ['rare', 'alien']).toContain(DATA.gear.traits[gt!]!.rarity);
-    // 정체는 바닥 아이템에 안 실린다 (주운 사람에게만)
-    expect(guns[0]!.trait).toBeUndefined();
+    // 바닥 특성은 공개 (RC-104)
+    expect(guns[0]!.trait).toBe(gt);
     const ammo = got.filter((i) => i.kind === 'ammo');
     expect(ammo.length).toBe(sd.ammoPacks);
     expect(ammo.every((i) => i.ref === DATA.items.weapons[guns[0]!.ref]!.ammo)).toBe(true);

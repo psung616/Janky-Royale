@@ -99,7 +99,7 @@ describe('조끼 (RC-065)', () => {
     pick(m, foe, 'armor', 'vest1', 'vest.normal');
     expect(foe.armor).toBe('vest1');
     const old = m.items.find((i) => i.kind === 'armor')!;
-    expect(old.trait).toBeUndefined();
+    expect(old.trait).toBe('vest.normal_heavy'); // 바닥 특성 공개 (RC-104)
     expect(m.traits.get(old.id)).toBe('vest.normal_heavy');
   });
 
