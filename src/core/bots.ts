@@ -12,7 +12,7 @@ import { botValueOf, effectsOf } from './gear.ts';
 import { buildingAt, hasLineOfSight, terrainAt, type MapData } from './map.ts';
 import type { InvSlot, Item, Match, Player } from './match.ts';
 import { poseDims, posturesOn, POSE_CROUCH, POSE_PRONE, POSE_STAND, type Pose } from './posture.ts';
-import { aliveCount, botInv, currentWeapon, gearOn, heldMelee, nearestItem, usableHeal } from './match.ts';
+import { aliveCount, botInv, currentWeapon, gearOn, heldMelee, nearestItem, usableHeal, vehKind } from './match.ts';
 
 export interface BotBrain {
   thinkLeft: number;
@@ -610,6 +610,35 @@ function ufoGoal(m: Match, p: Player): { x: number; z: number } | null {
   return null;
 }
 
+/**
+ * 다가오는 차 피하기 (RC-087, bots B20): 움직이는 차의 진행 방향 앞 range m 안에 있고 옆 거리가
+ * 차 반지름 + 사람 반지름 + margin 보다 가까우면, 차 길에서 벗어나는 옆 방향(이미 정확히 가운데면 차 오른쪽).
+ * 규칙만 — 난수·두뇌 입력 없음. 피할 차가 없으면 null
+ */
+export function dodgeVehicle(m: Match, p: Player): { x: number; z: number } | null {
+  const vd = m.data.bots.vehicleDodge;
+  if (!vd || m.vehicles.length === 0) return null;
+  const pr = m.data.match.player.radius;
+  let best: { x: number; z: number } | null = null;
+  let bestAhead = Infinity;
+  for (const v of m.vehicles) {
+    if (Math.abs(v.speed) < vd.minSpeed || v.hp <= 0) continue;
+    const dir = v.speed > 0 ? 1 : -1;
+    const fx = Math.sin(v.yaw) * dir;
+    const fz = Math.cos(v.yaw) * dir;
+    const rx = p.x - v.x;
+    const rz = p.z - v.z;
+    const ahead = rx * fx + rz * fz;
+    if (ahead < 0 || ahead > vd.range || ahead >= bestAhead) continue;
+    const side = rx * fz - rz * fx; // + = 차 진행 방향의 오른쪽
+    if (Math.abs(side) >= vehKind(m, v).radius + pr + vd.margin) continue;
+    const s = side >= 0 ? 1 : -1;
+    best = { x: fz * s, z: -fx * s };
+    bestAhead = ahead;
+  }
+  return best;
+}
+
 export function thinkBot(m: Match, p: Player, dt: number): void {
   const b = p.brain;
   if (!b) return;
@@ -652,6 +681,12 @@ export function thinkBot(m: Match, p: Player, dt: number): void {
     inp.mx = dx / d;
     inp.mz = dz / d;
     inp.yaw = Math.atan2(dx, dz);
+  }
+  const dodge = dodgeVehicle(m, p);
+  if (dodge) {
+    inp.mx = dodge.x;
+    inp.mz = dodge.z;
+    inp.yaw = Math.atan2(dodge.x, dodge.z);
   }
 
   const reaction = m.data.bots.reactionSec * b.reactScale;
@@ -699,5 +734,6 @@ export function thinkBot(m: Match, p: Player, dt: number): void {
   } else {
     inp.sprint = d > 6;
   }
-  if (b.pose !== POSE_STAND) inp.sprint = false; // 달리면 일어선다 (resolvePose)
+  if (dodge) inp.sprint = true; // 차를 피할 땐 일어나 달린다
+  else if (b.pose !== POSE_STAND) inp.sprint = false; // 달리면 일어선다 (resolvePose)
 }

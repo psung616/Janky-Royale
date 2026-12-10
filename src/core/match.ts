@@ -1515,6 +1515,8 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
     return;
   }
 
+  // 탄 채로 끊긴 사람을 이어받은 봇은 내린다 (RC-087 — 봇은 운전 안 함). 내릴 자리가 없으면 다음 틱에 다시
+  if (p.bot && p.vehicle !== null) leaveVehicle(m, p, true);
   const healing = p.healLeft > 0;
   // 차에 탄 사람 (RC-085): 걷지 않고 자리 자세. 위치는 stepVehicles 가 자리에 맞춘다
   const veh = p.vehicle !== null ? vehicleOf(m, p.vehicle) : null;
@@ -1988,7 +1990,7 @@ function stepVehicles(m: Match, dt: number): void {
     const k = vehKind(m, v);
     const dId = v.seats[0];
     const driver = dId !== null && dId !== undefined ? playerById(m, dId) : null;
-    const drive = driver && driver.life === 'ground' && driver.healLeft <= 0;
+    const drive = driver && driver.life === 'ground' && driver.healLeft <= 0 && !driver.bot; // 못 내린 봇은 몰지 않음 (RC-087)
     const res = stepVehicle(v, drive ? driver.input.mx : 0, drive ? driver.input.mz : 0, m.map, k, dt);
     if (res.crash > k.crashMinSpeed) damageVehicle(m, v, (res.crash - k.crashMinSpeed) * k.crashDamagePerMs, null);
     if (v.hp <= 0) continue;

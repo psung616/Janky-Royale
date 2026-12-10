@@ -2,7 +2,7 @@
 
 > 이 영역을 건드리는 작업은 시작 전에 이 문서를 끝까지 읽고, 작업 브리핑(`docs/process/orchestration.md` §2)에 "알려진 이슈" 중 해당하는 것을 적는다.
 > 작업이 끝나면 새로 알게 된 문제·상태를 §5 에 **덧붙인다**(지우지 말고 날짜와 함께).
-> 마지막 갱신: 2026-12-10 (RC-085 병맛 차량 V1a — A26)
+> 마지막 갱신: 2026-12-10 (RC-087 병맛 차량 V1c — A26)
 
 ## 1. 한 줄 요약
 `/admin` 은 게임과 분리된 관리자 페이지다. 환경변수 관리자 계정 하나로 로그인하고, `data/*.json` 설정을 화면에서 고쳐 **다음 경기부터** 적용하며, 바꾼 설정은 **GitHub main 에 커밋**해 보관한다(D-017). 봇 두뇌 들여다보기·조정, GitHub Actions 무료 학습(D-018), 회원 목록·비밀번호 초기화(RC-040)도 여기서 한다.
@@ -71,7 +71,7 @@
 | A23 | **임시 관리자 계정(RC-075, 사용자 지시 2026-12-10)**: 배포에 `ADMIN_ID`·`ADMIN_PASSWORD` 가 없으면 `server/admin/auth.ts` TEMP_ADMIN(아이디 admin, 비밀번호는 sha256 만 코드에 — 원문은 사용자에게 대화로 전달)으로 켜짐. 회원 계정과 별개라 회원은 어드민에 못 들어옴. 로그인 화면에 경고 | **비밀번호가 4자리라 사실상 공개**(공개 저장소의 해시는 즉시 풀림, 테스트에도 원문) — 누구나 설정을 바꾸고 회원 탭(이메일)을 볼 수 있음. 또 GITHUB_TOKEN 이 없어 저장은 메모리(saveMode memory) → 서버가 잠들거나 재배포되면 사라지고 재배포 값은 저장 불가 | 👤 Render 환경변수(ADMIN_ID·ADMIN_PASSWORD·GITHUB_TOKEN)를 넣으면 임시 계정은 자동으로 꺼짐 |
 | A24 | **무료 서버 설정(RC-080)**: `match.botBudget`(서버 전체 살아 있는 봇 목표 70)·`minRoomBots`(20)·`maxRooms` 2 — 모두 live(다음 경기부터). 봇 수는 새 경기를 시작하는 순간 다른 방 봇 수로 정해지고 경기 중에는 바뀌지 않음 | 방 2개가 거의 동시에 시작하면 둘째 방은 봇 21명 정도(20~49) | 성질 |
 | A25 | **지형 설정(RC-082)**: `match.features.terrain`·`match.map.terrain.*`(섬 만들기 › 지형, 라벨 `schema.ts`) — 화면도 같은 섬을 만들므로 deploy 범위(`settings_scope.ts` match 기본값) | 어드민에서 켜고 재배포가 끝나기 전에 경기가 열리면 서버는 지형, 화면은 평지로 예측해 발 높이·낙하산이 크게 어긋남(A14 와 같은 성질, 정도가 큼) | 성질 — 켤 땐 경기 없는 때 저장해 재배포까지 기다릴 것 |
-| A26 | **차량 설정(RC-085)**: `match.features.vehicles`·`match.vehicles.*`(카트 수치) — 아직 `schema.ts` 라벨 없음(V1c). 화면 예측(V1b)이 같은 수치를 쓰므로 deploy 범위(`settings_scope.ts` match 기본값 그대로) | 라벨 없이 원래 키 이름으로 보임 | 열림 — V1c 에 라벨 |
+| A26 | **차량 설정(RC-085)**: `match.features.vehicles`·`match.vehicles.*`(카트 수치) — 아직 `schema.ts` 라벨 없음(V1c). 화면 예측(V1b)이 같은 수치를 쓰므로 deploy 범위(`settings_scope.ts` match 기본값 그대로) | RC-087 에 라벨(차 종류 수치는 `kinds.*`, `bots.vehicleDodge` 도) | 해결(RC-087) |
 
 ## 6. 검증 방법 (이 영역을 바꿨을 때)
 1. `npm run check` — 특히 `tests/server/admin.test.ts`·`auth.test.ts`

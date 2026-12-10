@@ -79,11 +79,19 @@ function renderRow(file: SettingFile, path: string[], initial: Json, rows: (() =
   let sync: (v: Json | undefined) => void;
 
   if (Array.isArray(initial)) {
-    // 숫자 몇 개짜리 배열 (예: [최소, 최대])
+    // 숫자 몇 개짜리 배열 (예: [최소, 최대]) — 글자 배열(예: 뒷자리 총 id)은 글자 칸 (RC-087)
+    const text = initial.some((x) => typeof x === 'string');
     const inputs = initial.map((_, i) => {
-      const inp = h('input', { type: 'number', step: 'any', class: 'num small', 'aria-label': `${label} ${i + 1}` });
+      const inp = h('input', { type: text ? 'text' : 'number', ...(text ? {} : { step: 'any' }), class: 'num small', 'aria-label': `${label} ${i + 1}` });
       inp.addEventListener('input', () => {
         const arr = structuredClone(getAt(st.draft![file], path)) as Json[];
+        if (text) {
+          if (inp.value.trim() !== '') {
+            arr[i] = inp.value.trim();
+            set(arr);
+          }
+          return;
+        }
         const n = Number(inp.value);
         if (inp.value !== '' && Number.isFinite(n)) {
           arr[i] = n;
@@ -93,7 +101,7 @@ function renderRow(file: SettingFile, path: string[], initial: Json, rows: (() =
       control.append(inp);
       return inp;
     });
-    sync = (v) => (v as number[] | undefined)?.forEach((x, i) => {
+    sync = (v) => (v as Json[] | undefined)?.forEach((x, i) => {
       if (document.activeElement !== inputs[i]) inputs[i]!.value = String(x);
     });
   } else if (typeof initial === 'boolean') {

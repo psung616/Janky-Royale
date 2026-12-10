@@ -6,6 +6,11 @@
   "settleSec": 0.8,
   "settleAimMul": 3,
   "meleeTapSec": 0.25,
+  "vehicleDodge": {
+    "range": 10,
+    "minSpeed": 4,
+    "margin": 1
+  },
   "lootSearchRange": 45,
   "healBelowHp": 55,
   "jumpWindow": [

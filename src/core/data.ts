@@ -230,6 +230,8 @@ export interface BotsConfig {
   settleAimMul?: number;
   /** 봇의 주먹·근접 클릭 간격(초, 반응 배율이 곱해짐). 없거나 0 이면 누르고 있기 (RC-073, bots B12) */
   meleeTapSec?: number;
+  /** 다가오는 차 피하기 (RC-087, bots B20): 앞 range m 안·속도 minSpeed 이상인 차의 길(차 반지름 + 사람 반지름 + margin) 위면 옆으로 달림 */
+  vehicleDodge?: { range: number; minSpeed: number; margin: number };
   lootSearchRange: number;
   healBelowHp: number;
   jumpWindow: [number, number];
@@ -431,6 +433,8 @@ export function validateData(d: GameData): string[] {
   if (!(d.bots.brainShare >= 0 && d.bots.brainShare <= 1)) errors.push('bots.brainShare 는 0~1');
   if (!(d.bots.skillAimSpread >= 0 && d.bots.skillAimSpread < 1)) errors.push('bots.skillAimSpread 는 0 이상 1 미만');
   if (d.bots.meleeTapSec !== undefined && !(d.bots.meleeTapSec >= 0 && d.bots.meleeTapSec <= 2)) errors.push('bots.meleeTapSec 는 0~2');
+  const vd = d.bots.vehicleDodge;
+  if (vd && !(vd.range >= 0 && vd.range <= 60 && vd.minSpeed >= 0 && vd.minSpeed <= 40 && vd.margin >= 0 && vd.margin <= 5)) errors.push('bots.vehicleDodge: 거리 0~60, 최소 속도 0~40, 여유 0~5');
   if (d.brain) errors.push(...validateNet(d.brain));
   errors.push(...validateTuning(d.bots.brainTuning));
   errors.push(...validateTypes(d.bots.types, d.typeBrains ?? {}));

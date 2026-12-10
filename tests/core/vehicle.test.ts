@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DATA, validateData, type GameData } from '../../src/core/data.ts';
 import { generateMap, groundHeight, isBlocked, terrainAt, type MapData } from '../../src/core/map.ts';
+import { dodgeVehicle, thinkBot } from '../../src/core/bots.ts';
 import { createMatch, drainEvents, stepMatch, type Match, type Player, type Vehicle } from '../../src/core/match.ts';
 import { rayVehicle, seatPos, stepVehicle, type VehicleBody } from '../../src/core/vehicle.ts';
 import { buildSnapshot, selfState, VEH_FIELDS, vehicleList } from '../../src/core/protocol.ts';
@@ -500,5 +501,66 @@ describe('데이터 검사 (RC-085)', () => {
     expect(errs).toContain('없는 총 nope');
     expect(errs).toContain('bulletMul');
     expect(validateData(DATA)).toEqual([]);
+  });
+});
+
+describe('봇·마무리 (RC-087 V1c)', () => {
+  it('봇은 달려오는 차의 길 위에 있으면 길 밖 옆으로 피한다', () => {
+    const { m, ps, v } = game(1);
+    const p = ps[0]!;
+    v.speed = 8;
+    v.yaw = 0; // 앞 = +z
+    p.x = v.x + 0.3;
+    p.z = v.z + 5;
+    expect(dodgeVehicle(m, p)).toEqual({ x: 1, z: -0 });
+    p.x = v.x - 0.3;
+    expect(dodgeVehicle(m, p)!.x).toBe(-1);
+    p.z = v.z - 5; // 뒤
+    expect(dodgeVehicle(m, p)).toBeNull();
+    p.z = v.z + 5;
+    p.x = v.x + 3; // 길 밖 (0.75 + 반지름 + 1 보다 멂)
+    expect(dodgeVehicle(m, p)).toBeNull();
+    p.x = v.x;
+    p.z = v.z + 15; // 너무 멂
+    expect(dodgeVehicle(m, p)).toBeNull();
+    p.z = v.z + 5;
+    v.speed = 2; // 느림
+    expect(dodgeVehicle(m, p)).toBeNull();
+    v.speed = -4; // 후진 중이면 뒤가 앞
+    p.z = v.z - 3;
+    expect(dodgeVehicle(m, p)).not.toBeNull();
+  });
+
+  it('thinkBot 이 피하는 방향으로 달린다', () => {
+    const roster = [{ name: 'b', bot: true }, { name: 'x', bot: false }, { name: 'y', bot: false }];
+    const m = createMatch(5, roster, data(true));
+    const p = m.players[0]!;
+    const spot = openSpot(m.map, 25);
+    Object.assign(p, { life: 'ground', alt: 0, vy: 0, x: spot.x + 0.2, z: spot.z + 4 });
+    const v = m.vehicles[0]!;
+    m.vehicles = [v];
+    Object.assign(v, { x: spot.x, z: spot.z, y: 0, yaw: 0, speed: 8 });
+    m.phase = 'playing';
+    thinkBot(m, p, dt);
+    expect(p.input.mx).toBeCloseTo(1, 9);
+    expect(p.input.mz).toBeCloseTo(0, 9);
+    expect(p.input.sprint).toBe(true);
+  });
+
+  it('탄 채로 끊겨 봇이 이어받으면 내린다', () => {
+    const { m, ps, v } = game(1);
+    const p = ps[0]!;
+    enter(m, p, v);
+    expect(p.vehicle).toBe(v.id);
+    p.bot = true;
+    tick(m);
+    expect(p.vehicle).toBeNull();
+    expect(v.seats.every((s) => s === null)).toBe(true);
+  });
+
+  it('봇 차 피하기 설정 검사', () => {
+    const d = structuredClone(DATA) as GameData;
+    d.bots.vehicleDodge = { range: -1, minSpeed: 4, margin: 1 };
+    expect(validateData(d).join('\n')).toContain('bots.vehicleDodge');
   });
 });
