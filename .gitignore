@@ -8,3 +8,4 @@ dist/
 !.env.example
 .neon
 training/ppo/runs/
+__pycache__/
