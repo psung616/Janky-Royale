@@ -212,6 +212,8 @@ def main() -> None:
     ap.add_argument("--clip", type=float, default=0.2)
     ap.add_argument("--ent", type=float, default=0.0, help="엔트로피 보너스 — 0.2초마다 다시 고르므로 무작위가 커지면 싸우다 도망가다를 반복해 학습이 흐려짐")
     ap.add_argument("--kl", type=float, default=0.02, help="이만큼 넘게 바뀌면 그 반복 업데이트 멈춤")
+    ap.add_argument("--anchor", type=float, default=0.0,
+                    help="출발 두뇌에 붙잡아 두는 세기: 손실 += anchor × KL(출발 두뇌 ‖ 지금 두뇌) — 순위가 좋은 기존 판단에서 멀리 흐르지 않게(RC-112)")
     ap.add_argument("--gamma", type=float, default=0.995)
     ap.add_argument("--lam", type=float, default=0.95)
     ap.add_argument("--seed", type=int, default=1)
@@ -230,13 +232,16 @@ def main() -> None:
         if k not in REWARD:
             raise SystemExit(f"모르는 보상 {k} (있는 것: {', '.join(REWARD)})")
         REWARD[k] = float(v)
-    print(f"[보상] {REWARD}", flush=True)
+    print(f"[보상] {REWARD} · γ {args.gamma} · 앵커 {args.anchor} · 순위 조건 {args.max_place_drop}", flush=True)
     torch.manual_seed(args.seed)
     torch.set_num_threads(max(1, (os.cpu_count() or 4) - args.workers))
     RUN_DIR.mkdir(parents=True, exist_ok=True)
     template = load_brain(ROOT / args.start)
     obs_n = len(template["inputs"])
     actor = Actor(template)
+    anchor_net = Actor(template)  # 출발 두뇌 그대로(학습 안 함) — --anchor 용
+    for prm in anchor_net.parameters():
+        prm.requires_grad_(False)
     critic = nn.Sequential(nn.Linear(obs_n, 64), nn.Tanh(), nn.Linear(64, 64), nn.Tanh(), nn.Linear(64, 1))
     opt_a = torch.optim.Adam(actor.parameters(), lr=args.lr)
     opt_c = torch.optim.Adam(critic.parameters(), lr=args.vlr)
@@ -298,6 +303,11 @@ def main() -> None:
                     ploss = -torch.min(ratio * a, torch.clamp(ratio, 1 - args.clip, 1 + args.clip) * a).mean()
                     ent = dist.entropy().mean()
                     loss = ploss - args.ent * ent
+                    if args.anchor > 0:
+                        with torch.no_grad():
+                            p0 = torch.softmax(anchor_net(o), dim=1)
+                        akl = (p0 * (torch.log(p0 + 1e-8) - torch.log_softmax(logits, dim=1))).sum(1).mean()
+                        loss = loss + args.anchor * akl
                     opt_a.zero_grad()
                     loss.backward()
                     nn.utils.clip_grad_norm_(actor.parameters(), 0.5)
