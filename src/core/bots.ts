@@ -54,6 +54,8 @@ export interface BotBrain {
   lastAction: number;
   /** 학습 스크립트용: 생각할 때마다 (상황, 고른 행동)을 넘긴다. 게임에선 null */
   trace: ((obs: number[], action: number) => void) | null;
+  /** 강화학습(PPO, RC-109)용: 두뇌 대신 행동을 고른다(확률로 뽑기). 게임에선 null — 두뇌 봇에만 쓴다 */
+  policy: ((obs: number[]) => number) | null;
   /** 지금 원하는 자세 (RC-073 두뇌 행동 crouch·prone, 다른 행동이면 서기) */
   pose: Pose;
   /** 봇이 판단해서 버린 아이템 번호 — 다시 줍지 않는다 (RC-073) */
@@ -154,6 +156,7 @@ export function createBrain(m: Match, p: Player): BotBrain {
     lastHp: p.hp,
     lastAction: ACT.roam,
     trace: null,
+    policy: null,
     pose: POSE_STAND,
     rejected: new Set(),
     wearSnap: '',
@@ -590,7 +593,7 @@ function think(m: Match, p: Player, b: BotBrain): void {
 
   if (b.net) {
     const obs = observe(m, p, b, enemy);
-    const act = decideTuned(b.net, obs, b.tuning, b.persona);
+    const act = b.policy ? b.policy(obs) : decideTuned(b.net, obs, b.tuning, b.persona);
     b.trace?.(obs, act);
     b.lastAction = brainThink(m, p, b, enemy, act);
   } else {
