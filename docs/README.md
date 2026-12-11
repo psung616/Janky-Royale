@@ -11,6 +11,7 @@
 | `process/` | 세션 운영·배포·작업 절차 | `HANDOFF.md`, `DEPLOY.md`, `orchestration.md`(브리핑·독립 검증 절차, RC-052) |
 | `areas/` | 영역별 지식(이력·성능 기록·현재 상태·알려진 이슈·검증 방법) — 작업 전 필독 | `bots.md`(봇 두뇌·학습), `admin.md`(어드민) |
 | `qa/` | 품질 | `QA_PLAN.md` |
+| (맨 위) | 소개용 기술 문서 | `ai_bots.md`(AI 봇 — 신경망·학습 방법 3가지 비교·실패 분석, RC-110) |
 | `/data` (루트) | 밸런스·콘텐츠 수치 JSON | `data/README.md` |
 
 ## 문서 우선순위 (충돌 시)

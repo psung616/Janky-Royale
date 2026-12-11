@@ -9,6 +9,20 @@
 - 접속하면 로딩 화면 → 전장 그림 인트로 → 이름 입력 순서
 - 버전 **v0.5** (2026-12-07) — 변경 이력은 [`docs/requirements/CHANGES.md`](docs/requirements/CHANGES.md)
 
+## 🧠 AI 봇 — 직접 학습시킨 신경망
+
+봇은 0.2초마다 상황을 숫자 35개로 바꿔 **직접 짠 신경망(MLP 35 → 32 → 32 → 10)** 에 넣고 행동 10가지 중 하나를 고른다. 추론은 라이브러리 없이 TypeScript 로 구현했고(판단 1회 약 1.2μs) 서버와 브라우저가 같은 코드를 쓴다. 학습 방법 세 가지를 같은 기준(처음 보는 경기에서 두뇌 봇 반·규칙 봇 반)으로 비교했다.
+
+| 학습 방법 | 구현 | 결과 |
+|---|---|---|
+| **지도학습** (규칙 봇 따라 하기, 교차 엔트로피 + Adam) | 순수 TS 역전파 | ✅ **지금 게임의 두뇌** — 처음 보는 24판: 점수 1.083 vs 규칙 봇 0.875, 평균 순위 24.4 vs 26.6, 판당 처치 0.98 vs 0.69 |
+| **유전 알고리즘** (가우시안 변이·교차, 150세대) | Node 작업자 스레드 | ❌ 탈락 — 50명 경기의 운(잡음)이 점수 차이보다 커서 도망·돌격 쪽으로 흐름 |
+| **강화학습 PPO** (GAE·클립·가치망) | Python + PyTorch ↔ Node 게임 규칙 다리 | 🔬 구현·실험 3회 — 지금 두뇌와 차이가 잡음 수준(+2.6%)이라 아직 채택 안 함 |
+
+- 점수 함정("보이면 도망" 77%), 평가 잡음, 함수 보존 확장(입력을 늘릴 때 가중치 0 열 덧붙이기) 등 실패와 원인 분석: **[`docs/ai_bots.md`](docs/ai_bots.md)**
+- 게임 안에서 보기: 회원 메인 화면 → **🧠 AI 연구소** 탭 — 실제 경기 상황을 넣고 막대를 움직이면 봇의 행동 확률과 신경망 신호가 바로 바뀐다
+- 직접 돌려 보기: `npm run bench:bots -- 24` (지금 두뇌 vs 규칙 봇) · `npm run train:bots` (지도학습 + 진화) · `python training/ppo/train.py` (PPO)
+
 ---
 
 ## 새 PC 에서 시작하기 (5분)
@@ -90,7 +104,8 @@ data/          밸런스·콘텐츠 수치 JSON (코드에 숫자 금지)
 src/core/      순수 게임 로직 — 서버와 브라우저가 같은 코드 (DOM·Node API 금지)
 src/client/    브라우저: three.js 장면, HUD, 입력, 네트워크, 효과음
 server/        Node WebSocket 서버 (방 하나, 30Hz 틱)
-scripts/       dev 실행, 봇 시뮬, 연기 테스트
+scripts/       dev 실행, 봇 시뮬·학습, 연기 테스트
+training/ppo/  봇 PPO 강화학습 (Python + PyTorch, 개발 PC 도구)
 tests/core/    Vitest
 docs/          기획·설계·결정·작업·이력 문서 (아래)
 ```
@@ -101,6 +116,7 @@ docs/          기획·설계·결정·작업·이력 문서 (아래)
 |---|---|
 | [`CLAUDE.md`](CLAUDE.md) | Claude Code 작업 지침 (세션마다 자동 로드) |
 | [`docs/process/HANDOFF.md`](docs/process/HANDOFF.md) | **이어서 작업할 때 먼저 읽기** — 현재 상태·다음 할 일·함정 |
+| [`docs/ai_bots.md`](docs/ai_bots.md) | **AI 봇** — 신경망 구조, 지도학습·유전 알고리즘·PPO 비교, 실패와 원인 분석 |
 | [`docs/game/GDD.md`](docs/game/GDD.md) | 게임 기획 |
 | [`docs/governance/`](docs/governance/) | 절대 원칙(PRINCIPLES), 확정된 기술 결정(DECISIONS) |
 | [`docs/requirements/`](docs/requirements/) | 작업 목록(TASKS), 변경 이력(CHANGES, `RC-NNN`) |

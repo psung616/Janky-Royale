@@ -284,18 +284,7 @@ export function metaFor(path: string[]): FieldMeta | undefined {
 }
 
 /** 두뇌 행동 이름 (화면용) */
-export const ACTION_LABELS: Record<string, string> = {
-  fight: '교전',
-  charge: '돌격',
-  flee: '후퇴',
-  loot: '루팅',
-  zone: '자기장 이동',
-  heal: '회복',
-  reload: '장전',
-  roam: '배회',
-  crouch: '앉아서 싸우기',
-  prone: '엎드려 버티기',
-};
+export { ACTION_LABELS } from './action_labels.ts';
 
 export const ACTION_HELP: Record<string, string> = {
   fight: '거리를 유지하며 좌우로 움직이고 쏜다',

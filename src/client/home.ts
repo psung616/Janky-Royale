@@ -1,6 +1,6 @@
 /**
  * 로그인한 회원의 메인 화면 (전체 화면, RC-022).
- * 맨 위 가로 막대: 왼쪽에 게임 이름. 그 아래 왼쪽 사이드바: 맨 위 GAME START(노란색 강조) · 가운데 상점 · 맨 아래 설정·내 계정.
+ * 맨 위 가로 막대: 왼쪽에 게임 이름. 그 아래 왼쪽 사이드바: 맨 위 GAME START(노란색 강조) · 가운데 상점·AI 연구소(RC-110) · 맨 아래 설정·내 계정.
  * 오른쪽 칸에 고른 탭(상점·설정·내 계정)을 그린다. 처음엔 상점.
  */
 import type { AccountProfile } from '../core/account.ts';
@@ -11,9 +11,10 @@ import { bindCrosshairControls, crosshairControlsHtml } from './crosshair.ts';
 import { bindFullscreenControls, fsOffered, fullscreenButtonLabel, fullscreenControlsHtml, onFullscreenChange, toggleFullscreen } from './fullscreen.ts';
 import { bindCameraControls, bindFxControls, bindGfxControls, bindSensControls, cameraControlsHtml, fxControlsHtml, gfxControlsHtml, sensControlsHtml } from './settings.ts';
 import { coinText, earnHelp, mountShop } from './shop.ts';
+import { mountAiLab } from './ai_lab.ts';
 import { GAME_TITLE } from '../branding.ts';
 
-export type HomeTab = 'shop' | 'settings' | 'account';
+export type HomeTab = 'shop' | 'ai' | 'settings' | 'account';
 
 export interface HomeOptions {
   /** GAME START: 서버 접속 → 대기실 */
@@ -52,6 +53,7 @@ export function showHome(root: HTMLElement, opts: HomeOptions): void {
         ${opts.error ? `<p class="error side-error">${escapeHtml(opts.error)}</p>` : ''}
         <nav class="side-mid">
           <button type="button" class="side-tab" data-tab="shop"><i>🛒</i><span>상점</span></button>
+          <button type="button" class="side-tab" data-tab="ai"><i>🧠</i><span>AI 연구소</span></button>
         </nav>
         <nav class="side-bottom">
           <button type="button" class="side-tab" data-tab="settings"><i>⚙️</i><span>설정</span></button>
@@ -69,6 +71,7 @@ export function showHome(root: HTMLElement, opts: HomeOptions): void {
     clearPane();
     for (const b of root.querySelectorAll<HTMLButtonElement>('.side-tab')) b.classList.toggle('on', b.dataset.tab === tab);
     if (tab === 'shop') cleanup = mountShop(pane);
+    else if (tab === 'ai') cleanup = mountAiLab(pane);
     else if (tab === 'settings') renderSettings(pane, opts);
     else renderAccount(pane, opts);
   };
