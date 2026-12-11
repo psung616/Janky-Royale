@@ -157,7 +157,8 @@ describe('두뇌 봇 경기', () => {
     const none: GameData = { ...DATA, brain: net, bots: { ...DATA.bots, brainShare: 0 } };
     const m0 = createMatch(1, bots(20), none);
     expect(m0.players.every((p) => !usesBrain(m0, p) && p.brain!.net === null)).toBe(true);
-    const all: GameData = { ...DATA, brain: net, bots: { ...DATA.bots, brainShare: 1 } };
+    // 유형 두뇌(RC-111 공격형 PPO)는 따로 — 여기서는 기본 두뇌만 본다
+    const all: GameData = { ...DATA, brain: net, typeBrains: {}, bots: { ...DATA.bots, brainShare: 1 } };
     const m1 = createMatch(1, bots(20), all);
     expect(m1.players.every((p) => p.brain!.net === net)).toBe(true);
     const empty: GameData = { ...DATA, brain: null };

@@ -26,9 +26,9 @@ const SLIDERS: { key: string; label: string; enemyOnly?: boolean }[] = [
 const METHODS: { name: string; tag: string; on: boolean; text: string }[] = [
   {
     name: '지도학습 (따라 하기)',
-    tag: '지금 사용 중',
+    tag: '사용 중 — 균형형·생존형 봇 (70%)',
     on: true,
-    text: '규칙으로 움직이는 봇이 상황마다 고른 행동을 정답으로 삼아, 신경망이 같은 판단을 하도록 교차 엔트로피를 줄였습니다(Adam). 지금 게임의 두뇌가 이 결과입니다.',
+    text: '규칙으로 움직이는 봇이 상황마다 고른 행동을 정답으로 삼아, 신경망이 같은 판단을 하도록 교차 엔트로피를 줄였습니다(Adam). 기본 두뇌가 이 결과이고, 균형형·생존형 봇이 씁니다.',
   },
   {
     name: '유전 알고리즘 (진화)',
@@ -38,9 +38,9 @@ const METHODS: { name: string; tag: string; on: boolean; text: string }[] = [
   },
   {
     name: '강화학습 PPO (PyTorch)',
-    tag: '구현·실험 — 아직 채택 안 함',
-    on: false,
-    text: '봇이 직접 경기하며 준 피해·처치·오래 살아남기를 보상으로 받아 정책을 고치는 PPO 를 구현했습니다(Node 가 진짜 게임 규칙으로 경기를 돌리고 Python 이 학습). 3번 학습했지만 처음 보는 경기에서 지금 두뇌와 차이가 잡음 수준(+2.6%)이라 아직 바꾸지 않았습니다.',
+    tag: '사용 중 — 공격형 봇 (30%)',
+    on: true,
+    text: '봇이 직접 경기하며 받은 보상으로 정책을 고치는 PPO 를 구현했습니다(Node 가 진짜 게임 규칙으로 경기를 돌리고 Python 이 학습). 보상은 평가 점수(순위·처치·피해)를 시간에 나눈 것. 기본 두뇌에서 출발해 300반복(경기 약 3,600판) 학습한 두뇌가 처음 보는 48판에서 점수 1.108 vs 0.991·판당 처치 1.06 vs 0.86 으로 이겼지만 평균 순위는 26.9 vs 25.2 로 나빠져(더 공격적), 공격형 봇에만 채택했습니다(순위는 규칙 봇보다도 나쁨). PPO 학습 5번 중 4번은 채택하지 않았습니다.',
   },
 ];
 
@@ -51,7 +51,8 @@ const HISTORY: [string, string][] = [
   ['RC-036', '첫 두뇌 — 상황 27개 → 행동 8종. 1차 학습은 순위 위주 점수라 "보이면 도망"만 배워 실패, 처치·피해 비중을 올려 2차에 채택'],
   ['RC-073', '장비·자세 입력을 더해 상황 33개 → 행동 10종(앉아서 싸우기·엎드려 버티기), 50명 경기로 다시 학습'],
   ['RC-108', '숨은 적 기억 입력 2개(마지막 본 자리까지 거리·지난 시간) → 35개. 아직 가중치 0 — 쫓아가기는 규칙'],
-  ['RC-109', 'PPO 강화학습 도구(Python+PyTorch) 구현, 첫 실험 3회'],
+  ['RC-109', 'PPO 강화학습 도구(Python+PyTorch) 구현, 첫 실험 3회 — 차이가 잡음 수준이라 채택 안 함'],
+  ['RC-111', 'PPO 보상을 평가 점수와 같게 바꾸고 300반복 학습 → 공격형 봇(30%) 두뇌로 채택. 실제 게임 구성에서 공격형 점수 0.990 → 1.206, 판당 처치 0.93 → 1.19'],
 ];
 
 function paramCount(net: BrainNet): number {
@@ -65,8 +66,18 @@ function softmax(v: number[]): number[] {
   return e.map((x) => x / s);
 }
 
+/** 체험에서 고를 수 있는 두뇌 — 기본(지도학습)과 공격형 유형 두뇌(PPO, RC-111) */
+function brainChoices(): { id: string; label: string; net: BrainNet }[] {
+  const out: { id: string; label: string; net: BrainNet }[] = [];
+  if (DATA.brain) out.push({ id: 'base', label: '기본 두뇌 (지도학습)', net: DATA.brain });
+  const ag = DATA.typeBrains.aggressive;
+  if (ag) out.push({ id: 'aggressive', label: '공격형 두뇌 (PPO 강화학습)', net: ag });
+  return out;
+}
+
 export function mountAiLab(pane: HTMLElement): () => void {
-  const net = DATA.brain;
+  const choices = brainChoices();
+  let net: BrainNet | null = choices[0]?.net ?? null;
   const sizes = net ? [net.layers[0]!.inSize, ...net.layers.map((L) => L.outSize)] : [];
   pane.innerHTML = `
     <div class="ai-lab">
@@ -83,6 +94,7 @@ export function mountAiLab(pane: HTMLElement): () => void {
       </section>
       <section class="card ai-try">
         <h3>두뇌 체험 — 실제 경기의 상황을 넣어 보기</h3>
+        <div class="ai-brains" role="group" aria-label="두뇌">${choices.map((c, i) => `<button type="button" class="ai-bb${i === 0 ? ' on' : ''}" data-b="${c.id}">${escapeHtml(c.label)}</button>`).join('')}</div>
         <div class="ai-scen" role="group" aria-label="상황"></div>
         <p class="note ai-scen-note"></p>
         <div class="ai-body">
@@ -102,7 +114,7 @@ export function mountAiLab(pane: HTMLElement): () => void {
         <p class="note">비교 기준: 학습에 쓰지 않은 경기에서 두뇌 봇 반·규칙 봇 반으로 싸워 순위·처치·피해를 합친 점수. 지금 두뇌보다 확실히 나을 때만 바꿉니다.</p>
       </section>
       <section class="card">
-        <h3>성능 — 처음 보는 ${BENCH.games}판, 두뇌 봇 vs 규칙 봇</h3>
+        <h3>성능 — 처음 보는 ${BENCH.games}판, 기본 두뇌 봇 vs 규칙 봇</h3>
         <table class="ai-table">
           <thead><tr><th></th><th>점수</th><th>평균 순위</th><th>판당 처치</th><th>우승</th></tr></thead>
           <tbody>
@@ -110,7 +122,7 @@ export function mountAiLab(pane: HTMLElement): () => void {
             <tr><th>규칙 봇</th><td>${BENCH.rule.score.toFixed(3)}</td><td>${BENCH.rule.place}</td><td>${BENCH.rule.kills}</td><td>${BENCH.rule.wins}판</td></tr>
           </tbody>
         </table>
-        <p class="note">50명 경기(장비·보급상자 켬), 2026-12-11 측정. 순위는 낮을수록 좋음.</p>
+        <p class="note">50명 경기(장비·보급상자 켬), 2026-12-11 측정. 순위는 낮을수록 좋음. 공격형 PPO 두뇌는 같은 방식 bench 에서 점수 1.131 · 순위 26.8 · 처치 1.10 (그 판의 규칙 봇 순위 24.2 — 점수·처치는 높고 순위는 나쁨).</p>
       </section>
       <section class="card">
         <h3>학습 이력</h3>
@@ -162,7 +174,7 @@ export function mountAiLab(pane: HTMLElement): () => void {
     for (const b of scenEl.querySelectorAll<HTMLButtonElement>('.ai-sb')) b.classList.toggle('on', b.dataset.i === String(i));
     scenNote.textContent =
       s.id === 'lost'
-        ? '실제 경기에서 봇이 겪은 상황입니다. 숨은 적을 기억하는 입력 2개는 아직 학습 전(가중치 0)이라 두뇌는 다른 행동을 고르고, 마지막 본 자리로 쫓아가는 것은 규칙이 합니다(RC-108).'
+        ? '실제 경기에서 봇이 겪은 상황입니다. 기본 두뇌는 숨은 적을 기억하는 입력 2개가 아직 가중치 0 이라 다른 행동을 고릅니다(공격형 PPO 두뇌는 학습 중 이 입력도 받았습니다). 고른 행동이 돌아다니기·교전·돌격이면 마지막 본 자리로 쫓아가는 것은 규칙이 합니다(RC-108).'
         : `실제 경기(시드 ${SAMPLES.seed})에서 봇이 겪은 상황 그대로입니다. 아래 막대를 움직여 숫자 몇 개를 바꿔 보세요.`;
     syncSliders();
     update();
@@ -180,6 +192,14 @@ export function mountAiLab(pane: HTMLElement): () => void {
     drawNet(canvas, net!, obs, outs, best);
   }
 
+  pane.querySelector('.ai-brains')?.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.ai-bb');
+    const c = b && choices.find((x) => x.id === b.dataset.b);
+    if (!c) return;
+    net = c.net;
+    for (const x of pane.querySelectorAll<HTMLButtonElement>('.ai-bb')) x.classList.toggle('on', x === b);
+    update();
+  });
   scenEl.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.ai-sb');
     if (b) setScenario(Number(b.dataset.i));

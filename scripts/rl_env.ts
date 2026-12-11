@@ -25,6 +25,8 @@ interface RewardCfg {
   death: number;
   /** 내가 살아 있는 동안 다른 사람이 한 명 빠질 때마다 — 순위 보상을 시간에 나눠 준 것. n 으로 나눠 쓴다 */
   survive: number;
+  /** 0 이 아니면(켜고 끄기만) 처치·생존 보상에 성격 무게를 곱한다 — botScore 와 같게: 생존 × (0.5 + 신중함), 처치 × (0.5 + 공격성) */
+  persona?: number;
   /** 자기장 밖에서 생각할 때마다(음수) */
   outside: number;
 }
@@ -116,10 +118,11 @@ function rollout(brainFile: string, seed: number, out: string, rw: RewardCfg): R
     let r = 0;
     r += rw.damage * (p.damageDealt - t.dmg);
     r += rw.hurt * Math.max(0, t.hp - p.hp);
-    r += rw.kill * (p.kills - t.kills);
+    const pw = rw.persona ? p.brain!.persona : null;
+    r += rw.kill * (pw ? 0.5 + pw.aggression : 1) * (p.kills - t.kills);
     // 내가 빠진 것은 빼고 센다
     const gone = t.alive - nowAlive - (p.life === 'dead' && !t.done ? 1 : 0);
-    r += surviveEach * Math.max(0, gone);
+    r += surviveEach * (pw ? 0.5 + pw.caution : 1) * Math.max(0, gone);
     t.open[OBS + 2]! += r;
     t.dmg = p.damageDealt;
     t.hp = p.hp;

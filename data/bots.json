@@ -43,11 +43,7 @@
       "name": "공격형",
       "share": 0.3,
       "tuning": {
-        "actionBias": {
-          "fight": 3,
-          "charge": 1,
-          "flee": -1
-        }
+        "actionBias": {}
       },
       "goal": {
         "placement": 0.2,

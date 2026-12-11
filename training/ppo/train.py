@@ -30,7 +30,11 @@ ROOT = Path(__file__).resolve().parents[2]
 RUN_DIR = ROOT / "training" / "ppo" / "runs"
 
 # 보상 무게 — rl_env.ts RewardCfg (hurt·death·outside 는 음수)
-REWARD = {"damage": 0.01, "hurt": -0.005, "kill": 0.5, "death": -0.5, "survive": 4.0, "outside": -0.02}
+# 기본(RC-111) = 평가 점수 botScore 를 시간에 나눈 것: 한 판 보상의 합(할인 없이) = 그 봇의 botScore
+#   순위 점수 (n−순위)/(n−1) = 내가 빠지기 전에 탈락한 인원/(n−1) → 남이 빠질 때마다 0.4×(0.5+신중함)/(n−1)
+#   처치 0.4×(0.5+공격성) · 준 피해 0.004/1 · 받은 피해·죽음·자기장 밖 벌점 없음(순위 점수에 이미 들어 있음)
+# RC-109 첫 실험의 손으로 정한 보상: --reward damage=0.01 --reward hurt=-0.005 --reward kill=0.5 --reward death=-0.5 --reward survive=4 --reward outside=-0.02 --reward persona=0
+REWARD = {"damage": 0.004, "hurt": 0.0, "kill": 0.4, "death": 0.0, "survive": 0.4, "outside": 0.0, "persona": 1.0}
 
 
 # ---------------------------------------------------------------- Node 작업자
@@ -214,6 +218,8 @@ def main() -> None:
     ap.add_argument("--start", default="data/bot_brain.json")
     ap.add_argument("--out", default="data/bot_brain.json")
     ap.add_argument("--no-save", action="store_true")
+    ap.add_argument("--max-place-drop", type=float, default=0.5,
+                    help="평균 순위가 출발점보다 이만큼 넘게 나빠진 후보는 점수가 높아도 고르지 않음 — 처치만 노리고 일찍 죽는 두뇌 방지(RC-073 1차·RC-111 run4)")
     ap.add_argument("--reward", action="append", default=[], help="보상 무게 바꾸기 예: --reward survive=3")
     args = ap.parse_args()
     if hasattr(sys.stdout, "reconfigure"):
@@ -317,8 +323,9 @@ def main() -> None:
                 cp = RUN_DIR / f"eval_{it}.json"
                 write_brain(cp, cand)
                 e = evaluate(pool, cp, eval_seeds)
-                better = e["brain"] > best["score"]
-                print(f"   ↳ 평가 {fmt_eval(e)}{'  ★ 지금까지 최고' if better else ''}", flush=True)
+                place_ok = e["place"] <= base["place"] + args.max_place_drop
+                better = place_ok and e["brain"] > best["score"]
+                print(f"   ↳ 평가 {fmt_eval(e)}{'  ★ 지금까지 최고' if better else ''}{'' if place_ok else '  — 순위가 출발점보다 나빠 제외'}", flush=True)
                 if better:
                     best = {"score": e["brain"], "iter": it, "eval": e, "brain": cand}
 

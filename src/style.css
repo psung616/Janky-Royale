@@ -977,3 +977,6 @@ body:not(.gear-on) #touch .t-bag { display: none; }
   .ai-sl { grid-template-columns: 84px 1fr 48px; }
   .ai-bars li { grid-template-columns: 84px 1fr 36px; }
 }
+.ai-brains { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.ai-bb { padding: 8px 14px; border-radius: 10px; border: 1px solid var(--ui-line); background: rgba(255,255,255,.04); color: #e6edf2; font-size: 14px; font-weight: 700; cursor: pointer; }
+.ai-bb.on { background: #ffc531; border-color: #ffc531; color: #241a10; }
