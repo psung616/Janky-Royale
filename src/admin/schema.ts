@@ -229,6 +229,7 @@ const M: Record<string, FieldMeta> = {
   // ---------- 봇 ----------
   'bots.thinkInterval': { label: '생각 간격', unit: '초', min: 0.05, max: 2, step: 0.05, help: '짧을수록 빠르게 판단(서버 부담 조금 늘어남)' },
   'bots.viewRange': { label: '시야 거리', unit: 'm', min: 5, max: 200, step: 1 },
+  'bots.chaseMemorySec': { label: '숨은 적 기억', unit: '초', min: 0, max: 30, step: 0.5, help: '적이 시야에서 사라져도 이 시간 동안 마지막 본 자리로 찾아감 (RC-108). 0 = 기억 안 함' },
   'bots.reactionSec': { label: '반응 시간', unit: '초', min: 0, max: 3, step: 0.05, help: '적을 본 뒤 쏘기까지. 클수록 쉬움' },
   'bots.aimErrorRad': { label: '조준 오차', unit: 'rad', min: 0, max: 0.6, step: 0.01, help: '클수록 덜 맞힘 = 쉬움' },
   'bots.meleeTapSec': { label: '근접 클릭 간격', unit: '초', min: 0, max: 1, step: 0.05, help: '봇이 주먹·근접 무기를 사람처럼 연타하는 간격(실력에 따라 ×0.5~1.5). 0 = 누르고 있기(0.45초마다) — RC-073' },
@@ -346,6 +347,8 @@ export const INPUT_LABELS: Record<string, string> = {
   moveSpeed: '장비 이동 배율',
   myPose: '내 자세',
   enemyPose: '적 자세',
+  memDist: '마지막 본 적까지 거리',
+  memAge: '적을 놓친 뒤 지난 시간',
 };
 
 /** 학습 목표 설명 (봇 유형·학습 탭) */

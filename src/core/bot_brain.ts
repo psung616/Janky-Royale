@@ -41,6 +41,9 @@ export const BRAIN_INPUTS = [
   'moveSpeed',
   'myPose',
   'enemyPose',
+  // RC-108: 마지막으로 본 적의 기억 (숨은 적 찾아가기)
+  'memDist',
+  'memAge',
 ] as const;
 
 /** 출력(행동) 순서. 실행은 bots.ts 가 맡는다 */

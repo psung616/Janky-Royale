@@ -1,6 +1,7 @@
 {
   "thinkInterval": 0.2,
   "viewRange": 55,
+  "chaseMemorySec": 8,
   "reactionSec": 0.45,
   "aimErrorRad": 0.11,
   "settleSec": 0.8,

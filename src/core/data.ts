@@ -225,6 +225,8 @@ export interface ItemsConfig {
 export interface BotsConfig {
   thinkInterval: number;
   viewRange: number;
+  /** 시야에서 사라진 적을 기억하는 시간(초, RC-108) — 0 이면 기억 안 함 */
+  chaseMemorySec?: number;
   reactionSec: number;
   aimErrorRad: number;
   /** 총을 새로 들거나 새 적을 볼 때 조준이 자리 잡는 시간(초)과 처음 조준 오차 배율 (RC-058) */
@@ -439,6 +441,7 @@ export function validateData(d: GameData): string[] {
   if (!(d.bots.brainShare >= 0 && d.bots.brainShare <= 1)) errors.push('bots.brainShare 는 0~1');
   if (!(d.bots.skillAimSpread >= 0 && d.bots.skillAimSpread < 1)) errors.push('bots.skillAimSpread 는 0 이상 1 미만');
   if (d.bots.meleeTapSec !== undefined && !(d.bots.meleeTapSec >= 0 && d.bots.meleeTapSec <= 2)) errors.push('bots.meleeTapSec 는 0~2');
+  if (d.bots.chaseMemorySec !== undefined && !(d.bots.chaseMemorySec >= 0 && d.bots.chaseMemorySec <= 60)) errors.push('bots.chaseMemorySec 는 0~60');
   const vd = d.bots.vehicleDodge;
   if (vd && !(vd.range >= 0 && vd.range <= 60 && vd.minSpeed >= 0 && vd.minSpeed <= 40 && vd.margin >= 0 && vd.margin <= 5)) errors.push('bots.vehicleDodge: 거리 0~60, 최소 속도 0~40, 여유 0~5');
   if (d.brain) errors.push(...validateNet(d.brain));

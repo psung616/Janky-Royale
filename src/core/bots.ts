@@ -23,6 +23,8 @@ export interface BotBrain {
   tz: number;
   enemy: number | null;
   seenFor: number;
+  /** 마지막으로 본 적 (RC-108 — 숨어도 chaseMemorySec 동안 그 자리로 찾아간다). null = 기억 없음 */
+  mem: { id: number; x: number; z: number; t: number } | null;
   /** 조준이 자리 잡은 시간(초): 총을 새로 들거나 새 적을 보면 0 부터 (RC-058) */
   settleT: number;
   /** 마지막으로 든 총 id (바뀌면 settleT = 0) */
@@ -133,6 +135,7 @@ export function createBrain(m: Match, p: Player): BotBrain {
     tz: land.z,
     enemy: null,
     seenFor: 0,
+    mem: null,
     settleT: 0,
     settleGun: null,
     aimErr: 0,
@@ -246,6 +249,17 @@ function gearHabits(m: Match, p: Player, b: BotBrain, enemy: Player | null): voi
 /** 맨손·근접 무기로 덤벼드는 거리 */
 const CHARGE_RANGE = 14;
 
+/** 기억을 따라가는 행동 — 줍기·자기장·회복·도망·장전·자세는 기억보다 먼저 (RC-108) */
+const CHASE_ACTS = new Set<number>([ACT.roam, ACT.fight, ACT.charge]);
+
+/** 오래됐거나(chaseMemorySec), 그 자리에 왔거나(3m), 상대가 땅에 없으면 기억을 지운다 */
+function forgetStale(m: Match, p: Player, b: BotBrain): void {
+  const mem = b.mem;
+  if (!mem) return;
+  const o = m.players[mem.id - 1];
+  if (m.time - mem.t > (m.data.bots.chaseMemorySec ?? 0) || !o || o.life !== 'ground' || Math.hypot(mem.x - p.x, mem.z - p.z) < 3) b.mem = null;
+}
+
 function findEnemy(m: Match, p: Player, range: number): Player | null {
   let best: Player | null = null;
   let bestD = range * range;
@@ -344,6 +358,9 @@ export function observe(m: Match, p: Player, b: BotBrain, enemy: Player | null):
     clamp(moveSpeed / 1.5, 0, 1),
     p.pose / 2,
     enemy ? enemy.pose / 2 : 0,
+    // RC-108 기억: 마지막 본 자리까지 거리(시야 거리로 나눔, 없으면 1)·지난 시간(chaseMemorySec 로 나눔, 없으면 1)
+    !enemy && b.mem ? clamp(dist(b.mem.x, b.mem.z, p.x, p.z) / cfg.viewRange, 0, 1) : enemy ? 0 : 1,
+    !enemy && b.mem ? clamp((m.time - b.mem.t) / Math.max(cfg.chaseMemorySec ?? 1, 1e-6), 0, 1) : enemy ? 0 : 1,
   ];
 }
 
@@ -560,9 +577,11 @@ function think(m: Match, p: Player, b: BotBrain): void {
       b.settleT = 0;
     }
     b.enemy = enemy.id;
+    b.mem = { id: enemy.id, x: enemy.x, z: enemy.z, t: m.time };
   } else {
     b.enemy = null;
     b.seenFor = 0;
+    forgetStale(m, p, b);
   }
   b.aimErr = (rng.next() * 2 - 1) * cfg.aimErrorRad * b.aimScale;
   if (rng.next() < 0.25) b.strafe = -b.strafe;
@@ -581,6 +600,12 @@ function think(m: Match, p: Player, b: BotBrain): void {
     b.lastAction = act;
   }
   b.lastHp = p.hp;
+  // 기억 (RC-108, playtest_fix_plan §1): 적이 숨으면 다른 데로 가 버리던 것 → 돌아다니기·싸우기·돌격을 고른 봇은(돌아다니기는 아래 UFO 목표가 우선) 마지막 본 자리로
+  // 쏠 수 있는 총이 있을 때만 — 맨손으로 쫓아가 마주치면 도망치는 반대 반복이 생김(벤치에서 적이 보일 때 도망 42% → 77%)
+  if (!enemy && b.mem && CHASE_ACTS.has(b.lastAction) && usableGunSlot(m, p) !== null) {
+    b.tx = b.mem.x;
+    b.tz = b.mem.z;
+  }
   // UFO 보급상자 (RC-072 §11.4): 적이 없고 줍거나 돌아다니는 중이면, 가깝고(botRange) 체력이 넉넉할 때(botMinHp) 착지 지점으로
   if (!enemy && (b.lastAction === ACT.loot || b.lastAction === ACT.roam)) {
     const u = ufoGoal(m, p);
