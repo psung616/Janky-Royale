@@ -254,8 +254,9 @@ export class Input {
   }
 
   get sprint(): boolean {
-    // 터치 막대를 끝까지 민 달리기는 앉거나 엎드려 있으면 무시 — 휴대폰에서도 자세를 유지한 채 움직이게 (RC-054). 일어서려면 같은 버튼·점프
-    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || (this.touchSprint && this.pose === 0);
+    // 앉거나 엎드려 있으면 달리기 무시 — 터치 막대(RC-054)도, 누르고 있는 Shift 도(RC-116: 달리다 C·Z 를 누르면 바로 앉기·엎드리기).
+    // 다시 달리려면 Shift 를 새로 누르거나(press 가 일어서기) 같은 자세 키를 한 번 더
+    return this.pose === 0 && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint);
   }
 
   takeActions(): Action[] {
