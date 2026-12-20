@@ -77,6 +77,7 @@ const M: Record<string, FieldMeta> = {
   'match.player.aimModes.adsSpread': { label: '조준 탄 퍼짐 배율', unit: '배', min: 0, max: 1, step: 0.05, help: '우클릭을 짧게 눌러 켠 조준(가늠쇠) (RC-103)' },
   'match.player.aimModes.shoulderMove': { label: '견착 이동 속도 배율', unit: '배', min: 0.2, max: 1, step: 0.05, help: '화면 예측도 같은 값 (RC-103)' },
   'match.player.aimModes.settleSec': { label: '견착·조준 퍼짐 적용까지', unit: '초', min: 0, max: 1, step: 0.05, help: '견착·조준을 이만큼 유지해야 좁은 퍼짐 적용 — 쏘는 순간에만 조준을 보내는 조작 막기 (RC-105). 이동 배율은 바로' },
+  'match.player.humanSpreadMul': { label: '사람 탄 퍼짐 배율', unit: '배', min: 0, max: 1, step: 0.05, help: '사람이 쏠 때만 모든 탄 퍼짐에 곱함 (RC-115). 봇은 그대로. 1 = 줄이지 않음, 0 = 퍼짐 없음. 재배포 없이 다음 경기부터' },
   'match.player.aimAssist.enabled': { label: '조준 보조 켜기', help: '사람 화면에서만 — 총을 들고 조준점을 적 근처로 가져가면 끌림·감속 (RC-114). 서버 판정·봇은 그대로, 재배포 없이 다음 대기실부터' },
   'match.player.aimAssist.pullRate': { label: '조준 보조 끌림 빠르기', unit: '/초', min: 0, max: 30, step: 0.5, help: '클수록 적 쪽으로 빨리 붙음. 0 = 끌림 없음(감속만)' },
   'match.player.aimAssist.radiusDeg': { label: '조준 보조 범위 각', unit: '°', min: 0, max: 20, step: 0.5, help: '조준점에서 이 각도 안의 적만 끈다. 클수록 멀리서도 붙음' },

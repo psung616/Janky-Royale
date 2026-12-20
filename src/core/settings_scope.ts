@@ -40,6 +40,8 @@ export function scopeOf(file: SettingFile, path: readonly string[]): Scope {
       if (a === 'audio') return 'live';
       // 조준 보조도 화면이 /api/status 로 받는다 (RC-114) → 재배포 없이 다음 대기실부터
       if (a === 'player' && b === 'aimAssist') return 'live';
+      // 사람 탄 퍼짐 배율은 서버 사격 판정만 읽는다 (RC-115)
+      if (a === 'player' && b === 'humanSpreadMul') return 'live';
       // UFO 보급상자 설정은 서버만 읽는다 — 화면은 'ufo' 이벤트의 시각(t0~t3)만 보고 그린다 (RC-072)
       if (a === 'supplyDrop') return 'live';
       if (a === 'zone' && b !== 'startRadius') return 'live';

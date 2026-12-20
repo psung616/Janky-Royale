@@ -178,6 +178,8 @@ export interface MatchConfig {
     aimModes?: { shoulderSpread: number; adsSpread: number; shoulderMove: number; adsMove: number; settleSec?: number };
     /** 조준 보조 (RC-114): 사람 화면에서만 — 조준점을 적 근처로 가져가면 끌림·감속. 화면은 /api/status 로 받음(live) */
     aimAssist?: AimAssistConfig;
+    /** 사람 탄 퍼짐 배율 (RC-115): 사람이 쏠 때만 모든 퍼짐에 곱함(봇은 그대로). 0~1, 서버만 읽음(live) */
+    humanSpreadMul?: number;
     /** 줍는 데 걸리는 시간(초)과 그동안 이동 속도 배율 (RC-058) */
     pickupSec?: number;
     pickupMoveMul?: number;
@@ -364,6 +366,8 @@ export function validateData(d: GameData): string[] {
   errors.push(...validatePostures(d.match.player.postures));
   errors.push(...validateHitbox(d.match.player.hitbox));
   errors.push(...validateAimAssist(d.match.player.aimAssist));
+  const hsm = d.match.player.humanSpreadMul;
+  if (hsm !== undefined && !(typeof hsm === 'number' && hsm >= 0 && hsm <= 1)) errors.push('match.player.humanSpreadMul: 0~1');
   const lc = d.match.lagComp;
   if (lc && !(lc.maxRewindSec >= 0 && lc.interpSec >= 0 && lc.slackSec >= 0 && lc.historySec >= lc.maxRewindSec)) errors.push('match.lagComp: 0 이상, historySec ≥ maxRewindSec');
   if (lc?.interpMaxSec !== undefined && !(lc.interpMaxSec >= lc.interpSec && lc.interpMaxSec <= 1)) errors.push('match.lagComp.interpMaxSec: interpSec 이상 1 이하');

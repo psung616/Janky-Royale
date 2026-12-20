@@ -210,6 +210,7 @@
     "pickupRange": 2.4,
     "pickupSec": 0.25,
     "aimModes": { "shoulderSpread": 0.6, "adsSpread": 0.35, "shoulderMove": 0.85, "adsMove": 0.6, "settleSec": 0.2 },
+    "humanSpreadMul": 0.5,
     "aimAssist": { "enabled": true, "pullRate": 4, "radiusDeg": 4, "maxRangeM": 120, "slowdown": 0.45, "slowRadiusM": 0.45, "adsMul": 1.5, "mobileMul": 1.6 },
     "pickupMoveMul": 0.4,
     "strafeSpeedMul": 0.85,

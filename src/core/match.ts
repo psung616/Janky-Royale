@@ -5,7 +5,7 @@
  */
 import { FISTS, type AmmoType, type GameData } from './data.ts';
 import { generateMap, raycast, rayCylinder, isBlocked, hasLineOfSight, groundHeight, terrainAt, type MapData } from './map.ts';
-import { aimModeMods, aimSpreadMode, stepBody, type LifeState } from './movement.ts';
+import { aimModeMods, aimSpreadMode, humanSpreadMulOf, stepBody, type LifeState } from './movement.ts';
 import { bodyCapsules, BROAD_HEIGHT, BROAD_RADIUS, hitboxConfig, PART_HEAD, PART_KEYS, PART_TORSO, rayBody, type Capsule, type Part } from './hitbox.ts';
 import { poseChangeSec, poseDims, posturesOn, resolvePose, POSE_STAND, type Pose } from './posture.ts';
 import { createRng, weightedPick, type Rng } from './rng.ts';
@@ -1362,8 +1362,8 @@ function fire(m: Match, p: Player): void {
   const myPose = poseDims(cfg, p.pose);
   const oy = p.alt + myPose.eye;
   const oz = p.z;
-  // 앉으면 ×0.8, 엎드리면 ×0.6 (RC-054) · 견착 ×0.6, 조준 ×0.35 (RC-103 사격 방식)
-  const spread = def.spread * myPose.spreadMul * aimModeMods(cfg, aimSpreadMode(cfg, p.ads, m.time - p.aimSince)).spreadMul * e.spreadMul * a.spreadMul * (1 + (w.bloom ?? 0));
+  // 앉으면 ×0.8, 엎드리면 ×0.6 (RC-054) · 견착 ×0.6, 조준 ×0.35 (RC-103 사격 방식) · 사람만 ×humanSpreadMul (RC-115, 난수 호출 수는 그대로)
+  const spread = def.spread * myPose.spreadMul * aimModeMods(cfg, aimSpreadMode(cfg, p.ads, m.time - p.aimSince)).spreadMul * e.spreadMul * a.spreadMul * (1 + (w.bloom ?? 0)) * humanSpreadMulOf(cfg, p.bot);
   if (e.bloomPerShot > 0) w.bloom = Math.min(3, (w.bloom ?? 0) + e.bloomPerShot);
   const hb = hitboxConfig(cfg);
   const rewind = rewindFor(m, p);

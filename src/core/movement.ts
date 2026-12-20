@@ -66,6 +66,14 @@ export function aimModeMods(cfg: MatchConfig['player'], ads: number): { spreadMu
 }
 
 /**
+ * 사람 탄 퍼짐 배율 (RC-115): 사람이 쏠 때만 곱한다(봇은 1 — 봇 sim·두뇌 그대로). 없으면 1.
+ * 서버 fire 만 쓴다(화면은 퍼짐을 읽지 않음) → 어드민에서 재배포 없이
+ */
+export function humanSpreadMulOf(cfg: MatchConfig['player'], bot: boolean): number {
+  return bot ? 1 : (cfg.humanSpreadMul ?? 1);
+}
+
+/**
  * 퍼짐에 쓸 사격 방식 (RC-105): 견착·조준을 settleSec 넘게 유지했을 때만 그 방식, 아니면 그냥 쏘기.
  * heldSec = 견착·조준(0 아님)을 이어서 유지한 시간. 쏘는 틱에만 조준을 보내는 조작 클라이언트를 막는다
  */
