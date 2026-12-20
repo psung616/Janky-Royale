@@ -14,6 +14,7 @@ import typeBrainsJson from '../../data/bot_type_brains.json' with { type: 'json'
 import { validateBgm } from './music_catalog.ts';
 import { validatePostures, type PostureConfig } from './posture.ts';
 import { validateHitbox, type HitboxConfig } from './hitbox.ts';
+import { validateAimAssist, type AimAssistConfig } from './aim_assist.ts';
 import { loadNet, validateNet, validateTuning, validateTypes, type BotType, type BrainNet, type BrainTuning, type TrainingConfig } from './bot_brain.ts';
 
 export type AmmoType = 'light' | 'heavy' | 'shell';
@@ -175,6 +176,8 @@ export interface MatchConfig {
     healingSpeed: number;
     /** 사격 방식 (RC-103): 견착(우클릭 누름)·조준(우클릭 짧게 토글)의 탄 퍼짐·이동 배율. 조준은 달리기 불가 */
     aimModes?: { shoulderSpread: number; adsSpread: number; shoulderMove: number; adsMove: number; settleSec?: number };
+    /** 조준 보조 (RC-114): 사람 화면에서만 — 조준점을 적 근처로 가져가면 끌림·감속. 화면은 /api/status 로 받음(live) */
+    aimAssist?: AimAssistConfig;
     /** 줍는 데 걸리는 시간(초)과 그동안 이동 속도 배율 (RC-058) */
     pickupSec?: number;
     pickupMoveMul?: number;
@@ -360,6 +363,7 @@ export function validateData(d: GameData): string[] {
   errors.push(...validateBgm(d.match.audio?.bgm));
   errors.push(...validatePostures(d.match.player.postures));
   errors.push(...validateHitbox(d.match.player.hitbox));
+  errors.push(...validateAimAssist(d.match.player.aimAssist));
   const lc = d.match.lagComp;
   if (lc && !(lc.maxRewindSec >= 0 && lc.interpSec >= 0 && lc.slackSec >= 0 && lc.historySec >= lc.maxRewindSec)) errors.push('match.lagComp: 0 이상, historySec ≥ maxRewindSec');
   if (lc?.interpMaxSec !== undefined && !(lc.interpMaxSec >= lc.interpSec && lc.interpMaxSec <= 1)) errors.push('match.lagComp.interpMaxSec: interpSec 이상 1 이하');

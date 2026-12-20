@@ -25,7 +25,7 @@ import { clientInfo, isTouch, registerServiceWorker } from './platform.ts';
 import { bindFullscreenControls, enterAutoFullscreen, fsOffered, fullscreenControlsHtml, isFullscreen, onFullscreenChange, toggleFullscreen } from './fullscreen.ts';
 import { TouchControls } from './touch.ts';
 import { applyCrosshair, bindCrosshairControls, crosshairControlsHtml, onCrosshairChange } from './crosshair.ts';
-import { bindCameraControls, bindFxControls, bindGfxControls, bindSensControls, cameraControlsHtml, cameraSettings, fxControlsHtml, fxSettings, gfxControlsHtml, gfxSettings, keyLabel, onFxChange, sensControlsHtml, setFx, SHOULDER_TOGGLE } from './settings.ts';
+import { bindCameraControls, bindFxControls, bindGfxControls, bindSensControls, cameraControlsHtml, cameraSettings, fxControlsHtml, fxSettings, gfxControlsHtml, gfxSettings, keyLabel, onFxChange, sensControlsHtml, setFx, aimAssistSetting, SHOULDER_TOGGLE } from './settings.ts';
 import { MusicPlayer } from './music.ts';
 import { cleanBgm, type BgmPage } from '../core/music_catalog.ts';
 import { MAX_NAME, randomNickname } from './nickname.ts';
@@ -33,6 +33,7 @@ import { NEWS } from './news.ts';
 import { hitAngle, stepLength, STREAK_WINDOW, surfaceAt } from './feedback.ts';
 import { CAMERA } from './camera_config.ts';
 import { aimAt } from './camera_rig.ts';
+import { aimAssistStep, cleanAimAssist, pickAimTarget, type AimAssistConfig, type AimCandidate } from '../core/aim_assist.ts';
 import { Splash } from './splash.ts';
 import { authProfile, authToken, patchProfile, refreshProfile, showAuthScreen, type AuthMode } from './auth.ts';
 import { coinText } from './shop.ts';
@@ -247,12 +248,20 @@ interface ServerStatus {
   online: number;
   phase: 'lobby' | 'match';
   bgm?: unknown;
+  /** 조준 보조 수치 (RC-114, 어드민 경기 탭 → 재배포 없이) */
+  aim?: unknown;
 }
+/**
+ * 조준 보조 수치 (RC-114): 서버(/api/status)가 알려 준 값을 쓴다 — 어드민 저장이 재배포 없이 다음 대기실부터 적용.
+ * 받기 전에만 번들 값(같은 data/match.json)으로 시작한다.
+ */
+let aimAssistCfg: AimAssistConfig | null = cleanAimAssist(DATA.match.player.aimAssist);
 async function fetchStatus(): Promise<ServerStatus | null> {
   try {
     const res = await fetch('./api/status', { cache: 'no-store' });
     if (!res.ok) return null;
     const st = (await res.json()) as ServerStatus;
+    if (st.aim !== undefined) aimAssistCfg = cleanAimAssist(st.aim);
     if (st.bgm) {
       bgm = cleanBgm(st.bgm);
       if (musicPage) music.play(bgm[musicPage]);
@@ -1444,6 +1453,40 @@ function crosshairAim(g: GameState, w: World, view: { x: number; z: number; alt:
   return { yaw: a.yaw, pitch: Math.max(-lim, Math.min(lim, a.pitch)) };
 }
 
+/**
+ * 조준 보조 (RC-114): 총을 들고 땅 위에 살아 있을 때, 조준점 근처의 보이는 적(봇·사람) 몸통 쪽으로 input.yaw·pitch 를 끌고
+ * 몸 위면 시점 회전 감속 값을 돌려준다(1 = 그대로). 적 위치는 화면에 그린 보간 위치(lastInterp) — 서버 지연 보정 판정과 같은 시점.
+ * 보내는 각만 바뀌므로 서버 판정·봇은 그대로다.
+ */
+const aimCands: AimCandidate[] = [];
+function applyAimAssist(g: GameState, w: World, dt: number): number {
+  const cfg = aimAssistCfg;
+  const personal = aimAssistSetting();
+  const me = g.me;
+  const b = g.body;
+  // Esc 메뉴·가방이 열려 있으면 손대지 않았는데 시점이 끌리지 않게 (독립 검증 지적)
+  if (!cfg?.enabled || personal <= 0 || !me || !b || b.life !== 'ground' || g.ended || leaveConfirmOpen || bag?.open) return 1;
+  const gun = me.slot < 2 ? me.weapons[me.slot] : null;
+  if (!gun) return 1;
+  if (g.ride && (g.ride.seat === 0 || !DATA.match.vehicles?.passengerGuns.includes(gun.id))) return 1;
+  const pl = DATA.match.player;
+  aimCands.length = 0;
+  for (const p of lastInterp.values()) {
+    if (p.id === g.you || p.life !== 2) continue;
+    aimCands.push({ id: p.id, x: p.x, y: p.alt + poseDims(pl, p.pose).height * 0.6, z: p.z });
+  }
+  if (aimCands.length === 0) return 1;
+  const cam = w.camera.position;
+  const eye = { x: b.x, y: b.alt + poseDims(pl, myPose).eye, z: b.z };
+  const pick = pickAimTarget(cfg, cam, input.yaw, input.pitch, aimCands, (c) => hasLineOfSight(g.map, eye.x, eye.y, eye.z, c.x, c.y, c.z) && hasLineOfSight(g.map, cam.x, cam.y, cam.z, c.x, c.y, c.z));
+  const strength = personal * (myAds ? cfg.adsMul : 1) * (isTouch ? cfg.mobileMul : 1);
+  const r = aimAssistStep(cfg, pick, input.yaw, input.pitch, strength, Math.min(dt, 0.1));
+  input.yaw = r.yaw;
+  const lim = MAX_PITCH - 0.01;
+  input.pitch = Math.max(-lim, Math.min(lim, r.pitch));
+  return r.lookMul;
+}
+
 // 조준점 모양·색 (RC-060): 처음과 설정이 바뀔 때마다 다시 그림
 applyCrosshair(document.getElementById('crosshair'));
 onCrosshairChange(() => applyCrosshair(document.getElementById('crosshair')));
@@ -1781,6 +1824,7 @@ function frame(now: number): void {
   if (view) {
     const mode = view.life === 0 ? 'plane' : view.life === 1 ? 'air' : 'ground';
     const meAlive = g.you !== null && g.body?.life !== 'dead';
+    const assistLook = mode === 'ground' && meAlive ? applyAimAssist(g, w, dt) : 1;
     const camYaw = meAlive ? input.yaw : view.yaw;
     const sprinting = meAlive && input.sprint && myMoveSpeed > 5;
     if (firstPerson) {
@@ -1792,7 +1836,7 @@ function frame(now: number): void {
     if (!thirdGround) setCrosshairBlocked(false);
     g.aim = thirdGround ? crosshairAim(g, w, view) : { yaw: input.yaw, pitch: input.pitch };
     // 조준 중 감도: 시야각이 좁아진 만큼 덜 돌게 (설정에서 끌 수 있음)
-    input.lookScale = cameraSettings.aimSensMatch && (!firstPerson || myAds === AIM_ADS) ? Math.min(1, w.zoomRatio) : 1; // 조준(RC-103)도 확대만큼 덜 돌게
+    input.lookScale = (cameraSettings.aimSensMatch && (!firstPerson || myAds === AIM_ADS) ? Math.min(1, w.zoomRatio) : 1) * assistLook; // 조준(RC-103)도 확대만큼 덜 돌게 · 조준 보조 감속(RC-114)
   }
   updateDropFx(g, view, latest, dt);
   hud.updateWorldText(dt, (x, y, z) => w.project(x, y, z));

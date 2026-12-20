@@ -25,7 +25,23 @@ export function setSens(kind: SensKind, v: number): void {
   localStorage.setItem(KEYS[kind], String(settings[kind]));
 }
 
-/** 감도 슬라이더 HTML. 화면에 넣은 뒤 bindSensControls 로 연결한다 */
+// ---- 조준 보조 개인 배율 (RC-114): 0 = 끄기, 1 = 어드민 기본 세기 그대로 ----
+const AIM_ASSIST_KEY = 'janky_royale.aim_assist';
+function loadAimAssist(): number {
+  const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(AIM_ASSIST_KEY);
+  const v = raw === null ? 1 : Number(raw);
+  return Number.isFinite(v) && v >= 0 && v <= 1 ? v : 1;
+}
+let aimAssistMul = loadAimAssist();
+/** 지금 조준 보조 개인 배율 (0~1) */
+export const aimAssistSetting = (): number => aimAssistMul;
+export function setAimAssist(v: number): void {
+  aimAssistMul = Number(Math.max(0, Math.min(1, Math.round(v / 0.05) * 0.05)).toFixed(2));
+  localStorage.setItem(AIM_ASSIST_KEY, String(aimAssistMul));
+}
+const aimAssistText = (v: number) => (v <= 0 ? '끔' : `${Math.round(v * 100)}%`);
+
+/** 감도 슬라이더 HTML (+ 조준 보조 RC-114). 화면에 넣은 뒤 bindSensControls 로 연결한다 */
 export function sensControlsHtml(kind: SensKind): string {
   const label = kind === 'mouse' ? '마우스 감도' : '터치 시점 감도';
   const v = settings[kind];
@@ -35,10 +51,29 @@ export function sensControlsHtml(kind: SensKind): string {
       <input type="range" id="sens-${kind}" min="${SENS_MIN}" max="${SENS_MAX}" step="${SENS_STEP}" value="${v}" />
       <output id="sens-${kind}-out">${v.toFixed(2)}×</output>
       <button type="button" class="sens-reset" data-kind="${kind}" title="기본값(1.00×)으로">기본</button>
+    </div>
+    <div class="sens">
+      <label for="aim-assist" title="총을 들고 조준점을 적 근처로 가져가면 조준이 살짝 끌려가고, 적 위에선 시점이 느려져요">조준 보조</label>
+      <input type="range" id="aim-assist" min="0" max="1" step="0.05" value="${aimAssistMul}" />
+      <output id="aim-assist-out">${aimAssistText(aimAssistMul)}</output>
+      <button type="button" class="sens-reset" id="aim-assist-reset" title="기본값(100%)으로">기본</button>
     </div>`;
 }
 
 export function bindSensControls(root: HTMLElement): void {
+  {
+    const range = root.querySelector<HTMLInputElement>('#aim-assist');
+    const out = root.querySelector<HTMLOutputElement>('#aim-assist-out');
+    if (range && out) {
+      const show = () => {
+        range.value = String(aimAssistMul);
+        out.textContent = aimAssistText(aimAssistMul);
+      };
+      range.addEventListener('input', () => (setAimAssist(Number(range.value)), (out.textContent = aimAssistText(aimAssistMul))));
+      range.addEventListener('keydown', (e) => e.stopPropagation());
+      root.querySelector<HTMLButtonElement>('#aim-assist-reset')?.addEventListener('click', () => (setAimAssist(1), show()));
+    }
+  }
   for (const kind of ['mouse', 'touch'] as const) {
     const range = root.querySelector<HTMLInputElement>(`#sens-${kind}`);
     const out = root.querySelector<HTMLOutputElement>(`#sens-${kind}-out`);
