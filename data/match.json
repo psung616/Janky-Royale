@@ -18,7 +18,7 @@
     "supplyDrop": true,
     "terrain": true,
     "vehicles": true,
-    "barrels": false
+    "barrels": true
   },
   "audio": {
     "bgm": {
@@ -305,7 +305,7 @@
     ]
   },
   "barrels": {
-    "count": 40,
+    "count": 90,
     "clusterMax": 3,
     "r": 0.35,
     "h": 1.0,
@@ -318,7 +318,7 @@
     "launchUp": 6,
     "launchSpeed": 15,
     "townWeight": { "industrial": 3, "city": 1, "village": 1 },
-    "ring": [0.4, 1.1],
+    "ring": [0.15, 0.95],
     "clearM": 1.5
   },
   "vehicles": {

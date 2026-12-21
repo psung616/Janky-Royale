@@ -281,3 +281,37 @@ describe('봇이 가스통을 노림 (S5)', () => {
     expect(b.alive).toBe(false);
   });
 });
+
+describe('봇 가스통 판단 보완 (RC-137)', () => {
+  it('적이 위층(높이 차)이거나 통과 적 사이에 벽이 있으면 안 노린다', () => {
+    const { m, me, foe, put } = setup();
+    put(0, 15);
+    foe.x = 1; foe.z = 16; foe.alt = 6;
+    expect(barrelTarget(m, me, foe, 100)).toBeNull();
+    foe.alt = 0;
+    expect(barrelTarget(m, me, foe, 100)).not.toBeNull();
+    addObstacle(m.map, { type: 'building', shape: 'box', x: 0.6, z: 15.6, hw: 0.05, hd: 2, y0: 0, h: 3, style: 0 });
+    foe.x = 2; foe.z = 15;
+    expect(barrelTarget(m, me, foe, 100)).toBeNull();
+  });
+
+  it('연쇄로 같이 터질 옆 통이 나에게 가까우면 안 노린다', () => {
+    const { m, me, foe, put } = setup();
+    put(0, 15);
+    put(1.5, 13); // 2.5m 옆 — 연쇄 거리(약 2.57m) 안, 나에게서 보는 선은 안 가림
+    foe.x = 1; foe.z = 16;
+    expect(barrelTarget(m, me, foe, 100)).not.toBeNull();
+    me.z = 6; // 옆 통까지 7.16m < safeM 7.5 (노릴 통까지는 9m)
+    expect(barrelTarget(m, me, foe, 100)).toBeNull();
+  });
+});
+
+it('무더기: 켜면 연쇄 거리 안 통 짝이 생긴다 (RC-137 배치 버그)', () => {
+  const D = dataWith(true);
+  const m = createMatch(1, [{ name: 'a', bot: true }], D);
+  const bc = D.match.barrels!;
+  const chainR = bc.radius * (1 - bc.hp / (bc.damage * bc.chainMul));
+  let pairs = 0;
+  for (const a of m.barrels) for (const b of m.barrels) if (a.id < b.id && Math.hypot(a.x - b.x, a.z - b.z) < chainR) pairs++;
+  expect(pairs).toBeGreaterThan(10);
+});

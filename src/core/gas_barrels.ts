@@ -69,13 +69,15 @@ export function spawnBarrels(map: MapData, cfg: BarrelsConfig, seed: number): Ba
     const cx = town.x + Math.cos(a) * d;
     const cz = town.z + Math.sin(a) * d;
     const n = 1 + Math.floor(g.next() * cfg.clusterMax);
+    // 무더기 간격: 아래 빈 땅 검사(통 둘레 0.3m)를 앞 통이 통과하도록 2r + 0.3 보다 넓게 (RC-137 — 예전 2.4r 은 늘 막혀 무더기가 안 생김)
+    const gap = cfg.r * 2 + 0.4;
     for (let k = 0; k < n && out.length < cfg.count; k++) {
       const ka = g.range(0, Math.PI * 2);
-      const x = k === 0 ? cx : cx + Math.cos(ka) * cfg.r * 2.4;
-      const z = k === 0 ? cz : cz + Math.sin(ka) * cfg.r * 2.4;
+      const x = k === 0 ? cx : cx + Math.cos(ka) * gap;
+      const z = k === 0 ? cz : cz + Math.sin(ka) * gap;
       // 빈 땅(통 둘레 0.3m 여유)만 — 앞서 놓은 통도 장애물이라 겹치지 않는다
       if (isBlocked(map, x, z, cfg.r + 0.3)) continue;
-      // 건물 안·바로 옆, 문 앞, 바닥 아이템 자리는 피한다 (마을 '둘레' 바깥 땅에만)
+      // 건물 안·바로 옆, 문 앞, 바닥 아이템 자리는 피한다 (마을 안 빈 땅)
       if (buildingAt(map, x, z, cfg.clearM) >= 0) continue;
       if (map.buildings.some((b) => b.doors.some((d) => Math.hypot(d.ox - x, d.oz - z) < cfg.clearM + 1.5))) continue;
       if (map.lootPoints.some((p) => Math.hypot(p.x - x, p.z - z) < cfg.clearM)) continue;

@@ -720,16 +720,26 @@ export function barrelTarget(m: Match, p: Player, enemy: Player, range: number):
   const eye = p.alt + poseDims(m.data.match.player, p.pose).eye;
   let best: { x: number; y: number; z: number } | null = null;
   let bestD = bs.enemyM;
+  // 연쇄로 같이 터질 거리 (다른 통에 주는 피해 ≥ 체력)
+  const chainR = bc.damage * bc.chainMul > bc.hp ? bc.radius * (1 - bc.hp / (bc.damage * bc.chainMul)) : 0;
+  const ey = enemy.alt + 0.9;
   for (const b of m.barrels) {
     if (!b.alive) continue;
-    const de = Math.hypot(b.x - enemy.x, b.z - enemy.z);
+    const cy = b.y + bc.h * 0.5;
+    // 적과의 거리는 높이까지 (위층·지붕 위 적은 안 노림)
+    const de = Math.hypot(b.x - enemy.x, b.z - enemy.z, cy - ey);
     if (de >= bestD) continue;
     const dp = Math.hypot(b.x - p.x, b.z - p.z);
     if (dp < bs.safeM || dp > range) continue;
+    // 연쇄로 같이 터질 옆 통도 나에게서 safeM 밖이어야
+    if (chainR > 0 && m.barrels.some((o) => o !== b && o.alive && Math.hypot(o.x - b.x, o.z - b.z) < chainR && Math.hypot(o.x - p.x, o.z - p.z) < bs.safeM)) continue;
     // 통 자체가 광선을 막으므로 나를 향한 겉면 바로 앞까지 본다
-    const cy = b.y + bc.h * 0.5;
     const k = (bc.r + 0.05) / dp;
     if (!hasLineOfSight(m.map, p.x, eye, p.z, b.x + (p.x - b.x) * k, cy, b.z + (p.z - b.z) * k)) continue;
+    // 폭발이 적에게 닿는지 (통 → 적 사이 벽): 적을 향한 겉면에서 본다
+    const kd = Math.hypot(enemy.x - b.x, enemy.z - b.z);
+    const ke = kd > bc.r + 0.05 ? (bc.r + 0.05) / kd : 0;
+    if (ke > 0 && !hasLineOfSight(m.map, b.x + (enemy.x - b.x) * ke, cy, b.z + (enemy.z - b.z) * ke, enemy.x, ey, enemy.z)) continue;
     best = { x: b.x, y: cy, z: b.z };
     bestD = de;
   }
