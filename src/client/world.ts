@@ -16,6 +16,7 @@ import { buildProps } from './props.ts';
 import { createRng } from '../core/rng.ts';
 import { DATA, type GameData, type SkinDef } from '../core/data.ts';
 import { isTouch } from './platform.ts';
+import { startRagdoll, stepRagdoll, RAGDOLL, type Ragdoll } from './ragdoll.ts';
 import { Humanoid, makeGun, makeMeleeModels, type HeldKind, type Pose, DEATH_KNEEL, DEATH_TIME } from './humanoid.ts';
 import { applyQuality, qualityProfile, refreshMaterials, setupRenderer, skyEnvironment, SUN_DIR, tuneShadow, type QualityProfile } from './lighting.ts';
 import { cameraSettings, canvasMsaa, fxSettings, gfxSettings, onGfxChange } from './settings.ts';
@@ -89,6 +90,9 @@ interface PlayerMesh {
   seen: boolean;
   /** 지난 프레임 상태(0 수송기 · 1 낙하 · 2 땅 · 3 쓰러짐) — 쓰러지는 순간을 알아챈다 */
   prevLife?: number;
+  /** 죽을 때 날아가기 (래그돌 S1): 처치 사건이 정한 밀기(쓰러지는 순간 시작) · 진행 중인 몸 */
+  knock?: { dx: number; dz: number; kind: 'gun' | 'melee' | 'boom'; power: number; at: number };
+  rag?: Ragdoll;
 }
 
 export type ViewMode = 'first' | 'third';
@@ -445,6 +449,12 @@ export class World {
     this.tracers.push({ line, life: style === 'tracer' ? 0.4 : 0.09 });
   }
 
+  /** 처치당한 사람을 날린다 (화면 연출만 — 서버 시체 자리는 그대로, 거리 상한 RAGDOLL.maxGun/maxBoom) */
+  knock(id: number, dx: number, dz: number, kind: 'gun' | 'melee' | 'boom', power: number): void {
+    const pm = this.players.get(id);
+    if (pm) pm.knock = { dx, dz, kind, power, at: this.time };
+  }
+
   updatePlayers(dt: number, list: RenderPlayer[], localId: number | null, held: HeldInfo[], firstPerson: boolean): void {
     if (localId !== this.localId && this.localId !== null) this.players.get(this.localId)?.human.setOpacity(1);
     this.localId = localId;
@@ -464,6 +474,16 @@ export class World {
       g.visible = life !== 0 && !hideSelf && !far;
       // 쓰러진 시간: 살아 있다가 쓰러지면 0 부터, 처음 볼 때 이미 쓰러져 있으면 다 끝난 것으로 (RC-029)
       if (life === 3) pm.human.deathT = pm.prevLife === 3 ? pm.human.deathT + dt : pm.prevLife === undefined ? 99 : 0;
+      // 쓰러지는 순간 처치 사건의 밀기가 있으면 날아가기 시작 (멀리 있거나 오래된 밀기는 그냥 쓰러짐)
+      if (life === 3 && pm.prevLife === 2 && pm.knock && this.time - pm.knock.at < 1.5 && d2 < 150 * 150) {
+        const k = pm.knock;
+        const sp = k.kind === 'boom' ? RAGDOLL.boomSpeed : k.kind === 'melee' ? RAGDOLL.meleeSpeed : RAGDOLL.gunSpeed[0] + (RAGDOLL.gunSpeed[1] - RAGDOLL.gunSpeed[0]) * k.power;
+        pm.rag = startRagdoll(rp.x, rp.alt + RAGDOLL.centerY, rp.z, k.dx, k.dz, sp, k.kind === 'boom' ? RAGDOLL.boomUp : RAGDOLL.gunUp, k.kind === 'boom' ? RAGDOLL.maxBoom : RAGDOLL.maxGun, rp.pose === 2 ? Math.PI / 2 : 0); // 엎드린 몸은 엎드린 채(+π/2) 시작
+      }
+      if (life !== 3) {
+        pm.rag = undefined;
+        if (life !== 2) pm.knock = undefined;
+      } else pm.knock = undefined;
       pm.prevLife = life;
       const moved = pm.seen ? Math.hypot(rp.x - pm.lastX, rp.z - pm.lastZ) : 0;
       pm.prevX = pm.lastX;
@@ -527,7 +547,7 @@ export class World {
       g.rotation.set(0, rp.yaw + pm.sprintOff, 0);
       // 낙하산 고도는 발밑 땅 기준 (서버 movement.ts 와 같음 — RC-082)
       const relAlt = life === 1 && this.mapRef ? rp.alt - terrainAt(this.mapRef, rp.x, rp.z) : rp.alt;
-      const pose: Pose = life === 3 ? 'dead' : life === 1 ? (relAlt < chuteAlt ? 'chute' : 'fall') : 'ground';
+      const pose: Pose = life === 3 ? (pm.rag ? 'ragdoll' : 'dead') : life === 1 ? (relAlt < chuteAlt ? 'chute' : 'fall') : 'ground';
       pm.chute.visible = pose === 'chute';
       if (pose === 'chute') {
         // 펴짐: 접힌 천이 0.6초 동안 '펑' 퍼진다. 처음 볼 때 이미 낮게 내려와 있으면 다 편 채로
@@ -545,7 +565,16 @@ export class World {
       pm.human.setHeld((h?.kind ?? null) as HeldKind, h?.id ?? null, h?.color ?? null);
       pm.human.stance = life === 2 && rp.ride !== 3 ? rp.pose : 0;
       pm.human.seated = life === 2 && rp.ride === 3;
-      if (life === 3) {
+      if (life === 3 && pm.rag) {
+        // 날아가는 몸: 몸 가운데(rag)를 중심으로 구르게 — 발 위치 = 가운데 − 회전한 (0, centerY, 0)
+        const r = pm.rag;
+        stepRagdoll(r, dt, this.mapRef);
+        pm.human.flail = r.rest ? 0 : Math.min(1, Math.hypot(r.vx, r.vy, r.vz) / 4);
+        g.rotation.set(r.rx, r.yaw, 0, 'YXZ');
+        const c = RAGDOLL.centerY;
+        g.position.set(r.x - Math.sin(r.yaw) * Math.sin(r.rx) * c, r.y - Math.cos(r.rx) * c, r.z - Math.cos(r.yaw) * Math.sin(r.rx) * c);
+        pm.human.body.color.lerp(new THREE.Color(0x777777), 0.02);
+      } else if (life === 3) {
         // 주저앉은 뒤(DEATH_KNEEL) 옆으로 기울며 눕는다 — 가속하듯 (DEATH_TIME 에 끝)
         const t = Math.max(0, Math.min(1, (pm.human.deathT - DEATH_KNEEL) / (DEATH_TIME - DEATH_KNEEL)));
         const e = t * t;

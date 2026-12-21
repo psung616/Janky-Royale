@@ -51,7 +51,7 @@ const SKIN = [0xf1c9a5, 0xe0ac83, 0xc68863, 0x8d5a3b, 0xf6d7bd];
 const HAIR = [0x2b1d14, 0x4a3020, 0x6b4a2a, 0x111111, 0xb08850, 0x7a3b20];
 const PANTS = [0x2f3b4c, 0x3d3a33, 0x4a4f3a, 0x262626, 0x5a4636];
 
-export type Pose = 'ground' | 'fall' | 'chute' | 'dead';
+export type Pose = 'ground' | 'fall' | 'chute' | 'dead' | 'ragdoll';
 
 // 팔 IK (ik.ts)
 const _t = new THREE.Vector3();
@@ -324,6 +324,8 @@ export class Humanoid {
   private seatW = 0;
   /** 쓰러진 뒤 지난 시간(초) — world 가 정한다 (처음 보는 쓰러진 몸은 큰 값 → 동작 없이 누운 채) */
   deathT = 99;
+  /** 날아가는 몸의 허우적거림 세기 0~1 (래그돌 S1, world 가 속도로 정함) */
+  flail = 0;
   private readonly blendJoints: THREE.Object3D[] = [];
   private readonly prevRot: number[] = [];
   private prevHipsY = 0.95;
@@ -394,6 +396,26 @@ export class Humanoid {
       R.x = -sway;
       this.kneeL.rotation.x = 0.2;
       this.kneeR.rotation.x = 0.2;
+      return;
+    }
+    if (pose === 'ragdoll') {
+      // 날아가는 몸 (화면 연출): 힘 빠진 팔다리가 속도만큼 허우적거리다 누운 자세로 (몸 전체 구르기는 world)
+      const a = this.flail;
+      const b = this.breath;
+      AL.z = 0.9 + 0.7 * a * Math.sin(b * 13);
+      AR.z = -0.4 - 0.9 * a * Math.sin(b * 11 + 1);
+      AL.x = -0.9 * a * Math.sin(b * 9 + 2);
+      AR.x = -0.4 - 0.8 * a * Math.sin(b * 10);
+      this.elbowL.rotation.x = -0.3 - 0.5 * a;
+      this.elbowR.rotation.x = -0.3 - 0.5 * a * Math.sin(b * 8);
+      L.z = 0.15 + 0.35 * a;
+      R.z = -0.1 - 0.3 * a;
+      L.x = 0.5 * a * Math.sin(b * 10);
+      R.x = 0.3 - 0.5 * a * Math.sin(b * 12 + 1);
+      this.kneeL.rotation.x = 0.3 + 0.6 * a;
+      this.kneeR.rotation.x = 0.5 + 0.4 * a;
+      this.head.rotation.x = -0.5 * a;
+      this.head.rotation.y = 0.6 * (1 - a);
       return;
     }
     if (pose === 'dead' && this.deathT < DEATH_KNEEL) {

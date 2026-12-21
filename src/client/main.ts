@@ -1034,6 +1034,29 @@ function distToMe(x: number, z: number): number {
 const revealed = new Map<number, number>();
 /** 착지 보호 (RC-125): 사람 id → 끝나는 시각(ms). 서버와 같은 규칙 — land 사건에서 켜고 shot·melee 사건에서 끔 (프로토콜 변경 없음) */
 const shielded = new Map<number, number>();
+/** 죽을 때 날아가기 (래그돌 S1): 이번 스냅숏 사건에서 본 쏜 방향(쏜 사람 id → 수평 방향)·폭발 위치 */
+const shotDir = new Map<number, { dx: number; dz: number }>();
+let lastBoom: { x: number; z: number; at: number } | null = null;
+/** 처치 사건 → 날아가는 방향·세기 (화면 연출만) */
+function knockFor(g: GameState, victim: number, killer: number | null, weapon: string | null): void {
+  if (!world || weapon === LEAVE_WEAPON) return;
+  const vp = victim === g.you && g.body ? g.body : lastInterp.get(victim);
+  if (!vp) return;
+  // 폭발 처치는 주인이 없어도(아무도 안 쏜 차가 부딪혀 터짐) 날린다 — 자기장 사망(무기 없음)은 제외
+  if ((killer !== null || vehKindOf(weapon ?? undefined)) && lastBoom && performance.now() - lastBoom.at < 300 && Math.hypot(vp.x - lastBoom.x, vp.z - lastBoom.z) < 15) {
+    world.knock(victim, vp.x - lastBoom.x, vp.z - lastBoom.z, 'boom', 1);
+    return;
+  }
+  if (killer === null) return;
+  const sd = shotDir.get(killer);
+  const kp = killer === g.you && g.body ? g.body : lastInterp.get(killer);
+  const dx = sd ? sd.dx : kp ? vp.x - kp.x : 0;
+  const dz = sd ? sd.dz : kp ? vp.z - kp.z : 0;
+  if (dx === 0 && dz === 0) return;
+  const gun = DATA.items.weapons[weapon ?? ''];
+  if (gun) world.knock(victim, dx, dz, 'gun', Math.max(0, Math.min(1, (gun.headDamage - 20) / 180)));
+  else world.knock(victim, dx, dz, 'melee', 1);
+}
 
 /** 소리 자리: 거리 + 내가 보는 방향 기준 좌우 (RC-031) */
 function soundAt(x: number, z: number, y?: number): SoundPos {
@@ -1066,6 +1089,7 @@ function handleSnap(s: Snapshot): void {
   if (g.snaps.length > 0) noteSnapGap((snapNow - g.lastSnapAt) / 1000);
   g.lastSnapAt = snapNow;
 
+  shotDir.clear();
   for (const e of s.ev) {
     switch (e.e) {
       case 'itemAdd':
@@ -1078,6 +1102,7 @@ function handleSnap(s: Snapshot): void {
         break;
       case 'shot': {
         shielded.delete(e.id);
+        shotDir.set(e.id, { dx: e.x1 - e.x0, dz: e.z1 - e.z0 });
         world?.addTracer(e.x0, e.y0, e.z0, e.x1, e.y1, e.z1, e.id, e.w, e.fx);
         if (e.id === g.you) {
           world?.kick(e.w);
@@ -1169,6 +1194,7 @@ function handleSnap(s: Snapshot): void {
         }
         // 꽝 무기로 처치하면 특별 문구 (§8.4)
         if (e.killer === g.you && e.victim !== g.you && e.trait && DATA.gear.traits[e.trait]?.rarity === 'dud') showToast(`꽝! ${weapon} 으로 처치했어요 — 이게 되네?!`);
+        knockFor(g, e.victim, e.killer, e.weapon);
         if (e.victim === g.you) g.spectate = e.killer;
         break;
       }
@@ -1211,6 +1237,7 @@ function handleSnap(s: Snapshot): void {
       }
       case 'vehBoom':
         world?.explode(e.x, e.y, e.z);
+        lastBoom = { x: e.x, z: e.z, at: performance.now() };
         world?.vehicles.wreck(e.veh, e.x, e.y, e.z);
         sound.play('boom', soundAt(e.x, e.z, e.y + 0.5));
         break;
