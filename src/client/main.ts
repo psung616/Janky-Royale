@@ -46,6 +46,7 @@ import { weaponIndex } from '../core/protocol.ts';
 import { Hud, deviceIcon, escapeHtml, fmtTime } from './hud.ts';
 import { helpTip, installHelpTips, withHelp } from './help_tip.ts';
 import { bindSettingsTabs, settingsTabsHtml } from './settings_tabs.ts';
+import { controlsBoxHtml, hideLandingKeys, showLandingKeys } from './controls_help.ts';
 import { Inventory, PickupCard } from './inventory.ts';
 import { countAboard, DUST_COLOR, engineGain, kmh, planeRemainingSec, windGain } from './drop.ts';
 
@@ -177,6 +178,8 @@ interface GameState {
   warming: 'compile' | number | false;
   /** 준비 화면을 걷을 때 띄울 안내 (RC-119) */
   startNotice: string;
+  /** 이 판에서 땅에 내린 적 있음 (RC-120 첫 착지 키 줄) */
+  landed: boolean;
   prevDrive: VehicleBody | null;
   /** 내가 모는 로켓 의자가 지난 입력 틱에 뿜었나 (RC-088) */
   thrusting: boolean;
@@ -351,13 +354,6 @@ function getWorld(): World {
 
 // ---------- 화면 ----------
 
-const TOUCH_HELP = `
-      <div class="help">
-        <div>왼쪽 화면 끌기: 이동 (끝까지 밀면 달리기)</div>
-        <div>오른쪽 화면 끌기: 시점 · <b>사격</b> 버튼은 누른 채 끌면 조준</div>
-        <div>점프·줍기·장전·회복·무기·지도·시점 버튼 · <b>조준</b>(확대 켜고 끄기) · <b>어깨</b>(카메라 좌우) · 세로·가로 모두 가능</div>
-      </div>`;
-
 /** '새 소식' 읽음 표시 (RC-098): 맨 위 소식이 마지막으로 연 것과 다르면 금색 점 */
 const NEWS_SEEN_KEY = 'janky_royale.news_seen';
 const newsKey = () => (NEWS[0] ? `${NEWS[0].date} ${NEWS[0].text}` : '');
@@ -440,15 +436,6 @@ function showIntro(): void {
   overlay.addEventListener('pointerdown', next);
   setTimeout(next, 3200);
 }
-
-/** PC 조작 안내 (어깨 전환 키는 설정에 따라 바뀌어서 그때그때 만든다) */
-const pcHelp = () => `
-      <div class="help">
-        <div><kbd>W A S D</kbd> 이동 · <kbd>Shift</kbd> 달리기 · <kbd>마우스</kbd> 시점</div>
-        <div><kbd>클릭</kbd> 사격·주먹질 · <kbd>R</kbd> 장전 · <kbd>1</kbd><kbd>2</kbd> 총 · <kbd>3</kbd> 근접 무기·주먹</div>
-        <div><kbd>F</kbd> 줍기 · <kbd>H</kbd> 회복 · <kbd>M</kbd> 지도 · <kbd>Space</kbd> 점프·낙하</div>
-        <div><kbd>V</kbd> 1인칭 / 3인칭 전환 · <kbd>우클릭</kbd> 누르는 동안 견착 · 짧게 누르면 조준(가늠쇠) 켜고 끄기 · <kbd>${keyLabel(cameraSettings.shoulderKey)}</kbd> / <kbd>${keyLabel(cameraSettings.shoulderRightKey)}</kbd> 왼쪽 / 오른쪽 어깨 시점</div>
-      </div>`;
 
 /** 서버에 접속해 대기실로. 회원은 토큰을 실어 보내 계정 닉네임·스킨으로 들어간다 */
 async function joinGame(name: string, token: string | null, join: JoinIntent = { mode: 'quick' }): Promise<void> {
@@ -534,6 +521,7 @@ let pendingReset = (() => {
 
 /** 첫 화면: 회원은 사이드바 메인 화면(home.ts), 게스트는 이름 입력 + 로그인·회원가입 */
 function showTitle(error = ''): void {
+  hideLandingKeys(); // 연결이 끊겨 첫 화면으로 와도 키 줄이 남지 않게 (RC-120)
   screen = 'title';
   hud.show(false);
   useSplash(true);
@@ -553,7 +541,6 @@ function showTitle(error = ''): void {
       onStart: () => startPlay(me.nickname, authToken(), () => showTitle()),
       onLogout: () => showTitle(),
       onChangePassword: () => showAuthScreen(overlay, 'reset-pw', () => showTitle()),
-      controlsHtml: isTouch ? TOUCH_HELP : pcHelp(),
       sensKind: isTouch ? 'touch' : 'mouse',
       error,
     });
@@ -678,6 +665,7 @@ function pollServerStatus(): void {
 
 function showLobby(): void {
   screen = 'lobby';
+  hideLandingKeys();
   bag?.setOpen(false);
   setMusicPage('lobby');
   void fetchStatus();
@@ -712,6 +700,7 @@ function renderLobby(): void {
         </div>
         <ul class="lobby-list" id="lobby-list"></ul>
         <p class="sub" id="lobby-next"></p>
+        ${controlsBoxHtml(isTouch)}
         <div class="row">
           <button id="ready" class="primary">준비</button>
           <button id="spectate" class="primary ghost" hidden>경기 관전</button>
@@ -834,6 +823,7 @@ function showResults(winner: number | null, rows: ResultRow[], reason: EndReason
   if (!game) return;
   game.ended = true;
   leaveConfirmOpen = false;
+  hideLandingKeys();
   const humansOut = reason === 'humansOut';
   const survivors = rows.filter((r) => r.placement === 1).length;
   const mine = rows.find((r) => r.id === game!.you);
@@ -952,6 +942,7 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
     thrusting: false,
     warming: 'compile',
     startNotice: '',
+    landed: false,
   };
   applyVehRows(game.vehBase, msg.vehicles);
   lastVeh = new Map(game.vehBase);
@@ -1400,6 +1391,7 @@ function leaveGame(): void {
  *  연결을 닫으면 서버는 접속 끊김으로 처리한다(경기 중이면 봇이 이어받음 — 결과 화면에선 이미 끝난 경기) */
 function exitToMenu(): void {
   sound.play('click');
+  hideLandingKeys();
   leaveConfirmOpen = false;
   net.close();
   game = null;
@@ -2072,6 +2064,11 @@ function updateDropFx(g: GameState, view: ReturnType<typeof viewTarget>, latest:
   const myLife = g.body?.life;
   // 뛰어내리면 '수송기 탑승 · Space 로 뛰어내리세요' 안내를 바로 지운다 (RC-119 — 시작 때 멈춤 동안 안내 시간이 안 흘러 남아 있었음)
   if (prevMyLife === 'plane' && myLife !== undefined && myLife !== 'plane') hud.hideNotice();
+  // 첫 착지 키 줄 (RC-120, PC): 이 판에서 처음 땅에 내렸을 때 — 처음 몇 판만 (controls_help.ts)
+  if (prevMyLife === 'air' && myLife === 'ground' && !g.landed) {
+    g.landed = true;
+    if (!isTouch) showLandingKeys();
+  }
   prevMyLife = myLife;
   const top = DATA.match.plane.altitude;
   const planeT = lastPlane?.t ?? latest?.plane.t ?? 1;

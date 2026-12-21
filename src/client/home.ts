@@ -23,8 +23,6 @@ export interface HomeOptions {
   onLogout: () => void;
   /** 비밀번호 바꾸기 (메일 인증 화면으로) */
   onChangePassword: () => void;
-  /** 설정 탭에 넣을 조작 안내 HTML (PC 키 / 휴대폰 터치) */
-  controlsHtml: string;
   /** 설정 탭의 감도 종류 */
   sensKind: 'mouse' | 'touch';
   /** 화면에 보일 오류 (예: 서버 연결 실패) */
@@ -98,17 +96,9 @@ function renderSettings(pane: HTMLElement, opts: HomeOptions): void {
   pane.innerHTML = `
     <div class="settings">
       <header class="pane-head"><h2>설정</h2></header>
-      ${settingsTabsHtml({ sensKind: opts.sensKind, cards: true, controlsText: controlsText(opts.controlsHtml) })}
+      ${settingsTabsHtml({ sensKind: opts.sensKind, cards: true })}
     </div>`;
   bindSettingsTabs(pane);
-}
-
-/** 조작법 HTML(.help 안의 줄들) → 말풍선용 글 (RC-117) */
-function controlsText(html: string): string {
-  const d = document.createElement('div');
-  d.innerHTML = html;
-  const rows = [...d.querySelectorAll('.help > div')].map((x) => (x.textContent ?? '').replace(/\s+/g, ' ').trim());
-  return rows.filter(Boolean).join('\n');
 }
 
 /** 내 경기 기록 (RC-040) */

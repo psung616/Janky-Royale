@@ -1,6 +1,7 @@
 // 설정 탭 (RC-118): 회원 메인 '설정'과 경기 중 Esc 메뉴가 같이 쓰는 위쪽 탭 4개 — 화면 | 조작 | 조준점 | 소리.
 // 고른 탭은 노란 밑줄, 나머지 탭 내용은 숨긴다. 마지막에 고른 탭을 기억해 어디서 다시 열어도 그 탭부터.
-import { closeHelpTip, withHelp } from './help_tip.ts';
+import { closeHelpTip } from './help_tip.ts';
+import { controlsBoxHtml } from './controls_help.ts';
 import { bindCrosshairControls, crosshairControlsHtml } from './crosshair.ts';
 import { bindFullscreenControls, fullscreenControlsHtml } from './fullscreen.ts';
 import { bindCameraControls, bindFxControls, bindGfxControls, bindSensControls, cameraControlsHtml, fxControlsHtml, gfxControlsHtml, sensControlsHtml } from './settings.ts';
@@ -30,8 +31,6 @@ export interface SettingsTabsOptions {
   sensKind: 'mouse' | 'touch';
   /** true = 탭 안을 카드(제목 있는 상자)로 나눔 — 회원 메인. false = 제목 없이 줄만 — Esc 메뉴 */
   cards: boolean;
-  /** 조작 탭 맨 아래 '조작법' 카드의 ? 말풍선 글 (없으면 카드 생략) */
-  controlsText?: string;
 }
 
 function block(cards: boolean, title: string, body: string): string {
@@ -46,7 +45,8 @@ export function settingsTabsHtml(o: SettingsTabsOptions): string {
     control:
       block(c, '시점 감도', sensControlsHtml(o.sensKind)) +
       block(c, '3인칭 카메라', cameraControlsHtml()) +
-      (c && o.controlsText ? `<section class="card">${withHelp('<h3>조작법</h3>', o.controlsText, 'card-head')}</section>` : ''),
+      // 조작법 (RC-120): 접는 상자 — 메인 설정·Esc 메뉴 모두
+      (c ? `<section class="card">${controlsBoxHtml(o.sensKind === 'touch')}</section>` : controlsBoxHtml(o.sensKind === 'touch')),
     crosshair: block(c, '조준점', crosshairControlsHtml()),
     sound: block(c, '소리·손맛', fxControlsHtml()),
   };
