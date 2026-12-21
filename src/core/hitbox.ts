@@ -54,45 +54,47 @@ interface Seg {
 // ---- 대표 자세 (모양 값) ----
 // 대두(RC-144 캐릭터 C2): 화면 머리를 2cm 올리고 1.2배로 키운 만큼 중심도 올림 — 화면 머리통 중심 약 1.70 에 맞춤(예전엔 화면보다 약 6cm 낮았음, 검증 측정) (반지름은 data match.player.hitbox.headRadius 0.165)
 const HEAD_C: V3 = [0, 1.68, 0.02];
+// 비율(RC-151 캐릭터 C4 — humanoid.ts PROP): 키·머리 그대로, 다리 ×1.15(골반 0.95 → 1.09)·몸통 ×0.74·팔 ×1.25.
+// 몸통 캡슐이 짧아지고(0.44 → 0.32m) 다리가 길어짐, 어깨 +2cm
 const STAND_BODY: Seg[] = [
-  { a: [0, 0.98, 0], b: [0, 1.42, 0], part: PART_TORSO },
-  { a: [0.1, 0.9, 0], b: [0.12, 0.08, 0], part: PART_LEG },
-  { a: [-0.1, 0.9, 0], b: [-0.12, 0.08, 0], part: PART_LEG },
+  { a: [0, 1.12, 0], b: [0, 1.44, 0], part: PART_TORSO },
+  { a: [0.1, 1.04, 0], b: [0.12, 0.08, 0], part: PART_LEG },
+  { a: [-0.1, 1.04, 0], b: [-0.12, 0.08, 0], part: PART_LEG },
 ];
 /** 총을 겨눈 팔: 어깨 → 손 (오른손이 손잡이, 왼손이 총열 — humanoid 겨눈 자세) */
 const ARMS_GUN: Seg[] = [
-  { a: [-0.19, 1.4, 0], b: [-0.07, 1.33, 0.42], part: PART_ARM, aim: true },
-  { a: [0.19, 1.4, 0], b: [-0.02, 1.36, 0.56], part: PART_ARM, aim: true },
+  { a: [-0.19, 1.42, 0], b: [-0.07, 1.35, 0.42], part: PART_ARM, aim: true },
+  { a: [0.19, 1.42, 0], b: [-0.02, 1.38, 0.56], part: PART_ARM, aim: true },
 ];
 /** 내린 팔 (근접·맨손 평소 자세) */
 const ARMS_DOWN: Seg[] = [
-  { a: [-0.21, 1.42, 0], b: [-0.25, 0.86, 0.04], part: PART_ARM },
-  { a: [0.21, 1.42, 0], b: [0.25, 0.86, 0.04], part: PART_ARM },
+  { a: [-0.21, 1.44, 0], b: [-0.25, 0.73, 0.04], part: PART_ARM },
+  { a: [0.21, 1.44, 0], b: [0.25, 0.73, 0.04], part: PART_ARM },
 ];
 /** 조준 각에 따라 도는 중심 높이 (어깨) */
-const PITCH_PIVOT = 1.4;
-/** 앉기: 골반이 0.4m 내려가고 왼발을 딛고 오른 무릎을 꿇는다 (humanoid applyStance 멈춘 자세) */
-const CROUCH_DROP = 0.4;
+const PITCH_PIVOT = 1.42;
+/** 앉기: 골반이 0.46m(예전 0.4 × 다리 1.15) 내려가고 왼발을 딛고 오른 무릎을 꿇는다 (humanoid applyStance 멈춘 자세) */
+const CROUCH_DROP = 0.46;
 const CROUCH_LEGS: Seg[] = [
-  { a: [0.1, 0.55, 0], b: [0.1, 0.47, 0.45], part: PART_LEG },
-  { a: [0.1, 0.47, 0.45], b: [0.1, 0.04, 0.5], part: PART_LEG },
-  { a: [-0.1, 0.55, 0], b: [-0.1, 0.1, 0.05], part: PART_LEG },
-  { a: [-0.1, 0.1, 0.05], b: [-0.1, 0.12, -0.4], part: PART_LEG },
+  { a: [0.1, 0.63, 0], b: [0.1, 0.54, 0.52], part: PART_LEG },
+  { a: [0.1, 0.54, 0.52], b: [0.1, 0.04, 0.575], part: PART_LEG },
+  { a: [-0.1, 0.63, 0], b: [-0.1, 0.1, 0.06], part: PART_LEG },
+  { a: [-0.1, 0.1, 0.06], b: [-0.1, 0.12, -0.46], part: PART_LEG },
 ];
 /** 엎드리기: 몸이 앞뒤로 눕는다 — 발 −0.85m · 머리 +0.6m (world.ts PRONE_BACK 와 같은 배치), 팔꿈치로 상체를 든다 */
 const PRONE_HEAD: V3 = [0, 0.38, 0.64];
 const PRONE_BODY: Seg[] = [
-  { a: [0, 0.2, -0.2], b: [0, 0.3, 0.36], part: PART_TORSO },
-  { a: [0.12, 0.13, -0.28], b: [0.18, 0.1, -0.85], part: PART_LEG },
-  { a: [-0.12, 0.13, -0.28], b: [-0.18, 0.1, -0.85], part: PART_LEG },
+  { a: [0, 0.2, -0.06], b: [0, 0.3, 0.38], part: PART_TORSO },
+  { a: [0.12, 0.13, -0.14], b: [0.18, 0.1, -0.85], part: PART_LEG },
+  { a: [-0.12, 0.13, -0.14], b: [-0.18, 0.1, -0.85], part: PART_LEG },
 ];
 const PRONE_ARMS_GUN: Seg[] = [
-  { a: [-0.18, 0.3, 0.38], b: [-0.08, 0.22, 0.86], part: PART_ARM },
-  { a: [0.18, 0.3, 0.38], b: [0, 0.2, 1.0], part: PART_ARM },
+  { a: [-0.18, 0.3, 0.4], b: [-0.08, 0.22, 0.88], part: PART_ARM },
+  { a: [0.18, 0.3, 0.4], b: [0, 0.2, 1.02], part: PART_ARM },
 ];
 const PRONE_ARMS_DOWN: Seg[] = [
-  { a: [-0.18, 0.3, 0.38], b: [-0.25, 0.08, 0.78], part: PART_ARM },
-  { a: [0.18, 0.3, 0.38], b: [0.25, 0.08, 0.78], part: PART_ARM },
+  { a: [-0.18, 0.3, 0.4], b: [-0.25, 0.08, 0.92], part: PART_ARM },
+  { a: [0.18, 0.3, 0.4], b: [0.25, 0.08, 0.92], part: PART_ARM },
 ];
 /** 넓게 거르기: 이 반지름·높이 원기둥에 안 걸리면 캡슐을 볼 필요가 없다 (엎드리면 몸이 앞뒤로 1m 넘게 뻗음) */
 export const BROAD_RADIUS = 1.15;

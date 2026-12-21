@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import { landCrouch } from './drop.ts';
-import { reach } from './ik.ts';
+import { FOREARM, reach, UPPER_ARM } from './ik.ts';
 import { DATA, type SkinDef } from '../core/data.ts';
 import { applySurfaces, buildOutfit, fabricTexture, type Bone, type Lod, type OutfitColors } from './outfit.ts';
 import { lambert, standard } from './toon.ts';
@@ -55,8 +55,29 @@ const WOB_SPEC: [number, number, number, number, number, number, number][] = [
 const WOB_SIDE = [1, -1, 1, -1, 1, -1, 1, 1];
 const WOB_JOINTS = WOB_SPEC.length;
 
+/**
+ * 몸 비율 (RC-151 캐릭터 C4, 사용자 결정 '키는 그대로, 몸통 짧게·팔다리 길게'): 관절 메시의 세로 배율.
+ * 옷 모양(outfit.ts)은 예전 비율 그대로 만들고 여기서 늘리고 줄인다 — 머리 높이(1.69)·발(0)은 그대로.
+ * 판정(hitbox.ts STAND_BODY·ARMS_DOWN 등)도 이 비율에 맞춤
+ */
+export const PROP = { leg: 1.15, upperArm: 1.3, forearm: 1.2, torso: 0.74 } as const;
+/** 예전(다리 0.9m) 엉덩이 높이 h → 새 다리 길이의 높이 (엉덩이 관절 0.04 아래가 다리 시작) */
+const legY = (h: number) => 0.04 + (h - 0.04) * PROP.leg;
+/** 서 있을 때 골반 높이 (예전 0.95) */
+export const HIPS_Y = legY(0.95);
+/** 어깨 높이(몸통 좌표, 예전 0.44) · 줄어든 만큼 — 총처럼 몸통에 붙은 것은 어깨 기준으로 내린다 */
+const SHOULDER_Y = 0.44 * PROP.torso;
+const SHOULDER_DROP = 0.44 - SHOULDER_Y;
+/** 머리 중심 높이(몸통 좌표): 발에서 1.69m 그대로 (예전 0.95 + 0.06 + 0.68) */
+const HEAD_Y = 0.95 + 0.68 - HIPS_Y;
+/** 팔 길이 (두 관절 IK 에 같이 넘긴다) */
+const ARM_A = UPPER_ARM * PROP.upperArm;
+const ARM_B = FOREARM * PROP.forearm;
+/** 총 자리(몸통 좌표): 예전 y 에서 어깨가 내려간 만큼 */
+const gunY = (y: number) => y - SHOULDER_DROP;
+
 /** 다리 길이(엉덩이~발바닥, 무릎이 조금 굽은 걸 감안) */
-const LEG_LEN = 0.9;
+const LEG_LEN = 0.9 * PROP.leg;
 
 /**
  * 걸음새 (RC-029): 속도 → 다리 흔드는 크기(amp, rad)와 각속도(omega, rad/s).
@@ -229,17 +250,17 @@ export class Humanoid {
     applySurfaces(this.body);
 
     // 뼈대
-    this.hips.position.y = 0.95;
+    this.hips.position.y = HIPS_Y;
     this.legL.position.set(built.legX, -0.04, 0);
     this.legR.position.set(-built.legX, -0.04, 0);
-    this.kneeL.position.y = this.kneeR.position.y = -0.46;
+    this.kneeL.position.y = this.kneeR.position.y = -0.46 * PROP.leg;
     this.torso.position.y = 0.06;
     // 대두(RC-144)가 목·어깨에 파묻히지 않게 2cm 올림 — 판정 hitbox.ts HEAD_C 도 같이
-    this.head.position.y = 0.68;
+    this.head.position.y = HEAD_Y;
     this.head.scale.setScalar(built.headScale);
-    this.armL.position.set(built.armX, 0.44, 0);
-    this.armR.position.set(-built.armX, 0.44, 0);
-    this.elbowL.position.y = this.elbowR.position.y = -0.3;
+    this.armL.position.set(built.armX, SHOULDER_Y, 0);
+    this.armR.position.set(-built.armX, SHOULDER_Y, 0);
+    this.elbowL.position.y = this.elbowR.position.y = -ARM_A;
     this.legL.add(this.kneeL);
     this.legR.add(this.kneeR);
     this.armL.add(this.elbowL);
@@ -259,16 +280,19 @@ export class Humanoid {
       bones[bone].add(m);
       this.meshes[bone] = m;
     }
+    // 비율 (RC-151): 관절 메시만 세로로 늘리고 줄임 (껍데기는 메시의 자식이라 같이 따라감)
+    const stretch: Partial<Record<Bone, number>> = { legL: PROP.leg, legR: PROP.leg, kneeL: PROP.leg, kneeR: PROP.leg, armL: PROP.upperArm, armR: PROP.upperArm, elbowL: PROP.forearm, elbowR: PROP.forearm, torso: PROP.torso };
+    for (const [bone, k] of Object.entries(stretch) as [Bone, number][]) this.meshes[bone]?.scale.setY(k);
 
     // 방어구 조끼 (주우면 보인다)
-    this.vest = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.34, 0.3), standard({ color: 0x3e5a40, roughness: 0.9 }));
-    this.vest.position.y = 0.29;
+    this.vest = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.34 * PROP.torso, 0.3), standard({ color: 0x3e5a40, roughness: 0.9 }));
+    this.vest.position.y = 0.29 * PROP.torso;
     this.vest.visible = false;
     this.vest.castShadow = true;
     this.torso.add(this.vest);
 
     // 근접 무기: 오른손에 쥔다
-    this.meleeHolder.position.y = -0.29;
+    this.meleeHolder.position.y = -0.29 * PROP.forearm;
     for (const g of this.meleeModels.values()) {
       g.visible = false;
       this.meleeHolder.add(g);
@@ -279,7 +303,7 @@ export class Humanoid {
     const gun = makeGun(0x888888);
     this.gun = gun.group;
     this.gunAccent = gun.accent;
-    this.gun.position.set(-0.1, 0.36, 0.34);
+    this.gun.position.set(-0.1, gunY(0.36), 0.34);
     this.gun.visible = false;
     this.torso.add(this.gun);
 
@@ -381,12 +405,12 @@ export class Humanoid {
   flail = 0;
   private readonly blendJoints: THREE.Object3D[] = [];
   private readonly prevRot: number[] = [];
-  private prevHipsY = 0.95;
+  private prevHipsY = HIPS_Y;
   /** 흐물 (RC-145 캐릭터 C3): 관절마다 [x 각, x 속도, z 각, z 속도] — 기본 자세 위에 더하는 덜렁임(다음 프레임 전에 뺀다) */
   private readonly wob: number[] = [];
   private wobSpeed = 0;
   private wobYaw = 0;
-  private wobHipsY = 0.95;
+  private wobHipsY = HIPS_Y;
   /** 흐물 세기 (0 = 끔) — 상점 미리보기 등에서 끌 수 있다 */
   floppy = 1;
   private wobJ: THREE.Object3D[] | null = null;
@@ -510,7 +534,7 @@ export class Humanoid {
     const AR = this.armR.rotation;
     // 기본값으로 되돌린 뒤 자세를 입힌다
     for (const g of [this.legL, this.legR, this.armL, this.armR, this.kneeL, this.kneeR, this.elbowL, this.elbowR, this.torso, this.head]) g.rotation.set(0, 0, 0);
-    this.hips.position.y = 0.95;
+    this.hips.position.y = HIPS_Y;
     this.hips.rotation.set(0, 0, 0);
     this.aiming = false;
 
@@ -565,7 +589,7 @@ export class Humanoid {
     }
     if (pose === 'dead' && this.deathT < DEATH_KNEEL) {
       // 쓰러지는 첫 동작: 무릎이 꺾이며 주저앉고 손을 앞으로 짚는다 (몸 전체 기울기는 world)
-      this.hips.position.y = 0.95 - 0.3;
+      this.hips.position.y = legY(0.95 - 0.3);
       L.x = -1.1;
       R.x = -0.7;
       this.kneeL.rotation.x = 1.9;
@@ -593,7 +617,7 @@ export class Humanoid {
     const land = landCrouch(this.landT);
     if (land > 0) {
       // 착지: 골반을 낮추고 무릎을 굽히며 상체를 숙여 충격을 받는다
-      this.hips.position.y -= 0.24 * land;
+      this.hips.position.y -= 0.24 * PROP.leg * land;
       this.legL.rotation.x -= 0.75 * land;
       this.legR.rotation.x -= 0.6 * land;
       this.kneeL.rotation.x += 1.4 * land;
@@ -609,8 +633,8 @@ export class Humanoid {
       this.hips.updateMatrix();
       this.torso.updateMatrix();
       _gm.multiplyMatrices(this.hips.matrix, this.torso.matrix).invert();
-      reach(this.armL, this.elbowL, _t.copy(this.grip[0]).applyMatrix4(_gm), POLE);
-      reach(this.armR, this.elbowR, _t.copy(this.grip[1]).applyMatrix4(_gm), POLE);
+      reach(this.armL, this.elbowL, _t.copy(this.grip[0]).applyMatrix4(_gm), POLE, ARM_A, ARM_B);
+      reach(this.armR, this.elbowR, _t.copy(this.grip[1]).applyMatrix4(_gm), POLE, ARM_A, ARM_B);
     }
   }
 
@@ -639,7 +663,7 @@ export class Humanoid {
       R.z *= 1 - cw;
       this.kneeL.rotation.x += (lk - this.kneeL.rotation.x) * cw;
       this.kneeR.rotation.x += (rk - this.kneeR.rotation.x) * cw;
-      this.hips.position.y -= 0.4 * cw;
+      this.hips.position.y -= 0.4 * PROP.leg * cw;
       this.hips.rotation.z *= 1 - cw;
       this.torso.rotation.x += 0.18 * cw;
       this.head.rotation.x -= 0.12 * cw; // 숙인 만큼 고개를 들어 앞을 본다
@@ -670,7 +694,7 @@ export class Humanoid {
     R.z = lerp(R.z, -0.14 - Math.max(0, -cs) * 0.35 * crawl);
     this.kneeL.rotation.x = lerp(this.kneeL.rotation.x, Math.max(0, cs) * 0.9 * crawl);
     this.kneeR.rotation.x = lerp(this.kneeR.rotation.x, Math.max(0, -cs) * 0.9 * crawl);
-    this.hips.position.y = lerp(this.hips.position.y, 0.95);
+    this.hips.position.y = lerp(this.hips.position.y, HIPS_Y);
     this.hips.rotation.set(lerp(this.hips.rotation.x, 0), lerp(this.hips.rotation.y, 0), lerp(this.hips.rotation.z, 0));
     const look = Math.max(-0.5, Math.min(0.6, aimPitch));
     const lift = PRONE_CHEST + look * 0.3;
@@ -683,11 +707,11 @@ export class Humanoid {
     if (this.held === 'gun') {
       // 총을 머리 앞·땅 조금 위에 놓고 두 손을 IK 로 (총구 = 진행 방향 + 조준 상하 각)
       this.aiming = true;
-      this.gun.position.set(-0.12, 0.7, 0.07);
+      this.gun.position.set(-0.12, gunY(0.7), 0.07);
       this.gun.rotation.set(-(Math.PI / 2 - lift) - look * 0.7, 0, 0);
       this.gun.updateMatrix();
-      reach(this.armR, this.elbowR, _t.copy(GRIP).applyMatrix4(this.gun.matrix), POLE);
-      reach(this.armL, this.elbowL, _t.copy(FOREGRIP).applyMatrix4(this.gun.matrix), POLE);
+      reach(this.armR, this.elbowR, _t.copy(GRIP).applyMatrix4(this.gun.matrix), POLE, ARM_A, ARM_B);
+      reach(this.armL, this.elbowL, _t.copy(FOREGRIP).applyMatrix4(this.gun.matrix), POLE, ARM_A, ARM_B);
     } else {
       // 맨손·근접: 팔꿈치를 땅에 대고 팔뚝을 앞으로
       // 위팔은 어깨에서 조금 앞쪽 아래로(팔꿈치가 땅), 아래팔은 땅 위로 앞으로 뻗는다 — 손이 위로 들리지 않게
@@ -718,8 +742,8 @@ export class Humanoid {
       // 허공을 잡은 것처럼 보였다 (2026-12-09 사용자 지적). 달리기·엎드리기 자세와 같은 방식
       if (this.held === 'gun') {
         this.gun.updateMatrix();
-        reach(this.armR, this.elbowR, _t.copy(GRIP).applyMatrix4(this.gun.matrix), POLE);
-        reach(this.armL, this.elbowL, _t.copy(FOREGRIP).applyMatrix4(this.gun.matrix), POLE);
+        reach(this.armR, this.elbowR, _t.copy(GRIP).applyMatrix4(this.gun.matrix), POLE, ARM_A, ARM_B);
+        reach(this.armL, this.elbowL, _t.copy(FOREGRIP).applyMatrix4(this.gun.matrix), POLE, ARM_A, ARM_B);
       }
     }
   }
@@ -743,7 +767,7 @@ export class Humanoid {
       R.x = s * amp;
       this.kneeL.rotation.x = Math.max(0, c) * amp * (1.1 + run * 0.6);
       this.kneeR.rotation.x = Math.max(0, -c) * amp * (1.1 + run * 0.6);
-      this.hips.position.y = 0.95 + Math.abs(s) * 0.04 * amp - run * 0.03;
+      this.hips.position.y = HIPS_Y + Math.abs(s) * 0.04 * amp - run * 0.03;
       this.hips.rotation.y = s * 0.08 * amp;
       this.torso.rotation.y = -s * 0.12 * amp;
       // 무게 이동: 디딘 다리 쪽으로 골반이 기울고 상체는 반대로 균형
@@ -801,11 +825,11 @@ export class Humanoid {
       // 총을 가슴 앞에 비스듬히(총구는 왼쪽 아래) 두 손으로 든 자세 — 달릴 때·상점 미리보기.
       // 총을 먼저 놓고 두 손을 IK 로 손잡이·총열에 맞춘다
       const bob = sp > 0.3 ? Math.abs(s) * 0.025 : Math.sin(this.breath * 1.8) * 0.004;
-      this.gun.position.set(-0.07, 0.2 + bob, 0.25);
+      this.gun.position.set(-0.07, gunY(0.2) + bob, 0.25);
       this.gun.rotation.set(0.38, 0.4, -0.15);
       this.gun.updateMatrix();
-      reach(this.armR, this.elbowR, _t.copy(GRIP).applyMatrix4(this.gun.matrix), POLE);
-      reach(this.armL, this.elbowL, _t.copy(FOREGRIP).applyMatrix4(this.gun.matrix), POLE);
+      reach(this.armR, this.elbowR, _t.copy(GRIP).applyMatrix4(this.gun.matrix), POLE, ARM_A, ARM_B);
+      reach(this.armL, this.elbowL, _t.copy(FOREGRIP).applyMatrix4(this.gun.matrix), POLE, ARM_A, ARM_B);
       return;
     }
     if (armed && run < 0.5) {
@@ -817,7 +841,7 @@ export class Humanoid {
       AL.x = -1.35;
       AL.z = -0.55;
       this.elbowL.rotation.x = -0.5;
-      this.gun.position.set(-0.1, 0.36, 0.34);
+      this.gun.position.set(-0.1, gunY(0.36), 0.34);
       this.gun.rotation.set(0, 0, 0);
       const bob = sp > 0.3 ? s * 0.02 : 0;
       this.gun.position.y += bob;
@@ -831,7 +855,7 @@ export class Humanoid {
       this.elbowR.rotation.x = -0.25 - run * 1.1;
       if (armed) {
         // 달릴 때는 총을 대각선으로 든다
-        this.gun.position.set(0, 0.3, 0.22);
+        this.gun.position.set(0, gunY(0.3), 0.22);
         this.gun.rotation.set(0.5, 0.9, 0);
       }
     }
