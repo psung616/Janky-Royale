@@ -22,10 +22,10 @@ import { cleanRoomCode, LIFE_CODES, MAX_PITCH, PLAYER_FIELDS, PROTOCOL_VERSION, 
 import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
 import { clientInfo, isTouch, registerServiceWorker } from './platform.ts';
-import { bindFullscreenControls, enterAutoFullscreen, fsOffered, fullscreenControlsHtml, isFullscreen, onFullscreenChange, toggleFullscreen } from './fullscreen.ts';
+import { enterAutoFullscreen, fsOffered, isFullscreen, onFullscreenChange, toggleFullscreen } from './fullscreen.ts';
 import { TouchControls } from './touch.ts';
-import { applyCrosshair, bindCrosshairControls, crosshairControlsHtml, onCrosshairChange } from './crosshair.ts';
-import { bindCameraControls, bindFxControls, bindGfxControls, bindSensControls, cameraControlsHtml, cameraSettings, fxControlsHtml, fxSettings, gfxControlsHtml, gfxSettings, keyLabel, onFxChange, sensControlsHtml, setFx, aimAssistSetting, SHOULDER_TOGGLE } from './settings.ts';
+import { applyCrosshair, onCrosshairChange } from './crosshair.ts';
+import { cameraSettings, fxSettings, gfxSettings, keyLabel, onFxChange, setFx, aimAssistSetting, SHOULDER_TOGGLE } from './settings.ts';
 import { MusicPlayer } from './music.ts';
 import { cleanBgm, type BgmPage } from '../core/music_catalog.ts';
 import { MAX_NAME, randomNickname } from './nickname.ts';
@@ -45,6 +45,7 @@ import { World, type HeldInfo, type RenderPlayer, type ViewMode } from './world.
 import { weaponIndex } from '../core/protocol.ts';
 import { Hud, deviceIcon, escapeHtml, fmtTime } from './hud.ts';
 import { helpTip, installHelpTips, withHelp } from './help_tip.ts';
+import { bindSettingsTabs, settingsTabsHtml } from './settings_tabs.ts';
 import { Inventory, PickupCard } from './inventory.ts';
 import { countAboard, DUST_COLOR, engineGain, kmh, planeRemainingSec, windGain } from './drop.ts';
 
@@ -1368,14 +1369,9 @@ function openLeaveConfirm(): void {
         <button id="leave-yes" class="primary danger">나가기</button>
         <button id="leave-no" class="primary">계속하기</button>
       </div>
-      <div class="settings-box">${fullscreenControlsHtml()}${sensControlsHtml(isTouch ? 'touch' : 'mouse')}${gfxControlsHtml()}${cameraControlsHtml()}${crosshairControlsHtml()}${fxControlsHtml()}</div>
+      <div class="settings-box">${settingsTabsHtml({ sensKind: isTouch ? 'touch' : 'mouse', cards: false })}</div>
     </div>`;
-  bindSensControls(overlay);
-  bindGfxControls(overlay);
-  bindCameraControls(overlay);
-  bindFxControls(overlay);
-  bindCrosshairControls(overlay);
-  bindFullscreenControls(overlay);
+  bindSettingsTabs(overlay);
   $('leave-yes').onclick = () => leaveGame();
   $('leave-no').onclick = () => {
     leaveConfirmOpen = false;

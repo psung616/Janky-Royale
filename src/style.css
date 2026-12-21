@@ -1014,3 +1014,16 @@ body:not(.gear-on) #touch .t-bag { display: none; }
   .sens, .sens.gfx, .sens.gfx-row { grid-template-columns: 7.2em minmax(0, 1fr) 48px auto 22px; gap: 6px 8px; font-size: 13px; }
 }
 .ch-colors > .help-tip { margin-left: auto; align-self: center; }
+
+/* ---- 설정 탭 (RC-118): 화면 | 조작 | 조준점 | 소리 — 고른 탭은 노란 밑줄 ---- */
+.set-tabbar { display: flex; gap: 4px; border-bottom: 1px solid rgba(255,255,255,.14); margin: 0 0 12px; overflow-x: auto; scrollbar-width: none; }
+.set-tabbar::-webkit-scrollbar { display: none; }
+.set-tabs.cards .set-tabbar { max-width: 720px; }
+.set-tab { flex: 0 0 auto; position: relative; padding: 10px 18px 11px; border: 0; background: none; color: rgba(255,255,255,.6); font: 700 15px system-ui, sans-serif; letter-spacing: .04em; cursor: pointer; }
+.set-tab:hover { color: #fff; }
+.set-tab.on, .panel .set-tab.on { color: #ffd166; background: none; }
+.set-tab.on::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: #ffd166; }
+.set-tab:focus-visible { outline: 2px solid rgba(255,209,102,.6); outline-offset: -2px; border-radius: 6px; }
+.settings-box .set-tabbar { justify-content: center; }
+.settings-box .set-pane { min-height: 120px; }
+@media (max-width: 600px), (max-height: 500px) { .set-tab { padding: 8px 12px 9px; font-size: 14px; } .set-tabbar { margin-bottom: 8px; } }

@@ -7,10 +7,9 @@ import type { AccountProfile } from '../core/account.ts';
 import { DATA } from '../core/data.ts';
 import { authProfile, logout } from './auth.ts';
 import { escapeHtml } from './hud.ts';
-import { helpTip, withHelp } from './help_tip.ts';
-import { bindCrosshairControls, crosshairControlsHtml } from './crosshair.ts';
-import { bindFullscreenControls, fsOffered, fullscreenButtonLabel, fullscreenControlsHtml, onFullscreenChange, toggleFullscreen } from './fullscreen.ts';
-import { bindCameraControls, bindFxControls, bindGfxControls, bindSensControls, cameraControlsHtml, fxControlsHtml, gfxControlsHtml, sensControlsHtml } from './settings.ts';
+import { helpTip } from './help_tip.ts';
+import { fsOffered, fullscreenButtonLabel, onFullscreenChange, toggleFullscreen } from './fullscreen.ts';
+import { bindSettingsTabs, settingsTabsHtml } from './settings_tabs.ts';
 import { coinText, earnHelp, mountShop } from './shop.ts';
 import { mountAiLab } from './ai_lab.ts';
 import { GAME_TITLE } from '../branding.ts';
@@ -99,40 +98,9 @@ function renderSettings(pane: HTMLElement, opts: HomeOptions): void {
   pane.innerHTML = `
     <div class="settings">
       <header class="pane-head"><h2>설정</h2></header>
-      <section class="card">
-        <h3>전체 화면</h3>
-        ${fullscreenControlsHtml()}
-      </section>
-      <section class="card">
-        <h3>시점 감도</h3>
-        ${sensControlsHtml(opts.sensKind)}
-      </section>
-      <section class="card">
-        <h3>3인칭 카메라</h3>
-        ${cameraControlsHtml()}
-      </section>
-      <section class="card">
-        <h3>조준점</h3>
-        ${crosshairControlsHtml()}
-      </section>
-      <section class="card">
-        <h3>소리·손맛</h3>
-        ${fxControlsHtml()}
-      </section>
-      <section class="card">
-        <h3>그래픽</h3>
-        ${gfxControlsHtml()}
-      </section>
-      <section class="card">
-        ${withHelp('<h3>조작법</h3>', controlsText(opts.controlsHtml), 'card-head')}
-      </section>
+      ${settingsTabsHtml({ sensKind: opts.sensKind, cards: true, controlsText: controlsText(opts.controlsHtml) })}
     </div>`;
-  bindSensControls(pane);
-  bindGfxControls(pane);
-  bindCameraControls(pane);
-  bindFxControls(pane);
-  bindCrosshairControls(pane);
-  bindFullscreenControls(pane);
+  bindSettingsTabs(pane);
 }
 
 /** 조작법 HTML(.help 안의 줄들) → 말풍선용 글 (RC-117) */
