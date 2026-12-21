@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Building, BuildingKind, MapData, Obstacle } from '../core/map.ts';
 import { FLAT_ROOF, roofRise } from '../core/building.ts';
+import { lambert } from './toon.ts';
 
 const WALL_COLORS: Record<BuildingKind, number[]> = {
   house: [0xe8d9bc, 0xd9b48f, 0xc9d3d9, 0xf0e6cf, 0xc5d1ad, 0xd8bfa0],
@@ -329,14 +330,14 @@ export function buildBuildingMeshes(map: MapData): THREE.Object3D[] {
   for (const [kind, list] of walls) {
     const geo = mergeGeometries(list);
     if (!geo) continue;
-    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: facades[kind].tex, vertexColors: true }));
+    const mesh = new THREE.Mesh(geo, lambert({ map: facades[kind].tex, vertexColors: true }));
     mesh.castShadow = mesh.receiveShadow = true;
     meshes.push(mesh);
   }
   for (const g of rest) if (!g.getAttribute('normal')) g.computeVertexNormals();
   const geo = mergeGeometries(rest);
   if (geo) {
-    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    const mesh = new THREE.Mesh(geo, lambert({ vertexColors: true, side: THREE.DoubleSide }));
     mesh.castShadow = mesh.receiveShadow = true;
     meshes.push(mesh);
   }

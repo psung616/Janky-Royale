@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { lambert } from './toon.ts';
 
 const CELLS = 9;
 /** 천이 걸린 호: 가운데 높이·반지름·펼친 각 */
@@ -69,9 +70,9 @@ export function chuteGeometry(color: number): THREE.BufferGeometry {
   return mergeGeometries(parts)!;
 }
 
-let sharedMat: THREE.MeshLambertMaterial | null = null;
+let sharedMat: THREE.MeshLambertMaterial | THREE.MeshToonMaterial | null = null;
 /** 모든 낙하산이 같이 쓰는 재질 (꼭짓점 색) */
-export function chuteMaterial(): THREE.MeshLambertMaterial {
-  if (!sharedMat) sharedMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+export function chuteMaterial(): THREE.MeshLambertMaterial | THREE.MeshToonMaterial {
+  if (!sharedMat) sharedMat = lambert({ vertexColors: true, side: THREE.DoubleSide });
   return sharedMat;
 }

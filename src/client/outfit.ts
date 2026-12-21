@@ -535,7 +535,9 @@ export function fabricTexture(): THREE.Texture {
 }
 
 /** 캐릭터 재질에 표면 종류(SURF)별 거칠기·금속감을 입힌다. 옷감 결은 천에만 */
-export function applySurfaces(mat: THREE.MeshStandardMaterial): void {
+export function applySurfaces(mat: THREE.Material): void {
+  // 툰 재질(RC-139)엔 거칠기·금속감이 없다
+  if (!(mat instanceof THREE.MeshStandardMaterial)) return;
   const arr = (a: number[]) => `float[${a.length}](${a.map((v) => v.toFixed(3)).join(', ')})`;
   mat.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader

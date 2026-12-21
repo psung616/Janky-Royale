@@ -6,7 +6,8 @@ import { checkRow, helpTip } from './help_tip.ts';
 import { isTouch } from './platform.ts';
 import { CAMERA } from './camera_config.ts';
 import { parseFx, type FxSettings } from './fx_settings.ts';
-import { GFX_LIMITS, matchPreset, parseGfx, presetSettings, type GfxPreset, type GfxSettings, type ShadowMode } from './gfx_presets.ts';
+import { setToonStyle, toonStyle } from './toon.ts';
+import { GFX_LIMITS, matchPreset, parseGfx, presetSettings, type ArtStyle, type GfxPreset, type GfxSettings, type ShadowMode } from './gfx_presets.ts';
 const KEYS = { mouse: 'janky_royale.mouse_sens', touch: 'janky_royale.touch_sens' } as const;
 export type SensKind = keyof typeof KEYS;
 
@@ -110,7 +111,7 @@ if (new URLSearchParams(location.search).has('fps')) gfx.fps = true;
 // 성능 측정 모드 (RC-077): ?bench=high|medium|low 면 그 화질로 (저장하지 않음), FPS 표시 켬
 {
   const b = new URLSearchParams(location.search).get('bench');
-  if (b === 'low' || b === 'medium' || b === 'high') gfx = { ...presetSettings(b), exposure: gfx.exposure, fps: true };
+  if (b === 'low' || b === 'medium' || b === 'high') gfx = { ...presetSettings(b), exposure: gfx.exposure, fps: true, style: gfx.style };
   else if (b !== null) gfx.fps = true;
   // 원인 찾기용 개별 옵션 (예: ?bench=high&ao=0&shadows=on&rs=0.8) — 바꾸면 화질 이름은 custom
   const q = new URLSearchParams(location.search);
@@ -121,9 +122,16 @@ if (new URLSearchParams(location.search).has('fps')) gfx.fps = true;
     if (ao === '0' || ao === '1') gfx.ao = ao === '1';
     if (sh === 'off' || sh === 'on' || sh === 'soft') gfx.shadows = sh;
     if (rs >= 0.5 && rs <= 1) gfx.renderScale = rs;
+    // 그림 스타일 비교 (RC-139): &style=classic|toon
     if (ao !== null || sh !== null || q.has('rs')) gfx.preset = matchPreset(gfx);
   }
+  const st = new URLSearchParams(location.search).get('style');
+  if (st === 'toon' || st === 'classic') gfx.style = st;
 }
+/** 페이지를 열 때의 그림 스타일 — 재질은 만들 때 정해지므로 바꾸면 새로고침 (RC-139) */
+const styleAtStart: ArtStyle = gfx.style;
+setToonStyle(styleAtStart === 'toon');
+export { toonStyle };
 const gfxListeners = new Set<(s: GfxSettings) => void>();
 
 /** 지금 화질 설정 (읽기 전용으로 쓴다) */
@@ -138,7 +146,7 @@ export function setGfx(patch: Partial<GfxSettings>): void {
 }
 
 export function setGfxPreset(p: GfxPreset): void {
-  setGfx({ ...presetSettings(p), exposure: gfx.exposure, fps: gfx.fps });
+  setGfx({ ...presetSettings(p), exposure: gfx.exposure, fps: gfx.fps, style: gfx.style });
 }
 
 /** 화질이 바뀌면 부른다. 돌려주는 함수로 해제 */
@@ -160,6 +168,8 @@ export function gfxControlsHtml(): string {
       <div class="gfx-pick"><div class="gfx-opts" role="group" aria-label="화질 프리셋">${btn('low')}${btn('medium')}${btn('high')}</div><span class="gfx-custom" hidden>사용자 지정</span></div>
       ${helpTip('낮음: 그림자·반사를 끄고 해상도를 낮춰 느린 PC·휴대폰에서도 부드럽게.\n높음: 부드러운 그림자·하늘 반사·선명한 해상도.\n바로 적용돼요. 아래 \'화질 자세히\'에서 하나씩 바꾸면 \'사용자 지정\'이 돼요.')}
     </div>
+    <div class="gfx-row sens"><span>그림 스타일</span><div class="gfx-opts" role="group" aria-label="그림 스타일"><button type="button" class="gfx-opt gfx-st" data-st="toon">툰</button><button type="button" class="gfx-opt gfx-st" data-st="classic">예전</button></div>${helpTip('툰: 또렷한 명암·진한 색(기본).\n예전: 실사풍 그림(반사·부드러운 명암).\n바꾸면 새로고침 후 적용돼요.')}</div>
+    <p class="gfx-st-note gfx-note" hidden>그림 스타일은 새로고침 후 적용돼요</p>
     <details class="gfx-more">
       <summary>화질 자세히</summary>
       <div class="gfx-row sens"><span>그림자</span><div class="gfx-opts" role="group" aria-label="그림자">${sh('off')}${sh('on')}${sh('soft')}</div>${helpTip('부드러울수록 보기 좋지만 무거워요. 느리면 끄세요.')}</div>
@@ -188,6 +198,8 @@ export function bindGfxControls(root: HTMLElement): void {
       b.setAttribute('aria-pressed', String(on));
     }
     for (const b of box.querySelectorAll<HTMLButtonElement>('[data-sh]')) b.classList.toggle('on', b.dataset.sh === gfx.shadows);
+    for (const b of box.querySelectorAll<HTMLButtonElement>('[data-st]')) b.classList.toggle('on', b.dataset.st === gfx.style);
+    q<HTMLElement>('.gfx-st-note').hidden = gfx.style === styleAtStart;
     q<HTMLElement>('.gfx-custom').hidden = gfx.preset !== 'custom';
     scale.value = String(gfx.renderScale);
     q<HTMLOutputElement>('#gfx-scale-out').textContent = `${Math.round(gfx.renderScale * 100)}%`;
@@ -197,11 +209,12 @@ export function bindGfxControls(root: HTMLElement): void {
     q<HTMLOutputElement>('#gfx-exp-out').textContent = gfx.exposure.toFixed(2);
     ao.checked = gfx.ao;
     fps.checked = gfx.fps;
-    q<HTMLElement>('.gfx-note').hidden = gfx.shadows === 'off' && !gfx.ao ? !msaaAtStart : msaaAtStart;
+    q<HTMLElement>('.gfx-more .gfx-note').hidden = gfx.shadows === 'off' && !gfx.ao ? !msaaAtStart : msaaAtStart;
   };
   box.addEventListener('keydown', (e) => e.stopPropagation());
   for (const b of box.querySelectorAll<HTMLButtonElement>('[data-gfx]')) b.addEventListener('click', () => (setGfxPreset(b.dataset.gfx as GfxPreset), show()));
   for (const b of box.querySelectorAll<HTMLButtonElement>('[data-sh]')) b.addEventListener('click', () => (setGfx({ shadows: b.dataset.sh as ShadowMode }), show()));
+  for (const b of box.querySelectorAll<HTMLButtonElement>('[data-st]')) b.addEventListener('click', () => (setGfx({ style: b.dataset.st as ArtStyle }), show()));
   scale.addEventListener('input', () => (setGfx({ renderScale: Number(scale.value) }), show()));
   view.addEventListener('input', () => (setGfx({ viewDistance: Number(view.value) }), show()));
   exp.addEventListener('input', () => (setGfx({ exposure: Number(exp.value) }), show()));

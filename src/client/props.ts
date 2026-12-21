@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FENCE_LEN, type PropPlan } from './environment.ts';
+import { lambert } from './toon.ts';
 
 // 장식 드럼통엔 빨강이 없다 — 빨간 통 = 터지는 가스통 (RC-135, 사용자 선택)
 const BARREL_COLORS = [0x6d6f6b, 0x2f6fa8, 0x4a7a3a, 0xc9a227];
@@ -31,7 +32,7 @@ function poleGeometry(): THREE.BufferGeometry {
 }
 
 function instanced(geo: THREE.BufferGeometry, color: number, count: number, set: (i: number, m: THREE.Matrix4, c: THREE.Color) => void, flat = false): THREE.InstancedMesh {
-  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: flat }), Math.max(1, count));
+  const mesh = new THREE.InstancedMesh(geo, lambert({ color: 0xffffff, flatShading: flat }), Math.max(1, count));
   const m = new THREE.Matrix4();
   const c = new THREE.Color();
   for (let i = 0; i < count; i++) {

@@ -2,6 +2,7 @@
 // 위치는 core gas_barrels.ts 가 서버와 같은 시드로 놓은 목록. 터지면 그 칸만 크기 0 으로 숨긴다.
 import * as THREE from 'three';
 import type { Barrel } from '../core/gas_barrels.ts';
+import { standard } from './toon.ts';
 
 const RED = 0xc0281e;
 const RIB = 0x5e1610;
@@ -29,7 +30,7 @@ export class BarrelView {
     ];
     const m4 = new THREE.Matrix4();
     for (const p of parts) {
-      const mat = new THREE.MeshStandardMaterial({ color: p.color, roughness: p.rough, metalness: 0.3, side: THREE.DoubleSide });
+      const mat = standard({ color: p.color, roughness: p.rough, metalness: 0.3, side: THREE.DoubleSide });
       const mesh = new THREE.InstancedMesh(p.geo, mat, list.length);
       mesh.castShadow = true;
       mesh.receiveShadow = true;

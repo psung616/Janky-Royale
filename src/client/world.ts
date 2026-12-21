@@ -20,7 +20,7 @@ import { BarrelView } from './barrel_view.ts';
 import { startRagdoll, stepRagdoll, RAGDOLL, type Ragdoll } from './ragdoll.ts';
 import { Humanoid, makeGun, makeMeleeModels, type HeldKind, type Pose, DEATH_KNEEL, DEATH_TIME } from './humanoid.ts';
 import { applyQuality, qualityProfile, refreshMaterials, setupRenderer, skyEnvironment, SUN_DIR, tuneShadow, type QualityProfile } from './lighting.ts';
-import { cameraSettings, canvasMsaa, fxSettings, gfxSettings, onGfxChange } from './settings.ts';
+import { cameraSettings, canvasMsaa, fxSettings, gfxSettings, onGfxChange, toonStyle } from './settings.ts';
 import type { GfxSettings } from './gfx_presets.ts';
 import { HORIZON, Sky } from './sky.ts';
 import { PerfOverlay } from './perf_overlay.ts';
@@ -36,6 +36,7 @@ import { chuteOpen, landCrouch } from './drop.ts';
 import { ItemView } from './item_view.ts';
 import { decayShake, SHAKE_BY_WEAPON } from './feedback.ts';
 import { blend, cameraPosition, clampVerticalFov, forward, solveShoulder, type RayFn } from './camera_rig.ts';
+import { lambert } from './toon.ts';
 
 export interface RenderPlayer {
   id: number;
@@ -218,7 +219,8 @@ export class World {
     fog.near = p.viewDistance * 0.4;
     this.sky.setCloudCount(p.clouds);
     this.foliage?.setDensity(p.foliage);
-    this.scene.environment = p.environment ? skyEnvironment(this.renderer) : null;
+    // 툰 재질은 환경맵을 받지 않는다 (RC-139) → 굽지 않음
+    this.scene.environment = p.environment && !toonStyle() ? skyEnvironment(this.renderer) : null;
     if (changed) refreshMaterials(this.scene);
     this.perf.setVisible(s.fps);
     this.setPostFx(p.ao);
@@ -297,11 +299,11 @@ export class World {
 
   private buildTerrain(map: MapData): void {
     // 바다 → 모래 → 풀밭
-    const sea = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshLambertMaterial({ color: 0x2f7fb8 }));
+    const sea = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), lambert({ color: 0x2f7fb8 }));
     sea.rotation.x = -Math.PI / 2;
     sea.position.y = -0.6;
     this.root.add(sea);
-    const sand = new THREE.Mesh(new THREE.PlaneGeometry(map.size + 24, map.size + 24), new THREE.MeshLambertMaterial({ color: 0xe6d29a }));
+    const sand = new THREE.Mesh(new THREE.PlaneGeometry(map.size + 24, map.size + 24), lambert({ color: 0xe6d29a }));
     sand.rotation.x = -Math.PI / 2;
     sand.position.y = -0.25;
     this.root.add(sand);
@@ -311,7 +313,7 @@ export class World {
     const tex = groundTexture(map, roads, this.profile.groundRes);
     this.groundMask = new GroundMask(map, roads);
     this.roads = roads;
-    const ground = new THREE.Mesh(groundGeometry(map), new THREE.MeshLambertMaterial({ map: tex }));
+    const ground = new THREE.Mesh(groundGeometry(map), lambert({ map: tex }));
     // 눕히면 텍스처 위쪽(캔버스 y=0)이 월드 -z 쪽이 되어 toPx 와 방향이 맞는다
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
@@ -333,7 +335,7 @@ export class World {
     this.trees = new Trees(trees as Extract<(typeof trees)[number], { shape: 'circle' }>[], map.half);
     this.root.add(this.trees.root);
 
-    const rock = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0x8d8d86 }), rocks.length);
+    const rock = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), lambert({ color: 0x8d8d86 }), rocks.length);
     rocks.forEach((r, i) => {
       if (r.shape !== 'circle') return;
       const rh = r.h - r.y0;
@@ -342,7 +344,7 @@ export class World {
     });
     rock.castShadow = rock.receiveShadow = true;
 
-    const crate = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xa0743f }), crates.length);
+    const crate = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), lambert({ color: 0xa0743f }), crates.length);
     crates.forEach((c, i) => {
       if (c.shape !== 'box') return;
       m.compose(p.set(c.x, (c.y0 + c.h) / 2, c.z), q.identity(), s.set(c.hw * 2, c.h - c.y0, c.hd * 2));

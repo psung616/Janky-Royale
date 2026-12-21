@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cellItems, type GroundMask } from './environment.ts';
+import { lambert } from './toon.ts';
 
 interface Layer {
   cell: number;
@@ -112,8 +113,8 @@ export class Foliage {
     this.seed = seed;
     this.mask = mask;
     this.density = density;
-    this.grass = new LayerMesh(GRASS, grassGeometry(), new THREE.MeshLambertMaterial({ color: 0xffffff }), [0x6fa848, 0x7cb552, 0x88b85a, 0x6a9e44]);
-    this.bush = new LayerMesh(BUSH, bushGeometry(), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), [0x3f7a35, 0x4a8a3c, 0x557f33]);
+    this.grass = new LayerMesh(GRASS, grassGeometry(), lambert({ color: 0xffffff }), [0x6fa848, 0x7cb552, 0x88b85a, 0x6a9e44]);
+    this.bush = new LayerMesh(BUSH, bushGeometry(), lambert({ color: 0xffffff, flatShading: true }), [0x3f7a35, 0x4a8a3c, 0x557f33]);
     this.bush.mesh.castShadow = true;
     this.root.add(this.grass.mesh, this.bush.mesh);
   }

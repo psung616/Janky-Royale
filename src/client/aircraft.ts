@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { standard } from './toon.ts';
 
 /** 엔진 위치 (x, 날개 아래 y, 앞 z) */
 const ENGINES: [number, number, number][] = [
@@ -60,10 +61,10 @@ export class Aircraft {
   private time = 0;
 
   constructor() {
-    const metal = new THREE.MeshStandardMaterial({ color: 0xc3c9cf, roughness: 0.55, metalness: 0.35 });
-    const accent = new THREE.MeshStandardMaterial({ color: 0x2f4a62, roughness: 0.6, metalness: 0.2 });
-    const glass = new THREE.MeshStandardMaterial({ color: 0x1b2733, roughness: 0.15, metalness: 0.6 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: 0.9, metalness: 0 });
+    const metal = standard({ color: 0xc3c9cf, roughness: 0.55, metalness: 0.35 });
+    const accent = standard({ color: 0x2f4a62, roughness: 0.6, metalness: 0.2 });
+    const glass = standard({ color: 0x1b2733, roughness: 0.15, metalness: 0.6 });
+    const dark = standard({ color: 0x23262a, roughness: 0.9, metalness: 0 });
 
     const metalParts: THREE.BufferGeometry[] = [fuselage()];
     // 높은 날개 (동체 위)

@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { standard } from './toon.ts';
 
 export interface RenderVehicle {
   id: number;
@@ -264,14 +265,14 @@ export class VehicleView {
   private readonly views = new Map<number, View>();
   private readonly wrecks: { group: THREE.Group; t: number }[] = [];
   private readonly mats: Mats = {
-    fabric: new THREE.MeshStandardMaterial({ color: 0x2b2f36, metalness: 0, roughness: 0.95 }),
+    fabric: standard({ color: 0x2b2f36, metalness: 0, roughness: 0.95 }),
     flame: new THREE.MeshBasicMaterial({ color: 0xffa23a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
-    wire: new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.9, roughness: 0.32 }),
-    plastic: new THREE.MeshStandardMaterial({ color: 0xc8202a, metalness: 0.05, roughness: 0.55 }),
-    rubber: new THREE.MeshStandardMaterial({ color: 0x1d1d1f, metalness: 0, roughness: 0.9 }),
-    metal: new THREE.MeshStandardMaterial({ color: 0x6d737b, metalness: 0.8, roughness: 0.45 }),
+    wire: standard({ color: 0xc8ccd2, metalness: 0.9, roughness: 0.32 }),
+    plastic: standard({ color: 0xc8202a, metalness: 0.05, roughness: 0.55 }),
+    rubber: standard({ color: 0x1d1d1f, metalness: 0, roughness: 0.9 }),
+    metal: standard({ color: 0x6d737b, metalness: 0.8, roughness: 0.45 }),
   };
-  private readonly burnt = new THREE.MeshStandardMaterial({ color: 0x2a2724, metalness: 0.4, roughness: 0.85 });
+  private readonly burnt = standard({ color: 0x2a2724, metalness: 0.4, roughness: 0.85 });
   private readonly kinds = new Map<number, string>();
 
   /** 보이는 차 목록으로 맞춘다. cam = 카메라 위치(멀면 숨김) */

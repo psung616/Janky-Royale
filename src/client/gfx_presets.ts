@@ -6,6 +6,8 @@ import * as THREE from 'three';
 
 export type GfxPreset = 'low' | 'medium' | 'high';
 export type ShadowMode = 'off' | 'on' | 'soft';
+/** 그림 스타일 (RC-139, D-024): 툰(기본) · 예전 실사풍. 페이지를 열 때 정해진다 */
+export type ArtStyle = 'toon' | 'classic';
 
 export interface GfxSettings {
   /** 마지막으로 고른 프리셋. 개별 옵션을 바꾸면 custom */
@@ -21,6 +23,8 @@ export interface GfxSettings {
   exposure: number;
   /** FPS·드로우콜 표시 (디버그) */
   fps: boolean;
+  /** 그림 스타일 — 프리셋과 상관없음, 바꾸면 새로고침 (RC-139) */
+  style: ArtStyle;
 }
 
 export const GFX_LIMITS = {
@@ -33,7 +37,7 @@ export const GFX_LIMITS = {
 export const PIXEL_RATIO_CAP: Record<GfxPreset, number> = { low: 1, medium: 1.25, high: 1.5 };
 
 export function presetSettings(p: GfxPreset): GfxSettings {
-  const base = { preset: p, renderScale: 1, exposure: 1.05, fps: false };
+  const base = { preset: p, renderScale: 1, exposure: 1.05, fps: false, style: 'toon' as ArtStyle };
   if (p === 'low') return { ...base, shadows: 'off', viewDistance: 350, ao: false };
   if (p === 'medium') return { ...base, shadows: 'on', viewDistance: 500, ao: false };
   // 주변광 차폐는 프리셋에서 뺐다 (RC-077 성능 점검: 내장 그래픽에서 57 → 23fps). 개별 옵션으로만 켠다
@@ -68,6 +72,7 @@ export function parseGfx(raw: string | null, legacy: string | null, touch: boole
     ao: preset !== 'custom' ? d.ao : typeof o.ao === 'boolean' ? o.ao : d.ao,
     exposure: clamp(o.exposure, GFX_LIMITS.exposure, d.exposure),
     fps: typeof o.fps === 'boolean' ? o.fps : d.fps,
+    style: o.style === 'classic' ? 'classic' : 'toon',
   };
 }
 

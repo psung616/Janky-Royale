@@ -9,6 +9,7 @@ import { landCrouch } from './drop.ts';
 import { reach } from './ik.ts';
 import { DATA, type SkinDef } from '../core/data.ts';
 import { applySurfaces, buildOutfit, fabricTexture, type Bone, type Lod, type OutfitColors } from './outfit.ts';
+import { lambert, standard } from './toon.ts';
 
 const ATTACK_TIME = 0.32;
 /** 맨손: 때린 뒤 가드를 올리고 있는 시간(초) */
@@ -69,19 +70,19 @@ export type HeldKind = 'gun' | 'melee' | 'fists' | null;
 /** 근접 무기 모델 (손잡이가 원점, 길이 방향 +z) */
 export function makeMeleeModels(): Map<string, THREE.Group> {
   const out = new Map<string, THREE.Group>();
-  const grip = new THREE.MeshLambertMaterial({ color: 0x1f1b18 });
+  const grip = lambert({ color: 0x1f1b18 });
   const pipe = new THREE.Group();
-  const pipeBody = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.85, 8), new THREE.MeshLambertMaterial({ color: 0x8e979f }));
+  const pipeBody = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.85, 8), lambert({ color: 0x8e979f }));
   pipeBody.rotation.x = Math.PI / 2;
   pipeBody.position.z = 0.3;
-  const joint = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.08, 8), new THREE.MeshLambertMaterial({ color: 0x6d757c }));
+  const joint = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.08, 8), lambert({ color: 0x6d757c }));
   joint.rotation.x = Math.PI / 2;
   joint.position.z = 0.7;
   pipe.add(pipeBody, joint);
   out.set('pipe', pipe);
 
   const bat = new THREE.Group();
-  const batBody = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.022, 0.85, 10), new THREE.MeshLambertMaterial({ color: 0xb5835a }));
+  const batBody = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.022, 0.85, 10), lambert({ color: 0xb5835a }));
   batBody.rotation.x = Math.PI / 2;
   batBody.position.z = 0.32;
   const tape = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.16, 8), grip);
@@ -93,7 +94,7 @@ export function makeMeleeModels(): Map<string, THREE.Group> {
   const machete = new THREE.Group();
   const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.16, 8), grip);
   handle.rotation.x = Math.PI / 2;
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.075, 0.52), new THREE.MeshLambertMaterial({ color: 0xd5dbe0, emissive: 0x222222 }));
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.075, 0.52), lambert({ color: 0xd5dbe0, emissive: 0x222222 }));
   blade.position.set(0, 0.012, 0.34);
   machete.add(handle, blade);
   out.set('machete', machete);
@@ -102,10 +103,10 @@ export function makeMeleeModels(): Map<string, THREE.Group> {
 }
 
 /** 무기 모델: 몸체 + 총열 + 개머리 + 색 띠 */
-export function makeGun(color: THREE.ColorRepresentation): { group: THREE.Group; accent: THREE.MeshStandardMaterial } {
+export function makeGun(color: THREE.ColorRepresentation): { group: THREE.Group; accent: THREE.MeshStandardMaterial | THREE.MeshToonMaterial } {
   const g = new THREE.Group();
-  const dark = new THREE.MeshStandardMaterial({ color: 0x2a2c2f, metalness: 0.55, roughness: 0.45 });
-  const accent = new THREE.MeshStandardMaterial({ color, metalness: 0.2, roughness: 0.6 });
+  const dark = standard({ color: 0x2a2c2f, metalness: 0.55, roughness: 0.45 });
+  const accent = standard({ color, metalness: 0.2, roughness: 0.6 });
   const body = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.11, 0.42), dark);
   const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.34, 6), dark);
   barrel.rotation.x = Math.PI / 2;
@@ -125,7 +126,7 @@ export function makeGun(color: THREE.ColorRepresentation): { group: THREE.Group;
   sight.position.set(0, 0.095, -0.02);
   const lens = new THREE.Mesh(new THREE.CircleGeometry(0.016, 8), new THREE.MeshBasicMaterial({ color: 0xc0201a }));
   lens.position.set(0, 0.095, 0.011);
-  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.065, 0.2), new THREE.MeshStandardMaterial({ color: 0x1f2124, metalness: 0.3, roughness: 0.7 }));
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.065, 0.2), standard({ color: 0x1f2124, metalness: 0.3, roughness: 0.7 }));
   guard.position.set(0, 0.01, 0.29);
   const brake = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.06, 6), dark);
   brake.rotation.x = Math.PI / 2;
@@ -152,10 +153,10 @@ export class Humanoid {
   private readonly kneeL = new THREE.Group();
   private readonly kneeR = new THREE.Group();
   /** 몸 전체 재질(정점 색). 쓰러지면 world 가 회색으로 바랜다 */
-  readonly body: THREE.MeshStandardMaterial;
+  readonly body: THREE.MeshStandardMaterial | THREE.MeshToonMaterial;
   private readonly vest: THREE.Mesh;
   private readonly gun: THREE.Group;
-  private readonly gunAccent: THREE.MeshStandardMaterial;
+  private readonly gunAccent: THREE.MeshStandardMaterial | THREE.MeshToonMaterial;
   private readonly meleeModels = makeMeleeModels();
   private readonly meleeHolder = new THREE.Group();
   private held: HeldKind = null;
@@ -200,7 +201,7 @@ export class Humanoid {
     this.colors = colors;
     const built = buildOutfit(def, colors, this.lod);
     this.skinKey = JSON.stringify([def, colors]);
-    this.body = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0, map: fabricTexture() });
+    this.body = standard({ vertexColors: true, roughness: 0.84, metalness: 0, map: fabricTexture() });
     applySurfaces(this.body);
 
     // 뼈대
@@ -235,7 +236,7 @@ export class Humanoid {
     }
 
     // 방어구 조끼 (주우면 보인다)
-    this.vest = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.34, 0.3), new THREE.MeshStandardMaterial({ color: 0x3e5a40, roughness: 0.9 }));
+    this.vest = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.34, 0.3), standard({ color: 0x3e5a40, roughness: 0.9 }));
     this.vest.position.y = 0.29;
     this.vest.visible = false;
     this.vest.castShadow = true;

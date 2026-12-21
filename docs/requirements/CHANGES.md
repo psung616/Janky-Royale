@@ -1214,6 +1214,13 @@
 - 수정(사용자 승인): `src/client/input.ts` `sprint` = 자세가 서기일 때만(Shift·터치 모두). 달리다 C·Z → 바로 앉기·엎드리기, 다시 달리려면 Shift 를 새로 누르거나(press 가 일어서기) 같은 자세 키를 한 번 더. 서버·봇·프로토콜 무변경(서버는 sprint 거짓 + pose 를 받아 같은 resolvePose).
 - 확인: 헤드리스 Chrome(`?bench=low&mute`, W+Shift 누른 채) — 고치기 전 C·Z 후 서버 자세 0·달리기 유지 / 고친 뒤 C → 서버 자세 1·Z → 2·달리기 꺼짐, Shift 다시 → 서기·달리기. `npm run check` 435개 통과.
 
+## RC-139 툰 재질·조명 (아트 업그레이드 1a)
+- 사용자 승인(2026-12-21, "승인, 화질 설정에 '예전 그림' 선택 남김"): 빛 받는 재질을 `src/client/toon.ts` 공장(`lambert()`·`standard()`) 하나로 만든다 — 그림 스타일 '툰'(기본)이면 `MeshToonMaterial` + 코드로 만든 4칸 명암표(0.42·0.66·0.86·1, Nearest), '예전'이면 RC-025 의 Lambert·Standard 그대로. 적용: 땅·바다·모래·바위·상자·건물·나무·풀·소품·구름·가스통·캐릭터(몸·총·근접·조끼)·1인칭 팔·차량·수송기·낙하산·UFO·바닥 아이템·조각 효과(15개 파일).
+- 조명: 툰은 톤매핑 Neutral(ACES 는 채도를 깎음), 환경맵(PMREM) 굽기 생략(툰 재질이 안 받음 — 상점 미리보기도). 캐릭터 표면별 거칠기 셰이더(`applySurfaces`)는 Standard 일 때만.
+- 설정: 화질 탭 '그림 스타일 툰/예전'(저장 `janky_royale.gfx2` 의 `style`, 프리셋과 무관, 바꾸면 새로고침 안내). 측정 주소 `&style=toon|classic`.
+- 그대로: 캐릭터 비율·피격 판정·서버·통신, GTAO 기본 꺼짐, 그리는 양(같은 장면 드로우 113·252, 삼각형 700~738k 가 툰·예전 같음 — 재질만 바뀜).
+- 확인: 헤드리스 캡처 도시·근접·들판(툰/예전 비교), 테스트 3개(`tests/client/toon.test.ts` — 공장·명암표·저장값 호환), `npm run check` 473 통과, 독립 검증 통과. 👤 실제 PC·휴대폰 fps(툰 재질은 Standard 보다 가벼움 — 소프트웨어 렌더라 측정 불가) 확인 필요.
+
 ## RC-138 아트·연출·시스템 공식 업그레이드 지시 등록 (문서만)
 - 사용자 지시(2026-12-21) 원문을 `docs/design/art_system_upgrade_2026_12_21.md` 에 기록. TABG + 고트 시뮬레이터 감각(D-007: 이름·UI·캐릭터·맵 복제 금지)의 툰·로우폴리 + 물리 코미디로 컨셉 전환, quality_plan 사실성·만화 효과음 금지 해제, D-005 개정(GLTFLoader 로 외부 .glb), GTAO 기본 꺼짐 유지, 업적 시스템(5등급·1,000개 목표·1차 100개+·DB `jr_account_achievements`·레프트바 🏆 업적·인게임 토스트).
 - 업적 마스터 설계서(사용자 제공): `docs/design/achievements.md` — 5등급(일반 500·희귀 250·레어 150·유니크 75·전설 25)·10카테고리 1,000개 매트릭스, 1차 상세 150개(🧪 2단계 물리 8개 잠금), achievements.json 스키마, DB `jr_account_achievements`·`jr_account_achievement_progress` 설계.

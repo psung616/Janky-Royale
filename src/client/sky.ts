@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { lambert } from './toon.ts';
 
 /** 하늘 꼭대기·지평선 색. 안개와 환경맵이 같은 값을 쓴다 */
 export const ZENITH = new THREE.Color(0x4f8fd6);
@@ -92,7 +93,7 @@ export class Sky {
     }
     const geo = mergeGeometries(lumps)!;
     for (const g of lumps) g.dispose();
-    this.clouds = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0xc9d6e2, emissiveIntensity: 0.55, flatShading: true, fog: false }), MAX_CLOUDS);
+    this.clouds = new THREE.InstancedMesh(geo, lambert({ color: 0xffffff, emissive: 0xc9d6e2, emissiveIntensity: 0.55, flatShading: true, fog: false }), MAX_CLOUDS);
     this.clouds.frustumCulled = false;
     // 고정 시드(보기용)로 흩어 놓는다 — 게임 로직이 아니라 Math.random 금지 규칙과 무관하지만 매번 같은 하늘이 되게
     let seed = 7;

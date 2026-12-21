@@ -5,6 +5,7 @@
  * - 착지 먼지(RC-034): 부드러운 구름 스프라이트가 고리 모양으로 퍼지며 옅어진다 (최대 DUST_MAX, 보일 때만 그려짐)
  */
 import * as THREE from 'three';
+import { lambert } from './toon.ts';
 
 const PARTICLE_MAX = 120;
 const PARTICLE_LIFE = 0.4;
@@ -85,7 +86,7 @@ export class Fx {
 
   constructor() {
     const geo = new THREE.BoxGeometry(0.05, 0.05, 0.05);
-    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const mat = lambert({ color: 0xffffff });
     this.mesh = new THREE.InstancedMesh(geo, mat, PARTICLE_MAX);
     this.mesh.frustumCulled = false;
     for (let i = 0; i < PARTICLE_MAX; i++) {

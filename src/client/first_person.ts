@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { FOREGRIP, GRIP, makeGun, makeMeleeModels, punchCurve, type Humanoid } from './humanoid.ts';
 import { reach } from './ik.ts';
 import { applySurfaces } from './outfit.ts';
+import { standard } from './toon.ts';
 
 /** 1인칭 손 수치 (미터·라디안·1/초) */
 export const FP = {
@@ -75,10 +76,10 @@ export class FirstPersonRig {
   private readonly elbowR = new THREE.Group();
   private readonly armMeshes: THREE.Mesh[] = [];
   private readonly gun: THREE.Group;
-  private readonly gunAccent: THREE.MeshStandardMaterial;
+  private readonly gunAccent: THREE.MeshStandardMaterial | THREE.MeshToonMaterial;
   private readonly melee = new THREE.Group();
   private readonly meleeModels = makeMeleeModels();
-  private readonly mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0 });
+  private readonly mat = standard({ vertexColors: true, roughness: 0.84, metalness: 0 });
   private skinKey = '';
   private surfaced = false;
   private held: FpHeld = null;

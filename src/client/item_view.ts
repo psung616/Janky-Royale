@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import type { GameData } from '../core/data.ts';
 import type { Item, ItemKind } from '../core/match.ts';
 import { KIND_COLOR } from './item_colors.ts';
+import { lambert } from './toon.ts';
 
 /** 가까운 것만 그린다 (멀리 있는 건 어차피 안 보임) */
 const DRAW_DIST2 = 120 * 120;
@@ -68,7 +69,7 @@ export class ItemView {
       shoes: new THREE.BoxGeometry(0.32, 0.14, 0.18),
     };
     // 예전 재질: Lambert(색) + 같은 색 emissive 0.25. 묶음에선 색이 인스턴스마다라 emissive 를 셰이더에서 인스턴스 색으로
-    const mat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const mat = lambert({ color: 0xffffff });
     mat.onBeforeCompile = (sh) => {
       sh.fragmentShader = sh.fragmentShader.replace(
         '#include <emissivemap_fragment>',

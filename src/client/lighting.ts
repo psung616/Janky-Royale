@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import type { QualityProfile } from './gfx_presets.ts';
 import { HORIZON, ZENITH } from './sky.ts';
+import { toonStyle } from './toon.ts';
 
 /** 톤매핑 노출 (ACES 는 중간 톤을 조금 어둡게 만들어 보정) */
 export const EXPOSURE = 1.05;
@@ -15,10 +16,10 @@ export const EXPOSURE = 1.05;
 export type { QualityProfile } from './gfx_presets.ts';
 export { qualityProfile } from './gfx_presets.ts';
 
-/** 렌더러 공통 설정: sRGB 출력 + ACES 톤매핑 */
+/** 렌더러 공통 설정: sRGB 출력 + 톤매핑 — 툰(RC-139)은 색을 덜 깎는 Neutral, 예전은 ACES */
 export function setupRenderer(r: THREE.WebGLRenderer): void {
   r.outputColorSpace = THREE.SRGBColorSpace;
-  r.toneMapping = THREE.ACESFilmicToneMapping;
+  r.toneMapping = toonStyle() ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
   r.toneMappingExposure = EXPOSURE;
 }
 
@@ -104,9 +105,11 @@ export function tuneShadow(light: THREE.DirectionalLight): void {
  * + 바닥 접지 그림자(ShadowMaterial: 그림자만 보이는 투명 바닥). 품질이 low 면 그림자·환경맵 없이.
  */
 export function studioLights(scene: THREE.Scene, r: THREE.WebGLRenderer, p: QualityProfile): void {
-  scene.environment = p.environment ? skyEnvironment(r) : null;
+  // 툰 재질은 환경맵을 받지 않는다 (RC-139) → 굽지 않음
+  const env = p.environment && !toonStyle();
+  scene.environment = env ? skyEnvironment(r) : null;
   scene.environmentIntensity = 0.7;
-  scene.add(new THREE.HemisphereLight(0xfff4e0, 0x4a4f58, p.environment ? 0.9 : 2.0));
+  scene.add(new THREE.HemisphereLight(0xfff4e0, 0x4a4f58, env ? 0.9 : 2.0));
   const key = new THREE.DirectionalLight(0xfff0dc, 2.0);
   key.position.set(2.2, 4, 3);
   key.castShadow = p.shadows;
