@@ -1867,7 +1867,10 @@ function frame(now: number): void {
       const until = shielded.get(p.id);
       if (until === undefined) continue;
       if (until < nowMs || p.life === LIFE_CODES.indexOf('dead')) shielded.delete(p.id);
-      else p.fx = (p.fx ?? 0) | 16;
+      else {
+        p.fx = (p.fx ?? 0) | 16;
+        p.shield = (until - nowMs) / ((DATA.match.player.landProtectSec || 5) * 1000);
+      }
     }
   }
   // 차 (RC-085): 내가 모는 차는 예측 위치(틱 사이 보간 + 보정 흡수), 나머지는 보간. 탄 사람은 자리 표시

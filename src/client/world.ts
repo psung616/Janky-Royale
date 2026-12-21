@@ -53,7 +53,12 @@ export interface RenderPlayer {
   fx?: number;
   /** 차에 탐 (RC-085): 1 운전(카트를 밀며 걷는 모습) · 2 동승(바구니 안에 앉아 걸음 없음) · 3 의자에 앉음(RC-088 — 걸음 없음, 든 것 숨김) */
   ride?: number;
+  /** 착지 보호 남은 비율 1 → 0 (RC-128 — 바닥 링 크기). fx 비트 16 과 같이 */
+  shield?: number;
 }
+
+/** 착지 보호 바닥 링 모양 (RC-128) — 사람마다 재질만 따로 */
+const SHIELD_RING_GEO = new THREE.RingGeometry(0.62, 0.8, 40);
 
 /** 엎드린 몸: 뒤로 미는 거리·땅에서 띄우는 높이 (몸 두께) */
 const PRONE_BACK = 0.85;
@@ -69,6 +74,8 @@ interface PlayerMesh {
   chute: THREE.Mesh;
   /** 착지 보호 알갱이 시계 (RC-125) */
   shieldT?: number;
+  /** 착지 보호 바닥 링 (RC-128, 처음 쓸 때 만듦) */
+  shieldRing?: THREE.Mesh;
   /** 낙하산을 편 뒤 지난 시간(초), 안 폈으면 −1 (RC-034) */
   chuteT: number;
   label: THREE.Sprite;
@@ -370,6 +377,7 @@ export class World {
     const old = this.players.get(r.id);
     if (old) {
       this.root.remove(old.group);
+      if (old.shieldRing) this.root.remove(old.shieldRing);
       this.players.delete(r.id);
     }
     this.addPlayer(r.id, r.name, r.color, r.bot, r.skin ? DATA.economy.skins[r.skin] : undefined);
@@ -447,6 +455,7 @@ export class World {
       if (!pm) continue;
       const g = pm.group;
       const life = rp.life;
+      if (pm.shieldRing) pm.shieldRing.visible = false; // 아래에서 다시 켬 (몸을 안 그리는 프레임에 남지 않게 — 링은 root 에 따로)
       const hideSelf = firstPerson && rp.id === localId && life === 2;
       // 수송기 안에서는 숨김. 땅 위 사람은 멀면(안개 너머) 그리지 않는다, 쓰러진 몸은 더 가까이서만
       const d2 = (rp.x - this.camera.position.x) ** 2 + (rp.z - this.camera.position.z) ** 2;
@@ -483,8 +492,26 @@ export class World {
           const t1 = (pm.shieldT = t0 + dt);
           if (Math.floor(t1 * 16) !== Math.floor(t0 * 16)) {
             const a = t1 * 7 + rp.id;
-            this.fx.trail(rp.x + Math.sin(a) * 0.55, rp.alt + 0.3 + ((t1 * 1.7) % 1.5), rp.z + Math.cos(a) * 0.55, 0x7fd8ff, 0.4);
+            this.fx.trail(rp.x + Math.sin(a) * 0.55, rp.alt + 0.3 + ((t1 * 1.7) % 1.5), rp.z + Math.cos(a) * 0.55, 0x1e9bff, 0.5);
           }
+        }
+      }
+      // 착지 보호 바닥 링 (RC-128, 리뷰 "낮 배경에서 알갱이가 연함"): 진한 파랑, 남은 시간만큼 줄어듦.
+      // 몸(group)이 아니라 root 에 따로 둔다 — 엎드리면 group 이 돌아 링이 세로로 서는 것을 막음. 60m 안·차에 안 탔을 때만
+      const shieldOn = !!(rp.fx && rp.fx & 16) && life === 2 && !rp.ride && d2 < 60 * 60;
+      if (shieldOn && !pm.shieldRing) {
+        pm.shieldRing = new THREE.Mesh(SHIELD_RING_GEO, new THREE.MeshBasicMaterial({ color: 0x1e9bff, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
+        pm.shieldRing.rotation.x = -Math.PI / 2;
+        pm.shieldRing.renderOrder = 2;
+        this.root.add(pm.shieldRing);
+      }
+      if (pm.shieldRing) {
+        pm.shieldRing.visible = shieldOn;
+        if (shieldOn) {
+          pm.shieldRing.position.set(rp.x, rp.alt + 0.06, rp.z);
+          const k = Math.max(0, Math.min(1, rp.shield ?? 1));
+          pm.shieldRing.scale.setScalar(0.55 + 0.45 * k);
+          (pm.shieldRing.material as THREE.MeshBasicMaterial).opacity = 0.55 + 0.35 * (0.5 + 0.5 * Math.sin(this.time * 8));
         }
       }
       // 달릴 때는 몸이 달리는 방향을 본다 (RC-058 — 조준 방향과 최대 45° 차이, 서버 판정은 그대로 조준 방향)
