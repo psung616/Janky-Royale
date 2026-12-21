@@ -208,6 +208,9 @@ export interface Player {
   outAt: number;
   /** 착지 보호 (RC-125): 이 시각(경기 초) 전에는 다른 사람에게 받는 피해·밀림을 무시. 쏘거나 휘두르면 0 */
   protectUntil: number;
+  /** 마지막으로 나를 맞힌 사람 id(0 = 없음)·시각 (RC-127 — 봇 초반 반격) */
+  hurtBy: number;
+  hurtAt: number;
   input: PlayerInput;
   actions: Action[];
   /** 가방 요청 (F 단계 — 사람만, 다음 틱에 처리) */
@@ -618,6 +621,8 @@ export function addRoster(m: Match, roster: RosterEntry[]): Match {
       placement: 0,
       outAt: 0,
       protectUntil: 0,
+      hurtBy: 0,
+      hurtAt: 0,
       input: { seq: 0, mx: 0, mz: 0, yaw: ang, pitch: 0, fire: false, sprint: false },
       actions: [],
       inv: [],
@@ -1151,6 +1156,8 @@ function applyDamage(m: Match, victim: Player, raw: number, by: Player | null, w
   const dmg = raw * (1 - red);
   victim.hp -= dmg;
   if (by) {
+    victim.hurtBy = by.id;
+    victim.hurtAt = m.time;
     by.damageDealt += dmg;
     m.events.push({ e: 'hit', id: victim.id, by: by.id, dmg: Math.round(dmg) });
   }

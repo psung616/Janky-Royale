@@ -4,13 +4,13 @@
 
 ## 새 PC 에서 이어 하기
 1. Node 24 설치 → `git clone https://github.com/psung616/Janky-Royale.git janky_royale` → `cd janky_royale` → `npm ci`
-2. `npm run check` — 타입 3종 + 테스트 446개 통과 확인
+2. `npm run check` — 타입 3종 + 테스트 448개 통과 확인
 3. `npm run dev` → http://localhost:5173/?mute 로 한 판 (자동 테스트는 항상 `?mute`)
 4. 이 문서의 "다음 할 일" 부터. Claude Code 는 `CLAUDE.md` 의 **사용자 작업 규칙**을 따른다 — 작업마다 `docs/process/orchestration.md`(브리핑 → 승인 → 구현 → `task-verifier` 독립 검증 → 영역 문서 갱신)
 - 이전 PC 의 Claude 메모리는 따라오지 않는다 — 필요한 규칙은 모두 `CLAUDE.md` 에 옮겨 두었다
 - 이전 게임 백업 `../claude_game_bungbung/` 은 원래 PC 에만 있다 (저장소에 없음, 이 게임과 무관)
 
-## 현재 상태 (2026-12-21, v0.5, 마지막 변경 RC-126 초반 4분 봇 느슨하게 — RC-125 착지 보호 5초(쏘면 해제) — RC-124 줍기 거리 3m — RC-123 결과 다시 하기·피격/자기장 표시·안전 구역 화살표·아이템 종류 색 — RC-122 Esc 메뉴 정리(관전 중에도 메뉴) — RC-121 준비 버튼 즉시 반응·다시 보내기 — RC-120 조작법 안내(대기실·조작 탭·첫 착지 키 줄) — RC-119 경기 진입 준비 화면·수송기 안내 잔상 — RC-118 설정 위쪽 탭 4개(화면·조작·조준점·소리) — RC-117 경기 밖 글 줄이기·? 도움말·설정 칸 정렬 — RC-116 달리다 C·Z 즉시 자세 — RC-115 사람 탄 퍼짐 ×0.5 — RC-114 사람 조준 보조 — RC-113 가입 인증메일 정상 확인 기록 — RC-112 PPO 기본 두뇌 도전(채택 안 함·잠시 중단, --anchor 도구) — RC-111 PPO 두뇌를 공격형 봇(30%)에 채택 — 플레이 피드백 설계(RC-101) 진행 중)
+## 현재 상태 (2026-12-21, v0.5, 마지막 변경 RC-127 초반 봇 느슨함 보완(맞으면 반격·300초 중 마지막 2분 서서히) — RC-126 초반 4분 봇 느슨하게 — RC-125 착지 보호 5초(쏘면 해제) — RC-124 줍기 거리 3m — RC-123 결과 다시 하기·피격/자기장 표시·안전 구역 화살표·아이템 종류 색 — RC-122 Esc 메뉴 정리(관전 중에도 메뉴) — RC-121 준비 버튼 즉시 반응·다시 보내기 — RC-120 조작법 안내(대기실·조작 탭·첫 착지 키 줄) — RC-119 경기 진입 준비 화면·수송기 안내 잔상 — RC-118 설정 위쪽 탭 4개(화면·조작·조준점·소리) — RC-117 경기 밖 글 줄이기·? 도움말·설정 칸 정렬 — RC-116 달리다 C·Z 즉시 자세 — RC-115 사람 탄 퍼짐 ×0.5 — RC-114 사람 조준 보조 — RC-113 가입 인증메일 정상 확인 기록 — RC-112 PPO 기본 두뇌 도전(채택 안 함·잠시 중단, --anchor 도구) — RC-111 PPO 두뇌를 공격형 봇(30%)에 채택 — 플레이 피드백 설계(RC-101) 진행 중)
 | 영역 | 상태 |
 |---|---|
 | 첫 화면 | 로딩 화면(index.html 인라인 CSS) → 전장 인트로(사용자가 준 실사풍 그림 `public/images/splash_battle.webp` + 천천히 줌·섬광·먼지·비네팅·필름 그레인, 약 3초·누르면 넘어감, 로고가 패널 자리로 이동) → **2.5D 장면 배경**(RC-055: 하늘·먼 섬·가까운 소품 3겹이 마우스에 따라 시차 이동, 첫 화면·회원 메인·대기실 — `public/images/bg/`) → 게스트 첫 화면(RC-051: 왼쪽 정렬 패널·🎲 혈압마라톤식 랜덤 닉네임·글자 수·접속 중 스피너, 오른쪽 위 서버 상태·음소거, 오른쪽 아래 새 소식·버전·개인정보/약관/문의). **배경음악** 콘셉트 6곡 × 페이지 3곳(첫 화면·회원 메인·대기실), 어드민 '음악' 탭에서 선택(재배포 없이 `/api/status` 로 적용) |
@@ -29,7 +29,7 @@
 | 회원 | 이메일 인증번호 가입·로그인(아이디/이메일)·아이디 찾기·비밀번호 재설정 (`/api/auth/*`, D-013). 게스트도 가능. 회원 경기 기록(판수·1등·처치·최고 순위 + 최근 20판, RC-040) — 게임 '내 계정'·어드민 '회원' 탭(관리자 비밀번호 초기화 = 재설정 링크, 비밀번호는 안 보임). 저장: `DATABASE_URL` 이 있으면 Neon Postgres(RC-041, D-019), 없으면 `.data/accounts.json`. Render 에 `DATABASE_URL` 연결됨(2026-12-08, 마이그레이션 001·002 — RC-045, **003·004 — RC-063**: 경기·결과·통산 누계·코인 원장·보유 스킨 표에 쓰기 시작, 읽기는 아직 `data`). 메일: `MAIL_PROVIDER`(brevo|resend)·`MAIL_API_KEY`·`MAIL_FROM` 이 있으면 실제 발송(RC-046, D-021), 없으면 서버 콘솔(개발 중엔 화면에도 인증번호) |
 | 상점 | 로그인 → 메인 화면(home.ts, 사이드바 오른쪽 맨 위 가로 막대에 게임 이름, 위아래 끝까지 이어진 왼쪽 사이드바: 맨 위 GAME START · 가운데 🛒 상점·🧠 AI 연구소(RC-110) · 아래 ⚙️ 설정·👤 내 계정). 경기 보상 코인(참가·처치·순위, 90초 전 이탈 0, `data/economy.json`) → 스킨 11종(모두 기본 캐릭터로 시작, 체형·얼굴·머리·옷 종류·모자·하네스·탄입대·권총집 등 — `outfit.ts`) 구매·장착, 캐릭터 카드 + 3D 미리보기. 장착 스킨은 경기에서 다른 사람에게도 보인다 (D-014) |
 | 네트워크 | 프로토콜 v26 (RC-103: 입력 ads 1 견착·2 조준 / RC-088: 차 줄 +연료·뿜는 중(12칸)·SelfState veh +연료 / RC-086: 시작 메시지 vehicles·스냅숏 v = 바뀐 차만·SelfState veh·사건 vehEnter/vehExit/vehHit/vehBoom / RC-072: 사건 ufo·시작 메시지 ufos / RC-070: 클라이언트 inv(가방 drop·use·swap)·SelfState weapons[].brk·used·negate·vestHits·meleeHits·사건 drop / RC-069: SelfState weapons[].magTrait·ammoQ·healRef·buff·hot / RC-068: lobby.hold — 서버 업데이트 대기 중 새 경기 멈춤 / RC-067: hello.join·begin·roomBots·lobby.friend·notice / RC-066: lobby.room 방 번호·`roster` 메시지(경기 중 봇 자리를 사람이 이어받음) / RC-065: snap 사람마다 12칸(+장비 연출 비트 1 무지개·2 반짝·4 조용한 발·8 큰 발)·SelfState 헬멧·조끼·신발 특성과 신발 상태(burst·mv·shoeRoll) / RC-064: 사건 `gearFx`·shot/melee `fx`·kill `trait` / RC-062: `gear{kind,ref,trait}` 주운 사람에게만·SelfState 장비 특성·roster.fist·죽어서 떨어진 장비만 item.trait / RC-059: 지연 보정 — input.vt·ping/pong, 서버가 0.5초 위치 기록에서 쏜 사람이 보던 시점으로 되돌려 판정, 상한 min(0.35초, 핑+0.18) / RC-058: SelfState.pick / RC-056: shot 사건 part·kill 사건 head / RC-055: 행동 attack = 클릭 한 번 / RC-054: input.pose·snap 사람마다 11칸(+pose)·SelfState.pose / v9 까지: roster.skin, reward 메시지, hello.token = 회원 토큰, snap 에 조준 상하 각, hello.client = 웹/앱·PC/모바일, lobby·roster 에 client, input.pitch, SelfState.vy). 30Hz 틱 / 15Hz 스냅숏, 예측·보정·보간. 큰 메시지만 압축 |
-| 검증 | `npm run check` 통과(테스트 446개, 2026-12-21), 봇 100명 시뮬 9~10분·틱당 0.05~0.1ms, 연기 테스트 점프 1.07m, 브라우저 rAF JS 약 9ms, LAN 접속 확인(`npm start` + 방화벽 Node 허용) |
+| 검증 | `npm run check` 통과(테스트 448개, 2026-12-21), 봇 100명 시뮬 9~10분·틱당 0.05~0.1ms, 연기 테스트 점프 1.07m, 브라우저 rAF JS 약 9ms, LAN 접속 확인(`npm start` + 방화벽 Node 허용) |
 
 ### 사람이 아직 확인 못 한 것
 - **RC-016 시점 체감** — 실제 마우스로 움직임이 자연스러운지, 기본 감도(1.00× = 0.0025 rad/px)가 적당한지, 옆에서 본 캐릭터 고개·총 각도. 3인칭 실내 카메라, 점프 체감 — **실제 플레이 필요**
@@ -111,7 +111,7 @@
 - 조준점(RC-060)은 `crosshair.ts` 가 SVG 로 `#crosshair` 에 그린다(색은 currentColor — `.blocked` 빨강이 그걸 덮음). 전체 화면(RC-061)은 `fullscreen.ts` 하나: 브라우저는 클릭·손 뗌 처리 안에서만 켜 준다(터치 pointerdown 은 안 됨 → touch.ts 는 pointerup 에서). 아이폰 Safari 는 미지원이라 안내만. 헤드리스 휴대폰 흉내에서는 접속 클릭으로 진짜 전체 화면이 켜져 경기 화면 버튼이 숨으니, 캡처할 땐 `localStorage janky_royale.fullscreen_auto = '0'`
 - 바닥 아이템 그리기(RC-107)는 `item_view.ts` ItemView(종류별 InstancedMesh) — 아이템 종류를 더하면 그 파일의 KINDS·모양도. 아이템 하나에 Object3D 가 없으니 개별 메시를 찾는 코드를 새로 쓰지 말 것(위치는 ItemView 의 기록에서)
 - 조준 보조(RC-114): 수치는 화면이 `/api/status` 의 `aim` 으로 받는다(live) — 화면 코드에서 `DATA.match.player.aimAssist` 를 새로 읽지 말 것(받기 전 시작값 하나뿐). 적 위치는 반드시 `lastInterp`(보간) — 최신 스냅숏·외삽 위치에 붙이면 서버 되돌림 판정과 어긋남. 감속은 `input.lookScale` 에 곱해 들어감
-- 초반 봇 느슨함(RC-126): `bots.earlyCalm` 은 봇 `findEnemy` 거리·조준 오차·반응 시간에만(`bots.ts` enemyRange·early). 봇 테스트가 경기 초반 시각에 먼 적을 두면 이 규칙에 걸림 → 테스트 데이터에서 `delete D.bots.earlyCalm`
+- 초반 봇 느슨함(RC-126·127): `bots.earlyCalm` 은 봇 `findEnemy` 거리·조준 오차·반응 시간에만(`bots.ts` enemyRange·calmK — 세기 1→0 서서히), 맞으면 반격(`attacker`, `Player.hurtBy/hurtAt`). 봇 테스트가 경기 초반 시각에 먼 적을 두면 이 규칙에 걸림 → 테스트 데이터에서 `delete D.bots.earlyCalm`
 - 착지 보호(RC-125): 판정은 `match.ts` isProtected(`p.protectUntil`) 하나 — 사람에게 받는 피해만 막음(`applyDamage` 의 by). 화면은 서버 상태를 받지 않고 `land`/`shot`/`melee` 사건으로 같은 규칙을 다시 계산(main.ts shielded) — 보호를 끝내는 새 길(예: 줍기)을 서버에 더하면 화면도 같이, 또는 스냅숏에 비트를 실을 것
 - 아이템 종류 색(RC-123)은 `item_colors.ts` 하나(고리·이름표). 자기장 피해 표시는 화면 추정(밖 + 체력 감소 + 최근 총·근접 피격 없음) — 서버에 사건을 더하면 그걸로 바꿀 것
 - 조작법(RC-120): 키 안내는 `controls_help.ts` 한 곳 — 새 키·버튼을 더하면 거기 표(pcGroups·TOUCH_GROUPS)와 첫 착지 키 줄에도

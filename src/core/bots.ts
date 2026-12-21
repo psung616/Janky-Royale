@@ -269,17 +269,40 @@ function forgetStale(m: Match, p: Player, b: BotBrain): void {
  */
 export function enemyRange(m: Match, p: Player): number {
   const cfg = m.data.bots;
-  const ec = early(m);
-  if (!ec) return cfg.viewRange;
+  const ec = m.data.bots.earlyCalm;
+  const k = calmK(m);
+  if (!ec || k <= 0) return cfg.viewRange;
+  const vr = cfg.viewRange * lerp(1, ec.viewRangeMul, k);
   // 총이 없으면 초반엔 바로 옆(unarmedRangeM) 적만 — 같은 건물에 내린 봇끼리 맨손 싸움 대신 총부터 찾게
-  if (ec.unarmedRangeM !== undefined && !p.weapons.some((w) => w !== null)) return Math.min(cfg.viewRange * ec.viewRangeMul, ec.unarmedRangeM);
-  return cfg.viewRange * ec.viewRangeMul;
+  if (ec.unarmedRangeM !== undefined && !p.weapons.some((w) => w !== null)) return Math.min(vr, lerp(cfg.viewRange, ec.unarmedRangeM, k));
+  return vr;
 }
 
-/** 초반이면 earlyCalm 설정, 아니면 null — 조준 오차·반응 시간 배율도 같은 기간 */
-function early(m: Match): NonNullable<Match['data']['bots']['earlyCalm']> | null {
+/**
+ * 초반 느슨함 세기 (RC-126·127): 1 = 다 느슨함, 0 = 보통. untilSec 전 rampSec 동안 1 → 0 으로 서서히
+ * (RC-127 — 한꺼번에 풀면 4분 직후 1분에 25 → 16명으로 몰려 죽음)
+ */
+export function calmK(m: Match): number {
   const ec = m.data.bots.earlyCalm;
-  return ec && m.time < ec.untilSec ? ec : null;
+  if (!ec || m.time >= ec.untilSec) return 0;
+  const ramp = Math.min(ec.rampSec ?? 0, ec.untilSec); // 느슨함 시간보다 길면 그 시간 전체가 풀림 (untilSec 0 = 끔도 그대로 저장되게)
+  if (ramp <= 0 || m.time <= ec.untilSec - ramp) return 1;
+  return (ec.untilSec - m.time) / ramp;
+}
+
+/** 배율을 느슨함 세기만큼: k=1 이면 mul, k=0 이면 1 */
+const calmMul = (m: Match, mul: number | undefined): number => lerp(1, mul ?? 1, calmK(m));
+const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
+
+/** 반격 (RC-127): 최근 retaliateSec 안에 나를 맞힌 사람이 보이면 초반 느슨함과 상관없이 그를 노림 (시야 viewRange 그대로) */
+function attacker(m: Match, p: Player): Player | null {
+  const ec = m.data.bots.earlyCalm;
+  if (!ec || p.hurtBy === 0 || m.time - p.hurtAt > (ec.retaliateSec ?? 0)) return null;
+  const o = m.players[p.hurtBy - 1];
+  if (!o || o === p || o.life !== 'ground' || isProtected(m, o)) return null;
+  if ((o.x - p.x) ** 2 + (o.z - p.z) ** 2 > m.data.bots.viewRange ** 2) return null;
+  const pc = m.data.match.player;
+  return hasLineOfSight(m.map, p.x, p.alt + poseDims(pc, p.pose).eye, p.z, o.x, o.alt + poseDims(pc, o.pose).eye * 0.8, o.z) ? o : null;
 }
 
 function findEnemy(m: Match, p: Player, range: number): Player | null {
@@ -592,7 +615,7 @@ function think(m: Match, p: Player, b: BotBrain): void {
   b.lastX = p.x;
   b.lastZ = p.z;
 
-  const enemy = findEnemy(m, p, enemyRange(m, p));
+  const enemy = findEnemy(m, p, enemyRange(m, p)) ?? (calmK(m) > 0 ? attacker(m, p) : null);
   if (enemy) {
     if (b.enemy !== enemy.id) {
       b.seenFor = 0;
@@ -605,7 +628,7 @@ function think(m: Match, p: Player, b: BotBrain): void {
     b.seenFor = 0;
     forgetStale(m, p, b);
   }
-  b.aimErr = (rng.next() * 2 - 1) * cfg.aimErrorRad * b.aimScale * (early(m)?.aimErrorMul ?? 1);
+  b.aimErr = (rng.next() * 2 - 1) * cfg.aimErrorRad * b.aimScale * calmMul(m, m.data.bots.earlyCalm?.aimErrorMul);
   if (rng.next() < 0.25) b.strafe = -b.strafe;
   b.holdFire = false;
   gearHabits(m, p, b, enemy);
@@ -737,7 +760,7 @@ export function thinkBot(m: Match, p: Player, dt: number): void {
     inp.yaw = Math.atan2(dodge.x, dodge.z);
   }
 
-  const reaction = m.data.bots.reactionSec * b.reactScale * (early(m)?.reactionMul ?? 1);
+  const reaction = m.data.bots.reactionSec * b.reactScale * calmMul(m, m.data.bots.earlyCalm?.reactionMul);
   const enemy = b.enemy !== null ? m.players[b.enemy - 1] : undefined;
   const w = currentWeapon(p);
   const melee = heldMelee(p);

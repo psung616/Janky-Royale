@@ -243,6 +243,8 @@ const M: Record<string, FieldMeta> = {
   'bots.earlyCalm.viewRangeMul': { label: '초반 시야 배율', unit: '배', min: 0.05, max: 1, step: 0.05, help: '초반엔 시야 거리 × 이 값 안의 적만 노림' },
   'bots.earlyCalm.aimErrorMul': { label: '초반 조준 오차 배율', unit: '배', min: 1, max: 5, step: 0.1 },
   'bots.earlyCalm.reactionMul': { label: '초반 반응 시간 배율', unit: '배', min: 1, max: 5, step: 0.1 },
+  'bots.earlyCalm.rampSec': { label: '초반 느슨함 풀리는 시간', unit: '초', min: 0, max: 300, step: 10, help: '느슨함 시간이 끝나기 전 이만큼 동안 서서히 보통으로 (RC-127 — 한꺼번에 풀리면 몰려 죽음). 느슨함 시간보다 길면 그 시간 전체' },
+  'bots.earlyCalm.retaliateSec': { label: '초반 반격 기억', unit: '초', min: 0, max: 10, step: 0.5, help: '초반에도 이 시간 안에 나를 맞힌 사람이 보이면 거리와 상관없이 반격 (RC-127). 0 이면 반격 안 함' },
   'bots.earlyCalm.unarmedRangeM': { label: '초반 총 없을 때 교전 거리', unit: 'm', min: 0, max: 55, step: 0.5, help: '총이 없는 봇(근접 무기만 있어도)은 초반엔 이 거리 안의 적만 — 총부터 찾음' },
   'bots.chaseMemorySec': { label: '숨은 적 기억', unit: '초', min: 0, max: 30, step: 0.5, help: '적이 시야에서 사라져도 이 시간 동안 마지막 본 자리로 찾아감 (RC-108). 0 = 기억 안 함' },
   'bots.reactionSec': { label: '반응 시간', unit: '초', min: 0, max: 3, step: 0.05, help: '적을 본 뒤 쏘기까지. 클수록 쉬움' },
