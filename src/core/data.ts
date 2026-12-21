@@ -126,7 +126,7 @@ export interface MatchConfig {
   lagComp?: { maxRewindSec: number; interpSec: number; slackSec: number; historySec: number; interpMaxSec?: number };
   /** 단계별 기능 스위치 (gear_design.md §10.2) — 덜 된 기능은 꺼 둔다 */
   /** 단계별 기능 스위치 (gear_design §10.2). gear = 병맛 장비 B 단계(RC-062: 특성·꾸러미·총 옆 탄약·탄약 자동 줍기) */
-  features?: { postures?: boolean; gear?: boolean; supplyDrop?: boolean; terrain?: boolean; vehicles?: boolean; barrels?: boolean };
+  features?: { postures?: boolean; gear?: boolean; supplyDrop?: boolean; terrain?: boolean; vehicles?: boolean; barrels?: boolean; flop?: boolean };
   /** 터지는 가스통 (병맛 업그레이드 S2, 스위치 features.barrels) — 화면도 같은 시드로 배치하므로 재배포 범위 */
   barrels?: BarrelsConfig;
   /** 병맛 차량 (RC-085, 스위치 features.vehicles) */
@@ -216,6 +216,8 @@ export interface MatchConfig {
     pickupHeight: number;
     /** 착지 보호 시간 (초, RC-125) — 0 이면 끔. 쏘거나 휘두르면 바로 끝 */
     landProtectSec?: number;
+    /** 스스로 쓰러지기 (RC-146 2a, 스위치 features.flop): 최대 누워 있는 초 · 일어난 뒤 다시 쓸 때까지 · 일어나며 못 쏘는 초 */
+    flop?: { maxSec: number; cooldownSec: number; standSec: number };
     /** 폭발에 날아간 뒤 땅에서 멈추는 빠르기(초당, S3) — 클수록 덜 미끄러짐 */
     launchFriction?: number;
     /** 날아가는 동안 걷는 입력 배율 0~1 (S3) */
@@ -387,6 +389,12 @@ export function validateData(d: GameData): string[] {
   if (ec && !(ec.untilSec >= 0 && ec.viewRangeMul > 0 && ec.viewRangeMul <= 1 && (ec.aimErrorMul ?? 1) >= 1 && (ec.reactionMul ?? 1) >= 1 && (ec.unarmedRangeM ?? 0) >= 0 && (ec.rampSec ?? 0) >= 0 && (ec.retaliateSec ?? 0) >= 0)) errors.push('bots.earlyCalm: untilSec ≥ 0, viewRangeMul 0~1, 배율 ≥ 1, unarmedRangeM ≥ 0, rampSec ≥ 0, retaliateSec ≥ 0');
   const lps = d.match.player.landProtectSec;
   if (lps !== undefined && !(typeof lps === 'number' && lps >= 0 && lps <= 15)) errors.push('match.player.landProtectSec: 0~15');
+  const flop = d.match.player.flop;
+  if (flop !== undefined) {
+    if (!(flop.maxSec > 0 && flop.maxSec <= 10)) errors.push('match.player.flop.maxSec: 0 초과 10 이하');
+    if (!(flop.cooldownSec >= 0 && flop.cooldownSec <= 60)) errors.push('match.player.flop.cooldownSec: 0~60');
+    if (!(flop.standSec >= 0 && flop.standSec <= 3)) errors.push('match.player.flop.standSec: 0~3');
+  }
   const lf = d.match.player.launchFriction;
   if (lf !== undefined && !(lf > 0 && lf <= 50)) errors.push('match.player.launchFriction: 0 초과 50 이하');
   const lac = d.match.player.launchAirControl;

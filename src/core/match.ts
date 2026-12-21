@@ -8,7 +8,7 @@ import { spawnBarrels, removeBarrel, type Barrel } from './gas_barrels.ts';
 import { generateMap, raycast, rayCylinder, isBlocked, hasLineOfSight, groundHeight, terrainAt, type MapData } from './map.ts';
 import { aimModeMods, aimSpreadMode, humanSpreadMulOf, stepBody, type LifeState } from './movement.ts';
 import { bodyCapsules, BROAD_HEIGHT, BROAD_RADIUS, hitboxConfig, PART_HEAD, PART_KEYS, PART_TORSO, rayBody, type Capsule, type Part } from './hitbox.ts';
-import { poseChangeSec, poseDims, posturesOn, resolvePose, POSE_STAND, type Pose } from './posture.ts';
+import { poseChangeSec, poseDims, posturesOn, resolvePose, POSE_PRONE, POSE_STAND, type Pose } from './posture.ts';
 import { createRng, weightedPick, type Rng } from './rng.ts';
 import { createZone, isOutsideZone, stepZone, type ZoneState } from './zone.ts';
 import { createBrain, thinkBot, type BotBrain } from './bots.ts';
@@ -27,8 +27,8 @@ export type InvRequest = { op: 'drop'; slot: InvSlot } | { op: 'use'; key: strin
 /** 한 사람이 쌓아 둘 수 있는 가방 요청 수 (넘치면 버림) */
 export const MAX_INV_QUEUE = 4;
 
-export type Action = 'jump' | 'pickup' | 'reload' | 'heal' | 'slot1' | 'slot2' | 'slot3' | 'attack';
-export const ACTIONS: readonly Action[] = ['jump', 'pickup', 'reload', 'heal', 'slot1', 'slot2', 'slot3', 'attack'];
+export type Action = 'jump' | 'pickup' | 'reload' | 'heal' | 'slot1' | 'slot2' | 'slot3' | 'attack' | 'flop';
+export const ACTIONS: readonly Action[] = ['jump', 'pickup', 'reload', 'heal', 'slot1', 'slot2', 'slot3', 'attack', 'flop'];
 
 export interface PlayerInput {
   seq: number;
@@ -212,6 +212,9 @@ export interface Player {
   outAt: number;
   /** 착지 보호 (RC-125): 이 시각(경기 초) 전에는 다른 사람에게 받는 피해·밀림을 무시. 쏘거나 휘두르면 0 */
   protectUntil: number;
+  /** 스스로 쓰러짐 (RC-146 2a): 저절로 일어나는 경기 시각(0 = 서 있음) · 다시 쓸 수 있는 시각 */
+  flopUntil: number;
+  flopReadyAt: number;
   /** 마지막으로 나를 맞힌 사람 id(0 = 없음)·시각 (RC-127 — 봇 초반 반격) */
   hurtBy: number;
   hurtAt: number;
@@ -634,6 +637,8 @@ export function addRoster(m: Match, roster: RosterEntry[]): Match {
       placement: 0,
       outAt: 0,
       protectUntil: 0,
+      flopUntil: 0,
+      flopReadyAt: 0,
       hurtBy: 0,
       hurtAt: 0,
       input: { seq: 0, mx: 0, mz: 0, yaw: ang, pitch: 0, fire: false, sprint: false },
@@ -1562,6 +1567,33 @@ function swing(m: Match, p: Player, id: string): void {
   }
 }
 
+/** 스스로 쓰러지기 스위치 (RC-146) */
+export const flopOn = (d: GameData['match']): boolean => d.features?.flop === true && !!d.player.flop;
+
+/**
+ * 스스로 쓰러지기 (RC-146 2a, 사용자 결정): G 로 눕고 다시 누르거나 maxSec 가 지나면 일어난다. 일어나면 standSec 동안 못 쏘고 cooldownSec 뒤 다시 쓸 수 있다.
+ * 차 안·스위치 꺼짐이면 안 됨, 땅 위(점프·떨어지는 중 포함)에서만. 누우면 하던 줍기·장전·회복은 취소. 돌려주는 값 = 이번 틱에 누워 있는지
+ */
+function stepFlop(m: Match, p: Player, key: boolean, inVehicle: boolean): boolean {
+  const fc = m.data.match.player.flop;
+  if (p.flopUntil > 0 && (!fc || !flopOn(m.data.match) || inVehicle || p.life !== 'ground' || key || m.time >= p.flopUntil - 1e-9)) {
+    p.flopUntil = 0;
+    p.flopReadyAt = m.time + (fc?.cooldownSec ?? 0);
+    p.cooldown = Math.max(p.cooldown, fc?.standSec ?? 0);
+    p.pose = POSE_STAND;
+    return false;
+  }
+  if (p.flopUntil > 0) return true;
+  if (!key || !fc || !flopOn(m.data.match) || inVehicle || p.life !== 'ground' || m.time < p.flopReadyAt - 1e-9) return false;
+  p.flopUntil = m.time + fc.maxSec;
+  p.pickLeft = 0;
+  p.reloadLeft = 0;
+  p.healLeft = 0;
+  p.healRef = null;
+  p.tapPending = 0;
+  return true;
+}
+
 function stepPlayer(m: Match, p: Player, dt: number): void {
   const cfg = m.data.match.player;
   const items = m.data.items;
@@ -1590,13 +1622,18 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
   const veh = p.vehicle !== null ? vehicleOf(m, p.vehicle) : null;
   // 자세 (RC-054): 땅에 서 있을 때만. 달리기·점프를 누르면 일어선다 (점프는 그 틱엔 일어서기만)
   const jumpKey = actions.includes('jump');
+  // 스스로 쓰러지기 (RC-146 2a): 땅 위(점프·낙하 중 포함)에서 G — 판정은 엎드림(pose 2) 그대로, 그동안 아무것도 못 함
+  const wasFlop = p.flopUntil > 0; // 일어나는 틱엔 점프 안 함
+  const flopping = stepFlop(m, p, actions.includes('flop'), veh !== null);
   const wasDown = p.pose !== POSE_STAND;
-  const pose = veh ? ((vehKind(m, veh).seatsAt[p.seat]?.pose ?? POSE_STAND) as Pose) : resolvePose(p.pose, inp.pose ?? POSE_STAND, { enabled: posturesOn(m.data.match), onGround: p.life === 'ground' && (p.vy ?? 0) === 0, sprint: inp.sprint, jump: jumpKey });
-  if (pose !== p.pose) {
+  const pose = flopping ? POSE_PRONE : veh ? ((vehKind(m, veh).seatsAt[p.seat]?.pose ?? POSE_STAND) as Pose) : resolvePose(p.pose, inp.pose ?? POSE_STAND, { enabled: posturesOn(m.data.match), onGround: p.life === 'ground' && (p.vy ?? 0) === 0, sprint: inp.sprint, jump: jumpKey });
+  if (pose !== p.pose && !flopping) {
     p.cooldown = Math.max(p.cooldown, poseChangeSec(cfg, p.pose, pose)); // 바꾸는 동안 사격 불가
     p.pose = pose;
+  } else if (pose !== p.pose) {
+    p.pose = pose;
   }
-  const jump = jumpKey && pose === POSE_STAND && !wasDown;
+  const jump = jumpKey && pose === POSE_STAND && !wasDown && !flopping && !wasFlop;
   // 사격 방식 (RC-103): 견착·조준은 조금·많이 느리고 조준은 달리기 불가 (화면 예측도 같은 aimModeMods)
   const ads = !veh && p.life === 'ground' ? (inp.ads ?? 0) : 0;
   if (ads !== 0 && p.ads === 0) p.aimSince = m.time; // 견착 → 조준은 이어서 (짧게 눌러 조준을 켜도 누른 순간부터 셈)
@@ -1610,7 +1647,7 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
   const landed = veh ? false : stepBody(
     p,
     {
-      mx: inp.mx, mz: inp.mz, sprint: inp.sprint && am.canSprint, healing, jump, pose, yaw: inp.yaw, picking: p.pickLeft > 0,
+      mx: flopping ? 0 : inp.mx, mz: flopping ? 0 : inp.mz, sprint: inp.sprint && am.canSprint && !flopping, healing, jump, pose, yaw: inp.yaw, picking: p.pickLeft > 0,
       ...(speedMul !== 1 ? { speedMul } : {}),
       ...(mods.jumpMul !== 1 ? { jumpMul: mods.jumpMul } : {}),
       ...(mods.burst ? { burst: mods.burst } : {}),
@@ -1634,7 +1671,7 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
   }
   if (p.life !== 'ground') return;
 
-  for (const a of actions) {
+  for (const a of flopping ? [] : actions) {
     if (a === 'pickup') {
       // F: 타고 있으면 내리기, 아니면 아이템보다 가까운 차에 타기 (RC-085)
       if (p.vehicle !== null) leaveVehicle(m, p, true);
@@ -1653,7 +1690,7 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
     }
   }
 
-  for (const r of p.inv.splice(0)) applyInv(m, p, r);
+  for (const r of p.inv.splice(0)) if (!flopping) applyInv(m, p, r);
   stepPickup(m, p, dt);
   // 병맛 장비 (C 단계): 자기장 안내견 순간이동 · 1초당 -1발 · 연사 퍼짐이 쉬면 줄어듦
   if (p.teleportAt > 0 && m.time >= p.teleportAt) {
@@ -1711,7 +1748,7 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
     }
   }
   // 차에 타면 근접 공격 못 함 (RC-085)
-  const melee = p.vehicle === null ? heldMelee(p) : null;
+  const melee = p.vehicle === null && !flopping ? heldMelee(p) : null;
   // 근접 (RC-055): 클릭(attack)마다 한 번 — 간격(tapInterval) 안이면 1방까지 저장했다가 간격이 끝나면 나간다.
   // 누르고 있으면 예전처럼 interval 마다 자동(봇은 이 길만 씀 → 봇 동작·난수 순서 그대로)
   const taps = melee ? actions.filter((a) => a === 'attack').length : 0;
@@ -1734,7 +1771,7 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
     if (inp.fire && taps === 0 && p.tapPending === 0 && p.cooldown <= 0 && p.holdWait <= 0) swing(m, p, melee);
   }
   // 퇴근 5분 전 폭주 중 달리면 사격 불가 (§5.1)
-  if (inp.fire && w && p.healLeft <= 0 && p.reloadLeft <= 0 && seatCanFire(m, p, w.id) && !(p.burstLeft > 0 && inp.sprint && (inp.mx !== 0 || inp.mz !== 0))) {
+  if (inp.fire && !flopping && w && p.healLeft <= 0 && p.reloadLeft <= 0 && seatCanFire(m, p, w.id) && !(p.burstLeft > 0 && inp.sprint && (inp.mx !== 0 || inp.mz !== 0))) {
     const def = items.weapons[w.id]!;
     const trigger = def.auto || !p.prevFire;
     if (w.mag <= 0) {

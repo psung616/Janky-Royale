@@ -18,7 +18,8 @@
     "supplyDrop": true,
     "terrain": true,
     "vehicles": true,
-    "barrels": true
+    "barrels": true,
+    "flop": false
   },
   "audio": {
     "bgm": {
@@ -256,6 +257,11 @@
     "fallSpeed": 14,
     "pickupHeight": 1.2,
     "landProtectSec": 5,
+    "flop": {
+      "maxSec": 3,
+      "cooldownSec": 5,
+      "standSec": 0.6
+    },
     "launchFriction": 8,
     "launchAirControl": 0.3,
     "meleeHeight": 1.2,
