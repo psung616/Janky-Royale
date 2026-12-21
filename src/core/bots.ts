@@ -12,7 +12,7 @@ import { botValueOf, effectsOf } from './gear.ts';
 import { buildingAt, hasLineOfSight, terrainAt, type MapData } from './map.ts';
 import type { InvSlot, Item, Match, Player } from './match.ts';
 import { poseDims, posturesOn, POSE_CROUCH, POSE_PRONE, POSE_STAND, type Pose } from './posture.ts';
-import { aliveCount, botInv, currentWeapon, gearOn, heldMelee, nearestItem, usableHeal, vehKind } from './match.ts';
+import { aliveCount, botInv, currentWeapon, gearOn, heldMelee, isProtected, nearestItem, usableHeal, vehKind } from './match.ts';
 
 export interface BotBrain {
   thinkLeft: number;
@@ -267,7 +267,7 @@ function findEnemy(m: Match, p: Player, range: number): Player | null {
   let best: Player | null = null;
   let bestD = range * range;
   for (const o of m.players) {
-    if (o === p || o.life !== 'ground') continue;
+    if (o === p || o.life !== 'ground' || isProtected(m, o)) continue; // 착지 보호 중인 사람은 노리지 않음 (RC-125)
     const d = (o.x - p.x) ** 2 + (o.z - p.z) ** 2;
     const pc = m.data.match.player;
     // 상대 자세에 맞는 가슴 높이 (엎드린 사람도 보고 겨눈다 — RC-054)

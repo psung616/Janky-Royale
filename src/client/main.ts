@@ -1032,6 +1032,8 @@ function distToMe(x: number, z: number): number {
 
 /** 미니맵에 잠깐 보이는 적: 플레이어 id → 끝나는 시각(ms) */
 const revealed = new Map<number, number>();
+/** 착지 보호 (RC-125): 사람 id → 끝나는 시각(ms). 서버와 같은 규칙 — land 사건에서 켜고 shot·melee 사건에서 끔 (프로토콜 변경 없음) */
+const shielded = new Map<number, number>();
 
 /** 소리 자리: 거리 + 내가 보는 방향 기준 좌우 (RC-031) */
 function soundAt(x: number, z: number, y?: number): SoundPos {
@@ -1075,6 +1077,7 @@ function handleSnap(s: Snapshot): void {
         world?.removeItem(e.id);
         break;
       case 'shot': {
+        shielded.delete(e.id);
         world?.addTracer(e.x0, e.y0, e.z0, e.x1, e.y1, e.z1, e.id, e.w, e.fx);
         if (e.id === g.you) {
           world?.kick(e.w);
@@ -1107,6 +1110,7 @@ function handleSnap(s: Snapshot): void {
         break;
       }
       case 'melee': {
+        shielded.delete(e.id);
         const local = e.id === g.you;
         const sp = g.snaps.at(-1)?.players.get(e.id);
         const dist = local ? 0 : sp ? soundAt(sp.x, sp.z, sp.alt + 1.5) : 50;
@@ -1173,6 +1177,9 @@ function handleSnap(s: Snapshot): void {
         break;
       case 'land': {
         if (e.id === g.you) sound.play('land');
+        const ps = DATA.match.player.landProtectSec ?? 0;
+        if (ps > 0) shielded.set(e.id, performance.now() + ps * 1000);
+        if (ps > 0 && e.id === g.you) hud.showNotice(`<i class="zone">착지 보호 ${ps}초 — 쏘거나 휘두르면 풀립니다</i>`);
         // 착지 먼지·자세 (RC-034): 땅 종류별 먼지 색
         const lp = e.id === g.you && g.body ? g.body : lastInterp.get(e.id);
         if (lp) getWorld().landed(e.id, DUST_COLOR[surfaceAt(g.map, lp.x, lp.z, lp.alt)], e.id === g.you);
@@ -1852,6 +1859,16 @@ function frame(now: number): void {
     // 몸·머리·총은 실제로 총알이 나가는 방향(3인칭은 조준점 기준으로 다시 잰 각)을 바라본다
     const aim = g.aim ?? { yaw: input.yaw, pitch: input.pitch };
     if (mine) Object.assign(mine, { x: view.x, z: view.z, alt: view.alt, yaw: aim.yaw, pitch: aim.pitch, life: view.life, pose: myPose });
+  }
+  // 착지 보호 표시 (RC-125): 연출 비트 16 → world 가 푸른 빛 알갱이
+  if (shielded.size) {
+    const nowMs = performance.now();
+    for (const p of list) {
+      const until = shielded.get(p.id);
+      if (until === undefined) continue;
+      if (until < nowMs || p.life === LIFE_CODES.indexOf('dead')) shielded.delete(p.id);
+      else p.fx = (p.fx ?? 0) | 16;
+    }
   }
   // 차 (RC-085): 내가 모는 차는 예측 위치(틱 사이 보간 + 보정 흡수), 나머지는 보간. 탄 사람은 자리 표시
   const vlist: VehSnap[] = [];

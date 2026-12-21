@@ -49,7 +49,7 @@ export interface RenderPlayer {
   /** 자세 (RC-054): 0 서기 · 1 앉기 · 2 엎드리기 */
   pose: number;
   color: number;
-  /** 병맛 장비 연출 비트 (RC-065): 1 무지개 꼬리 · 2 반짝임(멀리서도 보임) · 4 조용한 발 · 8 큰 발소리 */
+  /** 연출 비트: 병맛 장비(RC-065) 1 무지개 꼬리 · 2 반짝임(멀리서도 보임) · 4 조용한 발 · 8 큰 발소리 / 16 착지 보호(RC-125, 화면이 붙임) */
   fx?: number;
   /** 차에 탐 (RC-085): 1 운전(카트를 밀며 걷는 모습) · 2 동승(바구니 안에 앉아 걸음 없음) · 3 의자에 앉음(RC-088 — 걸음 없음, 든 것 숨김) */
   ride?: number;
@@ -67,6 +67,8 @@ interface PlayerMesh {
   group: THREE.Group;
   human: Humanoid;
   chute: THREE.Mesh;
+  /** 착지 보호 알갱이 시계 (RC-125) */
+  shieldT?: number;
   /** 낙하산을 편 뒤 지난 시간(초), 안 폈으면 −1 (RC-034) */
   chuteT: number;
   label: THREE.Sprite;
@@ -475,6 +477,15 @@ export class World {
         this.fxClock += dt;
         if (rp.fx & 1 && moved > 0.01) this.fx.trail(rp.x, rp.alt + 0.5, rp.z, new THREE.Color().setHSL((this.fxClock * 1.5) % 1, 0.9, 0.6).getHex());
         if (rp.fx & 2 && Math.floor(this.fxClock * 6) !== Math.floor((this.fxClock - dt) * 6)) this.fx.trail(rp.x, rp.alt + (rp.pose === 2 ? 0.4 : 1.9), rp.z, 0xfff27a, 0.25);
+        // 착지 보호: 몸 둘레를 도는 푸른 빛 알갱이 (초당 16개). 알갱이 칸(48)을 같이 쓰므로 가까운(40m) 사람만 — 봇 수십 명이 같이 내리면 넘침
+        if (rp.fx & 16 && d2 < 40 * 40) {
+          const t0 = pm.shieldT ?? 0;
+          const t1 = (pm.shieldT = t0 + dt);
+          if (Math.floor(t1 * 16) !== Math.floor(t0 * 16)) {
+            const a = t1 * 7 + rp.id;
+            this.fx.trail(rp.x + Math.sin(a) * 0.55, rp.alt + 0.3 + ((t1 * 1.7) % 1.5), rp.z + Math.cos(a) * 0.55, 0x7fd8ff, 0.4);
+          }
+        }
       }
       // 달릴 때는 몸이 달리는 방향을 본다 (RC-058 — 조준 방향과 최대 45° 차이, 서버 판정은 그대로 조준 방향)
       const v = dt > 0 ? moved / dt : 0;

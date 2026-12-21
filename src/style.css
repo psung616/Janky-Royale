@@ -1068,3 +1068,5 @@ body:not(.gear-on) #touch .t-bag { display: none; }
 #outside-warn .zarrow { font-style: normal; font-size: 20px; line-height: 1; display: inline-block; }
 body.in-game .toast { top: 96px; font-size: 13px; padding: 6px 12px; border-radius: 9px; max-width: min(80vw, 460px); text-align: center; }
 .panel.results tr.gap td { color: rgba(255,255,255,.4); padding: 0; line-height: 1; }
+/* RC-125: 첫 착지 키 줄(#key-hint)이 떠 있으면 안내 줄을 그 위로 */
+body:has(#key-hint) #notice { bottom: calc(240px + var(--safe-b)); }

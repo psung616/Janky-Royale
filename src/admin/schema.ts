@@ -72,6 +72,7 @@ const M: Record<string, FieldMeta> = {
   'match.player.hitbox.zones.arm': { label: '팔', unit: '×', min: 0, max: 3, step: 0.05 },
   'match.player.hitbox.zones.leg': { label: '다리', unit: '×', min: 0, max: 3, step: 0.05 },
   'match.player.pickupRange': { label: '줍기 거리', unit: 'm' },
+  'match.player.landProtectSec': { label: '착지 보호 시간', unit: '초', min: 0, max: 15, step: 0.5, help: '착지 뒤 다른 사람에게 받는 피해를 막음 — 쏘거나 휘두르면 바로 끝, 자기장 피해는 그대로 (RC-125). 0 이면 끔' },
   'match.player.pickupSec': { label: '줍는 시간', unit: '초', min: 0, max: 3, step: 0.05, help: '0 이면 바로 (RC-058)' },
   'match.player.aimModes.shoulderSpread': { label: '견착 탄 퍼짐 배율', unit: '배', min: 0, max: 1, step: 0.05, help: '우클릭을 누르고 있을 때 (RC-103). 1 = 그냥 쏘기와 같음' },
   'match.player.aimModes.adsSpread': { label: '조준 탄 퍼짐 배율', unit: '배', min: 0, max: 1, step: 0.05, help: '우클릭을 짧게 눌러 켠 조준(가늠쇠) (RC-103)' },

@@ -206,6 +206,8 @@ export interface Player {
   placement: number;
   /** 탈락(또는 경기 끝) 시각 — 경기 시작부터 초. 살아 있으면 0 (보상 최소 생존 시간 판정용) */
   outAt: number;
+  /** 착지 보호 (RC-125): 이 시각(경기 초) 전에는 다른 사람에게 받는 피해·밀림을 무시. 쏘거나 휘두르면 0 */
+  protectUntil: number;
   input: PlayerInput;
   actions: Action[];
   /** 가방 요청 (F 단계 — 사람만, 다음 틱에 처리) */
@@ -615,6 +617,7 @@ export function addRoster(m: Match, roster: RosterEntry[]): Match {
       damageDealt: 0,
       placement: 0,
       outAt: 0,
+      protectUntil: 0,
       input: { seq: 0, mx: 0, mz: 0, yaw: ang, pitch: 0, fire: false, sprint: false },
       actions: [],
       inv: [],
@@ -1134,9 +1137,16 @@ function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: str
   victim.shoesTrait = null;
 }
 
+/** 착지 보호 중인가 (RC-125) — 봇은 보호 중인 사람을 적으로 고르지 않는다(bots.ts findEnemy) */
+export function isProtected(m: Match, p: Player): boolean {
+  return p.protectUntil > m.time;
+}
+
 /** armorApplies = 조끼가 막는 피격인가 (몸통·근접). head = 머리 명중(처치되면 킬로그에 표시) */
 function applyDamage(m: Match, victim: Player, raw: number, by: Player | null, weapon: string | null, armorApplies: boolean, head = false): void {
   if (victim.life === 'dead') return;
+  // 착지 보호 (RC-125): 사람(봇 포함)에게 받는 피해만 막는다 — 자기장·주인 없는 차 피해는 그대로
+  if (by && isProtected(m, victim)) return;
   const red = armorApplies && victim.armor ? m.data.items.armor[victim.armor]!.reduction : 0;
   const dmg = raw * (1 - red);
   victim.hp -= dmg;
@@ -1265,6 +1275,7 @@ const CAPS: Capsule[] = [];
  * 부위별 피해 (RC-056, gear_design §2.2): 머리 피해 × 부위 배율 → (머리 한 방 처치면 끝) → 방어구(조끼 = 몸통만, 헬멧 = 머리만 — 헬멧은 D 단계) → 체력
  */
 function hitPart(m: Match, victim: Player, headDamage: number, headshotKill: boolean, part: Part, by: Player, weapon: string, fixed: number | null = null, pierce = false): void {
+  if (isProtected(m, victim)) return; // 착지 보호 (RC-125): 방어구 내구·뽁뽁이·소리도 그대로
   if (fixed !== null) {
     // 피해 고정(킹받는 1·스티로폼 0): 부위 배율·조끼·한 방 없이 그대로
     applyDamage(m, victim, fixed, by, weapon, false, part === PART_HEAD);
@@ -1354,6 +1365,7 @@ function fire(m: Match, p: Player): void {
     m.events.push({ e: 'gearFx', id: p.id, fx: 'dry' });
     return;
   }
+  p.protectUntil = 0; // 실제로 쏘면 착지 보호 끝 (RC-125 — 화면은 shot 사건으로 같이 끔. 불발·탄 걸림은 그대로)
   // 온김에 한발더: 한 번에 여러 발 (있는 탄만큼)
   let shots = 1;
   for (; shots < a.shotsPerFire && (e.infiniteAmmo || w.mag > 0); shots++) if (!e.infiniteAmmo) w.mag--;
@@ -1430,7 +1442,7 @@ function fire(m: Match, p: Player): void {
 
 /** 맞힌 뒤 효과: 밀어내기(물렁·온김에 맞고감) · 자리 바꾸기(자리바꿔줄게) */
 function afterHit(m: Match, p: Player, target: Player, e: Readonly<GearEffects>): void {
-  if (target.life !== 'ground') return;
+  if (target.life !== 'ground' || isProtected(m, target)) return;
   if (e.knockbackM > 0) {
     const d = Math.hypot(target.x - p.x, target.z - p.z) || 1;
     const ux = (target.x - p.x) / d;
@@ -1475,6 +1487,7 @@ function teleportSafe(m: Match, p: Player): void {
 function swing(m: Match, p: Player, id: string): void {
   const def = m.data.items.melee[id]!;
   const e = meleeFx(m, p, id);
+  p.protectUntil = 0; // 휘두르면 착지 보호 끝 (RC-125 — melee 사건)
   p.cooldown = def.interval * e.intervalMul;
   const reach = def.range * e.rangeMul + m.data.match.player.radius;
   let target: Player | null = null;
@@ -1495,7 +1508,7 @@ function swing(m: Match, p: Player, id: string): void {
     best = d;
   }
   m.events.push({ e: 'melee', id: p.id, w: id, hit: !!target, ...(e.soundOverride ? { fx: e.soundOverride } : {}) });
-  if (!target) return;
+  if (!target || isProtected(m, target)) return; // 착지 보호 (RC-125): 방어구 계산·밀림도 건너뜀
   const rnd = e.randomDamage ? m.gearRng.range(e.randomDamage[0], e.randomDamage[1]) : 1;
   const mdmg = e.fixedDamage ?? def.damage * e.damageMul * rnd;
   // 근접은 몸통으로 친다 — 장비 스위치를 켜면 방어구 계산도 몸통 규칙(§6)
@@ -1576,7 +1589,11 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
       p.hp = Math.min(cfg.maxHp, p.hp + heal100);
     }
   }
-  if (landed) m.events.push({ e: 'land', id: p.id });
+  if (landed) {
+    m.events.push({ e: 'land', id: p.id });
+    // 착지 보호 (RC-125): 리뷰 "착지하자마자 보이지 않는 적에게 죽음"
+    p.protectUntil = m.time + (m.data.match.player.landProtectSec ?? 0);
+  }
   if (p.life !== 'ground') return;
 
   for (const a of actions) {
@@ -2038,6 +2055,7 @@ function stepVehicles(m: Match, dt: number): void {
         const d = Math.hypot(dx, dz);
         if (d >= reach || (d > 0.01 && (dx * fx + dz * fz) / d < 0.2)) continue;
         if (m.time < (v.ramCd.get(o.id) ?? -1)) continue;
+        if (drive && isProtected(m, o)) continue; // 착지 보호 (RC-125): 사람이 모는 차에 밀리지도 않음
         v.ramCd.set(o.id, m.time + vc.ramCooldownSec);
         // 밀어내기: 차가 가는 방향 + 옆으로 비킨 쪽, 0.25m 씩 (벽을 뚫지 않게)
         const ux = d > 0.01 ? dx / d : fx;

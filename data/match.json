@@ -254,6 +254,7 @@
     },
     "fallSpeed": 14,
     "pickupHeight": 1.2,
+    "landProtectSec": 5,
     "meleeHeight": 1.2,
     "jumpSpeed": 6.2,
     "gravity": 20

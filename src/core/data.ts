@@ -211,6 +211,8 @@ export interface MatchConfig {
     gravity: number;
     /** 줍기·근접 공격이 닿는 높이 차 */
     pickupHeight: number;
+    /** 착지 보호 시간 (초, RC-125) — 0 이면 끔. 쏘거나 휘두르면 바로 끝 */
+    landProtectSec?: number;
     meleeHeight: number;
   };
   /** firstRevealSec: 경기 시작 후 첫 안전 구역을 알려 주기까지(초). 그 전엔 스냅숏에 목표를 숨긴다 */
@@ -368,6 +370,8 @@ export function validateData(d: GameData): string[] {
   errors.push(...validateAimAssist(d.match.player.aimAssist));
   const hsm = d.match.player.humanSpreadMul;
   if (hsm !== undefined && !(typeof hsm === 'number' && hsm >= 0 && hsm <= 1)) errors.push('match.player.humanSpreadMul: 0~1');
+  const lps = d.match.player.landProtectSec;
+  if (lps !== undefined && !(typeof lps === 'number' && lps >= 0 && lps <= 15)) errors.push('match.player.landProtectSec: 0~15');
   const lc = d.match.lagComp;
   if (lc && !(lc.maxRewindSec >= 0 && lc.interpSec >= 0 && lc.slackSec >= 0 && lc.historySec >= lc.maxRewindSec)) errors.push('match.lagComp: 0 이상, historySec ≥ maxRewindSec');
   if (lc?.interpMaxSec !== undefined && !(lc.interpMaxSec >= lc.interpSec && lc.interpMaxSec <= 1)) errors.push('match.lagComp.interpMaxSec: interpSec 이상 1 이하');
