@@ -45,7 +45,7 @@ const HINT_MATCHES = 2;
 const HINT_SEC = 10;
 
 /**
- * 첫 착지 키 줄 (PC): 땅에 처음 내렸을 때 아래쪽에 핵심 키를 10초. 브라우저마다 처음 HINT_MATCHES 판만.
+ * 첫 착지 키 줄 (PC): 땅에 처음 내렸을 때 오른쪽 지도 위에 핵심 키를 10초. 브라우저마다 처음 HINT_MATCHES 판만.
  * 휴대폰은 버튼에 이름이 있어서 띄우지 않는다
  */
 export function showLandingKeys(): void {

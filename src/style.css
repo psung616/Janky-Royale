@@ -1049,8 +1049,12 @@ body:not(.gear-on) #touch .t-bag { display: none; }
 .keys-row .keys { display: flex; gap: 3px; align-items: center; }
 .keys-grid kbd, #key-hint kbd { display: inline-block; min-width: 1.6em; padding: 1px 5px; border-radius: 4px; border: 1px solid rgba(255,255,255,.35); border-bottom-width: 2px; background: rgba(255,255,255,.08); font: 700 11px system-ui, sans-serif; text-align: center; color: #fff; }
 .panel.lobby .keys-box { max-width: 520px; margin-bottom: 14px; }
-#key-hint { position: fixed; left: 50%; bottom: 150px; transform: translateX(-50%); z-index: 6; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; max-width: min(92vw, 900px); padding: 8px 14px; border-radius: 10px; background: rgba(14,10,12,.72); border: 1px solid rgba(255,209,102,.35); color: #f1e6d0; font-size: 13px; pointer-events: none; animation: jr-keyhint-in .4s ease-out both; transition: opacity .6s; }
-@keyframes jr-keyhint-in { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translateX(-50%); } }
+/* RC-129: 화면 가운데를 가리지 않게 오른쪽 지도(#minimap) 바로 위에 반투명 세로 목록 */
+#key-hint { position: fixed; right: calc(var(--hud-edge) + var(--safe-r)); bottom: calc(var(--hud-edge) + var(--safe-b) + var(--mini) + 10px); z-index: 6; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 12px; border-radius: 10px; background: rgba(14,10,12,.38); border: 1px solid rgba(255,255,255,.14); color: rgba(241,230,208,.92); font-size: 12px; text-shadow: 0 1px 2px rgba(0,0,0,.6); pointer-events: none; animation: jr-keyhint-in .4s ease-out backwards; transition: opacity .6s; }
+/* 낮은 창(노트북 브라우저 창 등): 세로 10줄이 오른쪽 위 킬로그에 닿지 않게 2열 5줄, 아주 낮으면 숨김 (조작법은 Esc 메뉴에 있음) */
+@media (max-height: 700px) { #key-hint { display: grid; grid-auto-flow: column; grid-template-rows: repeat(5, auto); gap: 3px 12px; font-size: 11px; } }
+@media (max-height: 520px) { #key-hint { display: none; } }
+@keyframes jr-keyhint-in { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
 #key-hint.out { opacity: 0; }
 #key-hint span { white-space: nowrap; }
 
@@ -1068,5 +1072,3 @@ body:not(.gear-on) #touch .t-bag { display: none; }
 #outside-warn .zarrow { font-style: normal; font-size: 20px; line-height: 1; display: inline-block; }
 body.in-game .toast { top: 96px; font-size: 13px; padding: 6px 12px; border-radius: 9px; max-width: min(80vw, 460px); text-align: center; }
 .panel.results tr.gap td { color: rgba(255,255,255,.4); padding: 0; line-height: 1; }
-/* RC-125: 첫 착지 키 줄(#key-hint)이 떠 있으면 안내 줄을 그 위로 */
-body:has(#key-hint) #notice { bottom: calc(240px + var(--safe-b)); }
