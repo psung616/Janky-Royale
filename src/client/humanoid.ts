@@ -36,6 +36,25 @@ export function punchCurve(t: number): number {
 /** 쓰러질 때: 주저앉는 시간 · 전체 시간(초) */
 export const DEATH_KNEEL = 0.3;
 export const DEATH_TIME = 0.8;
+/**
+ * 흐물 관절 (RC-145): 위팔 L·R · 팔꿈치 L·R · 무릎 L·R · 몸통 · 머리 (Humanoid.wobJoints 순서)
+ * [가속→x, 회전→z, 디딤→z(벌어짐), 옆 부호 무시, 디딤→x, 한계(rad), 강도(k)]
+ */
+const WOB_DAMP = 0.35;
+const WOB_SPEC: [number, number, number, number, number, number, number][] = [
+  [0.6, 4, 6, 0, 12, 0.8, 70], // armL
+  [0.6, 4, 6, 0, 12, 0.8, 70], // armR
+  [0.8, 3, 0, 0, 16, 0.7, 90], // elbowL
+  [0.8, 3, 0, 0, 16, 0.7, 90], // elbowR
+  [0.25, 0, 0, 0, -8, 0.3, 140], // kneeL
+  [0.25, 0, 0, 0, -8, 0.3, 140], // kneeR
+  [0.15, 1.2, 0, 1, 2, 0.15, 110], // torso
+  [0.5, 2.5, 0, 1, 10, 0.45, 60], // head
+];
+/** 좌우 부호 (왼쪽 +1, 오른쪽 −1, 몸 가운데 1) */
+const WOB_SIDE = [1, -1, 1, -1, 1, -1, 1, 1];
+const WOB_JOINTS = WOB_SPEC.length;
+
 /** 다리 길이(엉덩이~발바닥, 무릎이 조금 굽은 걸 감안) */
 const LEG_LEN = 0.9;
 
@@ -363,6 +382,17 @@ export class Humanoid {
   private readonly blendJoints: THREE.Object3D[] = [];
   private readonly prevRot: number[] = [];
   private prevHipsY = 0.95;
+  /** 흐물 (RC-145 캐릭터 C3): 관절마다 [x 각, x 속도, z 각, z 속도] — 기본 자세 위에 더하는 덜렁임(다음 프레임 전에 뺀다) */
+  private readonly wob: number[] = [];
+  private wobSpeed = 0;
+  private wobYaw = 0;
+  private wobHipsY = 0.95;
+  /** 흐물 세기 (0 = 끔) — 상점 미리보기 등에서 끌 수 있다 */
+  floppy = 1;
+  private wobJ: THREE.Object3D[] | null = null;
+  private wobJoints(): THREE.Object3D[] {
+    return (this.wobJ ??= [this.armL, this.armR, this.elbowL, this.elbowR, this.kneeL, this.kneeR, this.torso, this.head]);
+  }
 
   /**
    * movedDist: 이번 프레임에 이동한 거리, aimPitch: 조준 상하 각(위 +) — 머리·상체·팔·총이 따라간다.
@@ -371,6 +401,7 @@ export class Humanoid {
   animate(dt: number, movedDist: number, pose: Pose, aimPitch = 0): void {
     const J = this.blendJoints;
     if (J.length === 0) J.push(this.legL, this.legR, this.armL, this.armR, this.kneeL, this.kneeR, this.elbowL, this.elbowR, this.torso, this.head, this.hips);
+    this.unwobble();
     for (let i = 0; i < J.length; i++) {
       const r = J[i]!.rotation;
       this.prevRot[i * 3] = r.x;
@@ -385,6 +416,86 @@ export class Humanoid {
       r.set(this.prevRot[i * 3]! + (r.x - this.prevRot[i * 3]!) * k, this.prevRot[i * 3 + 1]! + (r.y - this.prevRot[i * 3 + 1]!) * k, this.prevRot[i * 3 + 2]! + (r.z - this.prevRot[i * 3 + 2]!) * k);
     }
     this.hips.position.y = this.prevHipsY + (this.hips.position.y - this.prevHipsY) * k;
+    this.wobble(dt, pose);
+  }
+
+  /** 지난 프레임에 더한 덜렁임을 빼서 기본 자세로 되돌린다 (자세 보간이 덜렁임을 먹지 않게) */
+  private unwobble(): void {
+    const W = this.wob;
+    if (W.length === 0) return;
+    for (let i = 0; i < WOB_JOINTS; i++) {
+      const r = this.wobJoints()[i]!.rotation;
+      r.x -= W[i * 4]!;
+      r.z -= W[i * 4 + 2]!;
+    }
+  }
+
+  /**
+   * 흐물 (RC-145, 사용자 선택 '아주 흐물'): 몸의 가속·회전·발 디딤을 덜 감쇠된 용수철로 팔·팔꿈치·무릎·몸통·머리에 전한다.
+   * 화면만(판정 무관). 총을 들면 팔은 뺌(두 손이 총에 붙어 있게), 엎드리면 다리는 뺌
+   */
+  private wobble(dt: number, pose: Pose): void {
+    const W = this.wob;
+    if (W.length === 0) for (let i = 0; i < WOB_JOINTS * 4; i++) W.push(0);
+    const off = pose === 'dead' || pose === 'ragdoll' || this.floppy <= 0;
+    if (off) W.fill(0); // 쓰러지거나 날아가면 덜렁임 끝 (래그돌·허우적이 맡음)
+    // 손이 무엇을 쥐면(총 = 팔, 카트 손잡이 = 팔·몸통) 그 관절의 덜렁임을 바로 지워 손이 떨어지지 않게
+    const gun = this.held === 'gun';
+    const grip = this.grip !== null;
+    if (gun || grip) for (let i = 0; i < (grip ? 7 : 4); i++) W.fill(0, i * 4, i * 4 + 4);
+    if (off) return;
+    if (dt > 0) this.wobStep(dt, gun || grip, grip);
+    for (let i = 0; i < WOB_JOINTS; i++) {
+      const r = this.wobJoints()[i]!.rotation;
+      r.x += W[i * 4]!;
+      r.z += W[i * 4 + 2]!;
+      // 팔꿈치(음수로 굽음)·무릎(양수로 굽음)이 반대로 꺾이지 않게
+      const over = i === 2 || i === 3 ? Math.max(0, r.x) : i === 4 || i === 5 ? Math.min(0, r.x) : 0;
+      if (over !== 0) {
+        r.x -= over;
+        W[i * 4] = W[i * 4]! - over;
+        W[i * 4 + 1] = 0;
+      }
+    }
+  }
+
+  /** 용수철 한 걸음 (noArms: 팔 4관절 구동 없음, noTorso: 무릎·몸통도 — 카트 손잡이) */
+  private wobStep(dt: number, noArms: boolean, noTorso: boolean): void {
+    const W = this.wob;
+    const h = Math.min(dt, 0.05);
+    const yaw = this.root.rotation.y;
+    let dyaw = yaw - this.wobYaw;
+    dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw));
+    this.wobYaw = yaw;
+    const acc = (this.speed - this.wobSpeed) / h; // 앞뒤 가속 (m/s²)
+    this.wobSpeed = this.speed;
+    const turn = Math.max(-8, Math.min(8, dyaw / h)); // 회전 속도 (rad/s)
+    const bump = (this.hips.position.y - this.wobHipsY) / h; // 위아래 (발 디딤·착지)
+    this.wobHipsY = this.hips.position.y;
+    const prone = this.proneW > 0.5;
+    const f = this.floppy;
+    for (let i = 0; i < WOB_JOINTS; i++) {
+      const [kx, kz, ax, az, by, lim, stiff] = WOB_SPEC[i]!;
+      const arm = i < 4;
+      const leg = i >= 4 && i < 6;
+      const g = (arm && noArms ? 0 : 1) * ((leg && prone) || (noTorso && i < 7) ? 0 : 1) * f;
+      // 구동: 가속은 앞뒤(x), 회전은 옆(z), 디딤은 x (팔은 좌우 반대로 벌어짐)
+      const side = WOB_SIDE[i]!;
+      const dx = (-acc * kx + bump * by) * g;
+      const dz = (-turn * kz * (az ? 1 : side) + Math.abs(bump) * ax * side) * g;
+      for (let o = 0; o <= 2; o += 2) {
+        const d = o === 0 ? dx : dz; // 프레임마다 배열을 만들지 않게
+        let a = W[i * 4 + o]!;
+        let v = W[i * 4 + o + 1]!;
+        // 덜 감쇠된 용수철: a'' = -stiff·a - damp·a' + d
+        v += (-stiff * a - WOB_DAMP * Math.sqrt(stiff) * v + d) * h;
+        a += v * h;
+        if (a > lim) (a = lim), (v = Math.min(0, v));
+        else if (a < -lim) (a = -lim), (v = Math.max(0, v));
+        W[i * 4 + o] = a;
+        W[i * 4 + o + 1] = v;
+      }
+    }
   }
 
   private targetPose(dt: number, movedDist: number, pose: Pose, aimPitch: number): void {
