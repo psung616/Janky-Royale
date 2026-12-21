@@ -709,6 +709,33 @@ export function dodgeVehicle(m: Match, p: Player): { x: number; z: number } | nu
   return best;
 }
 
+/**
+ * 가스통 노리기 (S5, RC-136 — 사용자 선택 '통 옆 적이면 통을 쏨'): 적에게서 enemyM 안, 나에게서 safeM 밖, 사거리 안,
+ * 내 눈에서 통 겉면이 보이는 살아 있는 통 중 적에게 가장 가까운 것의 가운데. 없으면 null. 난수 없음(결정론)
+ */
+export function barrelTarget(m: Match, p: Player, enemy: Player, range: number): { x: number; y: number; z: number } | null {
+  const bs = m.data.bots.barrelShot;
+  const bc = m.data.match.barrels;
+  if (!bs || !bc || !m.barrels.length) return null;
+  const eye = p.alt + poseDims(m.data.match.player, p.pose).eye;
+  let best: { x: number; y: number; z: number } | null = null;
+  let bestD = bs.enemyM;
+  for (const b of m.barrels) {
+    if (!b.alive) continue;
+    const de = Math.hypot(b.x - enemy.x, b.z - enemy.z);
+    if (de >= bestD) continue;
+    const dp = Math.hypot(b.x - p.x, b.z - p.z);
+    if (dp < bs.safeM || dp > range) continue;
+    // 통 자체가 광선을 막으므로 나를 향한 겉면 바로 앞까지 본다
+    const cy = b.y + bc.h * 0.5;
+    const k = (bc.r + 0.05) / dp;
+    if (!hasLineOfSight(m.map, p.x, eye, p.z, b.x + (p.x - b.x) * k, cy, b.z + (p.z - b.z) * k)) continue;
+    best = { x: b.x, y: cy, z: b.z };
+    bestD = de;
+  }
+  return best;
+}
+
 export function thinkBot(m: Match, p: Player, dt: number): void {
   const b = p.brain;
   if (!b) return;
@@ -793,13 +820,16 @@ export function thinkBot(m: Match, p: Player, dt: number): void {
     const bc = m.data.bots;
     const settle = 1 + ((bc.settleAimMul ?? 1) - 1) * Math.max(0, 1 - b.settleT / (bc.settleSec ?? 1));
     const err = b.aimErr * settle;
-    const ex = enemy.x - p.x;
-    const ez = enemy.z - p.z;
-    inp.yaw = Math.atan2(ex, ez) + err;
-    // 위아래 조준: 상대 가슴 높이
-    const pc = m.data.match.player;
-    inp.pitch = Math.atan2(enemy.alt + poseDims(pc, enemy.pose).eye * 0.8 - (p.alt + poseDims(pc, p.pose).eye), Math.hypot(ex, ez)) + err * 0.5;
     const def = m.data.items.weapons[w.id]!;
+    const pc = m.data.match.player;
+    // 가스통 노리기 (S5): 적 옆에 통이 있으면 적 대신 통 (터뜨려 날린다)
+    const bt = barrelTarget(m, p, enemy, def.range * 0.9);
+    const ex = (bt ? bt.x : enemy.x) - p.x;
+    const ez = (bt ? bt.z : enemy.z) - p.z;
+    inp.yaw = Math.atan2(ex, ez) + err;
+    // 위아래 조준: 상대 가슴 높이 (통이면 통 가운데)
+    const ty = bt ? bt.y : enemy.alt + poseDims(pc, enemy.pose).eye * 0.8;
+    inp.pitch = Math.atan2(ty - (p.alt + poseDims(pc, p.pose).eye), Math.hypot(ex, ez)) + err * 0.5;
     const inRange = Math.hypot(ex, ez) < def.range * 0.9;
     if (inRange && !b.holdFire && b.seenFor >= reaction) inp.fire = def.auto ? true : !p.prevFire;
   } else {

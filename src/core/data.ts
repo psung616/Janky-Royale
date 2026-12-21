@@ -239,6 +239,8 @@ export interface ItemsConfig {
 export interface BotsConfig {
   thinkInterval: number;
   viewRange: number;
+  /** 가스통 노리기 (S5, RC-136): 적이 통에서 enemyM 안이고 내가 통에서 safeM 밖이면 통을 쏜다 */
+  barrelShot?: { enemyM: number; safeM: number };
   /** 초반 봇 공격성 낮추기 (RC-126): 경기 시작 뒤 untilSec 초까지 적을 알아보는 거리 = viewRange × viewRangeMul */
   earlyCalm?: { untilSec: number; viewRangeMul: number; aimErrorMul?: number; reactionMul?: number; unarmedRangeM?: number; rampSec?: number; retaliateSec?: number };
   /** 시야에서 사라진 적을 기억하는 시간(초, RC-108) — 0 이면 기억 안 함 */
@@ -379,6 +381,8 @@ export function validateData(d: GameData): string[] {
   errors.push(...validateAimAssist(d.match.player.aimAssist));
   const hsm = d.match.player.humanSpreadMul;
   if (hsm !== undefined && !(typeof hsm === 'number' && hsm >= 0 && hsm <= 1)) errors.push('match.player.humanSpreadMul: 0~1');
+  const bs = d.bots.barrelShot;
+  if (bs && !(bs.enemyM >= 0 && bs.enemyM <= 20 && bs.safeM >= 0 && bs.safeM <= 40)) errors.push('bots.barrelShot: enemyM 0~20, safeM 0~40');
   const ec = d.bots.earlyCalm;
   if (ec && !(ec.untilSec >= 0 && ec.viewRangeMul > 0 && ec.viewRangeMul <= 1 && (ec.aimErrorMul ?? 1) >= 1 && (ec.reactionMul ?? 1) >= 1 && (ec.unarmedRangeM ?? 0) >= 0 && (ec.rampSec ?? 0) >= 0 && (ec.retaliateSec ?? 0) >= 0)) errors.push('bots.earlyCalm: untilSec ≥ 0, viewRangeMul 0~1, 배율 ≥ 1, unarmedRangeM ≥ 0, rampSec ≥ 0, retaliateSec ≥ 0');
   const lps = d.match.player.landProtectSec;

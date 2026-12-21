@@ -258,6 +258,8 @@ const M: Record<string, FieldMeta> = {
   // ---------- 봇 ----------
   'bots.thinkInterval': { label: '생각 간격', unit: '초', min: 0.05, max: 2, step: 0.05, help: '짧을수록 빠르게 판단(서버 부담 조금 늘어남)' },
   'bots.viewRange': { label: '시야 거리', unit: 'm', min: 5, max: 200, step: 1 },
+  'bots.barrelShot.enemyM': { label: '가스통 노리는 적 거리', unit: 'm', min: 0, max: 20, step: 0.5, help: '적이 가스통에서 이 거리 안이면 봇이 적 대신 통을 쏨 (RC-136). 0 이면 안 노림' },
+  'bots.barrelShot.safeM': { label: '가스통 노릴 때 내 안전 거리', unit: 'm', min: 0, max: 40, step: 0.5, help: '내가 통에서 이보다 가까우면 안 쏨 (폭발 반경 6m + 여유)' },
   'bots.earlyCalm.untilSec': { label: '초반 느슨함 시간', unit: '초', min: 0, max: 600, step: 10, help: '경기 시작 뒤 이 시간까지 봇이 덜 공격적 (RC-126 — 리뷰 "4분 만에 50→8명"). 0 이면 끔. 수송기 약 33초 포함' },
   'bots.earlyCalm.viewRangeMul': { label: '초반 시야 배율', unit: '배', min: 0.05, max: 1, step: 0.05, help: '초반엔 시야 거리 × 이 값 안의 적만 노림' },
   'bots.earlyCalm.aimErrorMul': { label: '초반 조준 오차 배율', unit: '배', min: 1, max: 5, step: 0.1 },

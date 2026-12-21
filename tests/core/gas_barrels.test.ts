@@ -4,6 +4,7 @@ import { createMatch, stepMatch, type Match } from '../../src/core/match.ts';
 import { addObstacle, generateMap, hasLineOfSight, isBlocked } from '../../src/core/map.ts';
 import { spawnBarrels, type Barrel } from '../../src/core/gas_barrels.ts';
 import { scopeOf } from '../../src/core/settings_scope.ts';
+import { barrelTarget, createBrain } from '../../src/core/bots.ts';
 
 const dt = 1 / DATA.match.tickRate;
 type P = Match['players'][0];
@@ -227,5 +228,56 @@ describe('크게 날리기 (S3)', () => {
     b2.hp = 1;
     shootAt(s.m, s.me, 0, 10);
     expect(s.foe.kvz ?? 0).toBe(0);
+  });
+});
+
+describe('봇이 가스통을 노림 (S5)', () => {
+  it('적이 통 옆이고 내가 멀면 통을, 아니면 null', () => {
+    const { m, me, foe, put } = setup();
+    put(0, 15);
+    foe.x = 1; foe.z = 16;
+    expect(barrelTarget(m, me, foe, 100)).toMatchObject({ x: 0, z: 15 });
+    // 적이 통에서 멀다
+    foe.x = 10;
+    expect(barrelTarget(m, me, foe, 100)).toBeNull();
+    // 내가 통에 너무 가깝다 (폭발에 휘말림)
+    foe.x = 1; me.z = 12;
+    expect(barrelTarget(m, me, foe, 100)).toBeNull();
+    // 사거리 밖
+    me.z = 0;
+    expect(barrelTarget(m, me, foe, 10)).toBeNull();
+  });
+
+  it('벽 너머 통은 안 노리고, 터진 통도 안 노린다', () => {
+    const { m, me, foe, put } = setup();
+    const b = put(0, 15);
+    foe.x = 1; foe.z = 16;
+    addObstacle(m.map, { type: 'building', shape: 'box', x: 0, z: 10, hw: 3, hd: 0.2, y0: 0, h: 3, style: 0 });
+    expect(barrelTarget(m, me, foe, 100)).toBeNull();
+    const s = setup();
+    const b2 = s.put(0, 15);
+    s.foe.x = 1; s.foe.z = 16;
+    b2.alive = false;
+    expect(barrelTarget(s.m, s.me, s.foe, 100)).toBeNull();
+    expect(b.alive).toBe(true);
+  });
+
+  it('봇은 통을 쏴서 터뜨린다', () => {
+    const { m, me, foe, put } = setup();
+    const b = put(0, 15);
+    foe.x = 1.2; foe.z = 16; foe.hp = 1000;
+    me.bot = true;
+    me.brain = createBrain(m, me);
+    m.data.bots.earlyCalm = undefined;
+    me.weapons[0] = { id: 'rifle', mag: 30 };
+    me.drawnId = 'rifle';
+    me.slot = 0;
+    for (let i = 0; i < 300 && b.alive; i++) {
+      me.brain!.enemy = foe.id;
+      me.brain!.holdFire = false;
+      me.brain!.thinkLeft = 1;
+      stepMatch(m, dt);
+    }
+    expect(b.alive).toBe(false);
   });
 });
