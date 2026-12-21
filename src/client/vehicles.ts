@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { standard } from './toon.ts';
+import { addHulls, showHulls } from './outline.ts';
 
 export interface RenderVehicle {
   id: number;
@@ -274,6 +275,15 @@ export class VehicleView {
   };
   private readonly burnt = standard({ color: 0x2a2724, metalness: 0.4, roughness: 0.85 });
   private readonly kinds = new Map<number, string>();
+  private readonly hulls = new Map<number, THREE.Mesh[]>();
+  private outlineOn = false;
+
+  /** 외곽선 (RC-140) */
+  setOutline(on: boolean): void {
+    this.outlineOn = on;
+    if (on) for (const [id, view] of this.views) if (!this.hulls.has(id)) this.hulls.set(id, addHulls(view.group));
+    for (const h of this.hulls.values()) showHulls(h, on);
+  }
 
   /** 보이는 차 목록으로 맞춘다. cam = 카메라 위치(멀면 숨김) */
   sync(list: Iterable<RenderVehicle>, dt: number, camX: number, camZ: number): void {
@@ -286,6 +296,11 @@ export class VehicleView {
         this.views.set(v.id, view);
         this.kinds.set(v.id, v.kind);
         this.root.add(view.group);
+        if (this.outlineOn) {
+          const hulls = addHulls(view.group);
+          showHulls(hulls, true);
+          this.hulls.set(v.id, hulls);
+        }
       }
       const g = view.group;
       g.visible = (v.x - camX) ** 2 + (v.z - camZ) ** 2 < VIEW_FAR * VIEW_FAR;
@@ -317,6 +332,7 @@ export class VehicleView {
       this.root.remove(view.group);
       this.views.delete(id);
       this.kinds.delete(id);
+      this.hulls.delete(id);
     }
     for (let i = this.wrecks.length - 1; i >= 0; i--) {
       const w = this.wrecks[i]!;
@@ -348,6 +364,7 @@ export class VehicleView {
     for (const w of this.wrecks) this.root.remove(w.group);
     this.views.clear();
     this.kinds.clear();
+    this.hulls.clear();
     this.wrecks.length = 0;
   }
 }

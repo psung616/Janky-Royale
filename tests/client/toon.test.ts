@@ -31,3 +31,17 @@ describe('툰 재질 (RC-139)', () => {
     expect(parseGfx(JSON.stringify({ preset: 'high', style: 'classic' }), null, false).style).toBe('classic');
   });
 });
+
+describe('외곽선 범위 (RC-140)', () => {
+  it('화질별: 높음 post · 중간 objects · 낮음 near, 예전 그림·끔이면 off', async () => {
+    const { outlineMode } = await import('../../src/client/outline.ts');
+    const { presetSettings } = await import('../../src/client/gfx_presets.ts');
+    expect(outlineMode(presetSettings('high'), true)).toBe('post');
+    expect(outlineMode(presetSettings('medium'), true)).toBe('objects');
+    expect(outlineMode(presetSettings('low'), true)).toBe('near');
+    expect(outlineMode(presetSettings('medium'), false)).toBe('off');
+    expect(outlineMode({ ...presetSettings('high'), outline: 'off' }, true)).toBe('off');
+    expect(parseGfx(JSON.stringify({ preset: 'low', outline: 'off' }), null, false).outline).toBe('off');
+    expect(parseGfx(null, null, false).outline).toBe('auto');
+  });
+});

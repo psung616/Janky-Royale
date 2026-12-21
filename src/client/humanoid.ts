@@ -10,6 +10,7 @@ import { reach } from './ik.ts';
 import { DATA, type SkinDef } from '../core/data.ts';
 import { applySurfaces, buildOutfit, fabricTexture, type Bone, type Lod, type OutfitColors } from './outfit.ts';
 import { lambert, standard } from './toon.ts';
+import { addHulls, hullGeometry, showHulls } from './outline.ts';
 
 const ATTACK_TIME = 0.32;
 /** 맨손: 때린 뒤 가드를 올리고 있는 시간(초) */
@@ -183,6 +184,10 @@ export class Humanoid {
   private readonly def: SkinDef;
   private readonly colors: OutfitColors;
   private readonly meshes: Partial<Record<Bone, THREE.Mesh>> = {};
+  /** 외곽선 껍데기 (RC-140) — 몸·조끼·총·근접 무기 */
+  private hulls: THREE.Mesh[] | null = null;
+  private outlineOn = false;
+  private opaque = true;
   /** 지금 상세도 (0 가까이 · 1 보통 · 2 멀리) — world 가 거리로 정한다 */
   lod: Lod = 1;
   /** 스킨·색이 같으면 같은 값 (1인칭 팔을 다시 만들지 판단) */
@@ -260,6 +265,26 @@ export class Humanoid {
 
     this.hips.add(this.torso);
     this.root.add(this.hips);
+    // 외곽선 껍데기는 처음 켤 때 만든다 (끈 화질·예전 그림·상점 미리보기는 계산하지 않음 — RC-140 검증)
+  }
+
+  /** 외곽선 켜고 끄기 (반투명일 땐 숨김) */
+  setOutline(on: boolean): void {
+    if (on === this.outlineOn) return;
+    this.outlineOn = on;
+    if (on) {
+      if (!this.hulls) this.hulls = addHulls(this.root);
+      this.syncHulls();
+    }
+    if (this.hulls) showHulls(this.hulls, on && this.opaque);
+  }
+
+  /** 껍데기 지오메트리를 지금 상세도에 맞춘다 (꺼져 있는 동안 바뀐 LOD 는 켤 때 맞춤) */
+  private syncHulls(): void {
+    for (const m of Object.values(this.meshes)) {
+      const hull = m?.userData.hull as THREE.Mesh | undefined;
+      if (hull) hull.geometry = hullGeometry(m!.geometry);
+    }
   }
 
   /** 총구의 월드 위치 (총을 들고 있을 때만 out 을 바꾼다) */
@@ -277,8 +302,11 @@ export class Humanoid {
     const parts = buildOutfit(this.def, this.colors, lod).parts;
     for (const [bone, m] of Object.entries(this.meshes) as [Bone, THREE.Mesh][]) {
       const g = parts[bone];
-      if (g) m.geometry = g;
+      if (g) {
+        m.geometry = g;
+      }
     }
+    if (this.outlineOn) this.syncHulls();
   }
 
   setOpacity(a: number): void {
@@ -289,6 +317,10 @@ export class Humanoid {
       this.body.needsUpdate = true;
     }
     this.body.opacity = a;
+    if (this.opaque !== !t) {
+      this.opaque = !t;
+      if (this.hulls) showHulls(this.hulls, this.outlineOn && this.opaque);
+    }
   }
 
   setArmor(on: boolean): void {

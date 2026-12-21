@@ -37,6 +37,7 @@ import { ItemView } from './item_view.ts';
 import { decayShake, SHAKE_BY_WEAPON } from './feedback.ts';
 import { blend, cameraPosition, clampVerticalFov, forward, solveShoulder, type RayFn } from './camera_rig.ts';
 import { lambert } from './toon.ts';
+import { outlineMode, type OutlineMode } from './outline.ts';
 
 export interface RenderPlayer {
   id: number;
@@ -223,6 +224,11 @@ export class World {
     this.scene.environment = p.environment && !toonStyle() ? skyEnvironment(this.renderer) : null;
     if (changed) refreshMaterials(this.scene);
     this.perf.setVisible(s.fps);
+    // 외곽선 (RC-140): 높음(후처리는 1b-2 전까지 중간과 같게)·중간 = 캐릭터·차·통, 낮음 = 가까운 캐릭터만
+    this.olMode = outlineMode(s, toonStyle());
+    const objs = this.olMode === 'objects' || this.olMode === 'post';
+    this.barrels.setOutline(objs);
+    this.vehicles.setOutline(objs);
     this.setPostFx(p.ao);
     this.resize();
   }
@@ -612,6 +618,9 @@ export class World {
     // 가까운 후보 중 가장 가까운 LOD_NEAR_MAX 명만 고해상
     near.sort((a, b) => a.d2 - b.d2);
     near.forEach((n, i) => n.pm.human.setLod(i < LOD_NEAR_MAX ? 0 : 1));
+    // 외곽선: 중간 이상은 먼 판(LOD 2) 빼고 모두, 낮음은 가까운 고해상(LOD 0)만
+    const ol = this.olMode;
+    for (const pm of this.players.values()) pm.human.setOutline(ol === 'near' ? pm.human.lod === 0 : ol !== 'off' && pm.human.lod < 2);
   }
 
   /** 1인칭 손에 든 것 */
@@ -740,6 +749,7 @@ export class World {
   private post: PostFx | null = null;
   private postLoading = false;
   private wantPost = false;
+  private olMode: OutlineMode = 'off';
   private profile!: QualityProfile;
   private lastFrame = performance.now();
   /** 해 방향에 수직인 두 축 (그림자 카메라 1칸 맞춤용) */

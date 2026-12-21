@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import type { Barrel } from '../core/gas_barrels.ts';
 import { standard } from './toon.ts';
+import { addHull, showHulls } from './outline.ts';
 
 const RED = 0xc0281e;
 const RIB = 0x5e1610;
@@ -12,6 +13,15 @@ const CAP = 0x8a1d15;
 export class BarrelView {
   readonly group = new THREE.Group();
   private meshes: THREE.InstancedMesh[] = [];
+  private hulls: THREE.Mesh[] = [];
+  private outlineOn = false;
+
+  /** 외곽선 (RC-140) */
+  setOutline(on: boolean): void {
+    this.outlineOn = on;
+    if (on && !this.hulls.length && this.meshes[0]) this.hulls.push(addHull(this.meshes[0]));
+    showHulls(this.hulls, on);
+  }
   private readonly zero = new THREE.Matrix4().makeScale(0, 0, 0);
 
   /** 경기 시작 때 한 번 (터진 통은 hidden 에) */
@@ -42,7 +52,10 @@ export class BarrelView {
       mesh.computeBoundingSphere();
       this.meshes.push(mesh);
       this.group.add(mesh);
+      // 몸통에만 외곽선 (테·띠는 몸에 붙어 있어 같이 둘러짐)
+      if (this.meshes.length === 1 && this.outlineOn) this.hulls.push(addHull(mesh));
     }
+    showHulls(this.hulls, this.outlineOn);
   }
 
   /** 터진 통 숨기기 (목록 순서 = 통 번호) */
@@ -61,6 +74,8 @@ export class BarrelView {
       this.group.remove(mesh);
     }
     this.meshes = [];
+    for (const h of this.hulls) h.geometry.dispose();
+    this.hulls = [];
   }
 }
 

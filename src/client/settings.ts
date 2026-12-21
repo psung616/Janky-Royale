@@ -111,7 +111,7 @@ if (new URLSearchParams(location.search).has('fps')) gfx.fps = true;
 // 성능 측정 모드 (RC-077): ?bench=high|medium|low 면 그 화질로 (저장하지 않음), FPS 표시 켬
 {
   const b = new URLSearchParams(location.search).get('bench');
-  if (b === 'low' || b === 'medium' || b === 'high') gfx = { ...presetSettings(b), exposure: gfx.exposure, fps: true, style: gfx.style };
+  if (b === 'low' || b === 'medium' || b === 'high') gfx = { ...presetSettings(b), exposure: gfx.exposure, fps: true, style: gfx.style, outline: gfx.outline };
   else if (b !== null) gfx.fps = true;
   // 원인 찾기용 개별 옵션 (예: ?bench=high&ao=0&shadows=on&rs=0.8) — 바꾸면 화질 이름은 custom
   const q = new URLSearchParams(location.search);
@@ -127,6 +127,8 @@ if (new URLSearchParams(location.search).has('fps')) gfx.fps = true;
   }
   const st = new URLSearchParams(location.search).get('style');
   if (st === 'toon' || st === 'classic') gfx.style = st;
+  const ol = new URLSearchParams(location.search).get('outline');
+  if (ol === 'auto' || ol === 'off') gfx.outline = ol;
 }
 /** 페이지를 열 때의 그림 스타일 — 재질은 만들 때 정해지므로 바꾸면 새로고침 (RC-139) */
 const styleAtStart: ArtStyle = gfx.style;
@@ -146,7 +148,7 @@ export function setGfx(patch: Partial<GfxSettings>): void {
 }
 
 export function setGfxPreset(p: GfxPreset): void {
-  setGfx({ ...presetSettings(p), exposure: gfx.exposure, fps: gfx.fps, style: gfx.style });
+  setGfx({ ...presetSettings(p), exposure: gfx.exposure, fps: gfx.fps, style: gfx.style, outline: gfx.outline });
 }
 
 /** 화질이 바뀌면 부른다. 돌려주는 함수로 해제 */
@@ -177,6 +179,7 @@ export function gfxControlsHtml(): string {
       <div class="sens"><label for="gfx-view">시야 거리</label><input type="range" id="gfx-view" min="${vd0}" max="${vd1}" step="25" /><output id="gfx-view-out"></output>${helpTip('먼 땅·건물을 어디까지 그릴지예요. 짧을수록 가벼워요.')}</div>
       <div class="sens"><label for="gfx-exp">밝기(노출)</label><input type="range" id="gfx-exp" min="${ex0}" max="${ex1}" step="0.05" /><output id="gfx-exp-out"></output>${helpTip('화면 전체 밝기예요.')}</div>
       ${checkRow('gfx-ao', '주변광 차폐', false, '구석·틈을 어둡게 해 입체감을 더하는 후처리예요. 매우 무거워서 외장 그래픽 카드용이에요.')}
+      ${checkRow('gfx-outline', '외곽선', true, '툰 그림에서 물체 테두리에 검은 선을 그려요.\n중간·높음: 캐릭터·차·통·든 무기 · 낮음: 가까운 캐릭터만.')}
       ${checkRow('gfx-fps', 'FPS 표시', false, '화면 구석에 초당 프레임 수를 보여 줘요(성능 확인용).')}
       <p class="gfx-note" hidden>안티에일리어싱 변경은 새로고침 후 적용돼요</p>
     </details>`;
@@ -191,6 +194,7 @@ export function bindGfxControls(root: HTMLElement): void {
   const exp = q<HTMLInputElement>('#gfx-exp');
   const ao = q<HTMLInputElement>('#gfx-ao');
   const fps = q<HTMLInputElement>('#gfx-fps');
+  const outline = q<HTMLInputElement>('#gfx-outline');
   const show = () => {
     for (const b of box.querySelectorAll<HTMLButtonElement>('[data-gfx]')) {
       const on = b.dataset.gfx === gfx.preset;
@@ -209,6 +213,7 @@ export function bindGfxControls(root: HTMLElement): void {
     q<HTMLOutputElement>('#gfx-exp-out').textContent = gfx.exposure.toFixed(2);
     ao.checked = gfx.ao;
     fps.checked = gfx.fps;
+    outline.checked = gfx.outline !== 'off';
     q<HTMLElement>('.gfx-more .gfx-note').hidden = gfx.shadows === 'off' && !gfx.ao ? !msaaAtStart : msaaAtStart;
   };
   box.addEventListener('keydown', (e) => e.stopPropagation());
@@ -220,6 +225,7 @@ export function bindGfxControls(root: HTMLElement): void {
   exp.addEventListener('input', () => (setGfx({ exposure: Number(exp.value) }), show()));
   ao.addEventListener('change', () => (setGfx({ ao: ao.checked }), show()));
   fps.addEventListener('change', () => (setGfx({ fps: fps.checked }), show()));
+  outline.addEventListener('change', () => (setGfx({ outline: outline.checked ? 'auto' : 'off' }), show()));
   show();
 }
 
