@@ -6,7 +6,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FENCE_LEN, type PropPlan } from './environment.ts';
 
-const BARREL_COLORS = [0xb03a2e, 0x2f6fa8, 0x4a7a3a, 0xc9a227];
+// 장식 드럼통엔 빨강이 없다 — 빨간 통 = 터지는 가스통 (RC-135, 사용자 선택)
+const BARREL_COLORS = [0x6d6f6b, 0x2f6fa8, 0x4a7a3a, 0xc9a227];
 
 function fenceGeometry(): THREE.BufferGeometry {
   const parts = [

@@ -537,6 +537,8 @@ export class Room {
       plane: [m.plane.x0, m.plane.z0, m.plane.x1, m.plane.z1],
       ...(m.ufos.length ? { ufos: m.ufos.map((u) => ({ ...u })) } : {}),
       ...(m.vehicles.length ? { vehicles: vehicleList(m) } : {}),
+      // 이미 터진 가스통 (경기 중에 들어온 사람·관전자 — 화면이 같은 시드로 놓은 통에서 뺀다)
+      ...(m.barrels.some((b) => !b.alive) ? { barrelsGone: m.barrels.filter((b) => !b.alive).map((b) => b.id) } : {}),
     });
   }
 

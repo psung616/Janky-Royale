@@ -115,7 +115,7 @@ const M: Record<string, FieldMeta> = {
   'match.features.terrain': { label: '지형 높낮이 켜기', help: 'T1(RC-082): 언덕·산·해변, 건물 기초 받침대·문 앞 경사로, 맨땅 오르막 감속, 총알·시야·소리를 언덕이 가림(T3, RC-083)' },
   'match.features.supplyDrop': { label: 'UFO 보급상자 켜기', help: 'G 단계(RC-072): 정해진 자기장 대기 단계마다 다음 안전지대 안에 UFO 가 상자를 내려 줌' },
   'match.features.vehicles': { label: '병맛 차량 켜기', help: 'V1·V2(RC-085~088): 마을 둘레에 장바구니 카트(2인, 뒷자리는 권총·기관단총만)·도시·공단 둘레에 로켓 사무실 의자(1인, 연료) — F 로 타고 내리기, 들이받기·폭발. 화면도 읽음 → 재배포' },
-  'match.features.barrels': { label: '터지는 가스통 켜기', help: '⚠️ 통 모양(S4)이 들어오기 전에는 켜지 말 것 — 보이지 않는 통에 막힘. 병맛 업그레이드(S2~): 마을·공단 둘레 빨간 가스통 — 몇 발 쏘면 터져 주변 피해·연쇄, 몸·총알을 막음. 화면도 같은 시드로 놓음 → 재배포' },
+  'match.features.barrels': { label: '터지는 가스통 켜기', help: '봇이 통을 노리는 규칙(S5)·측정 전에는 끈 채로 두는 것을 권장. 병맛 업그레이드(S2~S4): 마을·공단 둘레 빨간 가스통 — 몇 발 쏘면 터져 주변 피해·연쇄, 몸·총알을 막음. 화면도 같은 시드로 놓음 → 재배포' },
   'match.barrels': { label: '터지는 가스통', help: '통 수·체력·폭발 — 화면도 같은 값으로 놓으므로 재배포', collapsed: true },
   'match.barrels.count': { label: '섬 전체 통 수', min: 0, max: 300, step: 1 },
   'match.barrels.clusterMax': { label: '한 무더기 최대 통 수', min: 1, max: 6, step: 1, help: '붙어 있으면 연쇄로 터짐' },

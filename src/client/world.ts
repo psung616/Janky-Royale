@@ -6,7 +6,7 @@ import { HitboxDebug } from './hitbox_debug.ts';
 import { hitboxConfig, type HeldShape } from '../core/hitbox.ts';
 import * as THREE from 'three';
 import type { Item } from '../core/match.ts';
-import { raycast, terrainAt, type MapData } from '../core/map.ts';
+import { groundHeight, raycast, terrainAt, type MapData } from '../core/map.ts';
 import { buildBuildingMeshes } from './buildings.ts';
 import { GroundMask, planProps, roadPaths } from './environment.ts';
 import { groundTexture } from './terrain.ts';
@@ -16,6 +16,7 @@ import { buildProps } from './props.ts';
 import { createRng } from '../core/rng.ts';
 import { DATA, type GameData, type SkinDef } from '../core/data.ts';
 import { isTouch } from './platform.ts';
+import { BarrelView } from './barrel_view.ts';
 import { startRagdoll, stepRagdoll, RAGDOLL, type Ragdoll } from './ragdoll.ts';
 import { Humanoid, makeGun, makeMeleeModels, type HeldKind, type Pose, DEATH_KNEEL, DEATH_TIME } from './humanoid.ts';
 import { applyQuality, qualityProfile, refreshMaterials, setupRenderer, skyEnvironment, SUN_DIR, tuneShadow, type QualityProfile } from './lighting.ts';
@@ -144,6 +145,8 @@ export class World {
   readonly ufos = new UfoView();
   /** 병맛 차량 (RC-085 V1b) */
   readonly vehicles = new VehicleView();
+  /** 터지는 가스통 (S4) */
+  readonly barrels = new BarrelView();
   /** 차에 탔을 때 3인칭 카메라를 이만큼 더 뒤로 (m, main 이 정함) */
   rideDist = 0;
   private rideDistNow = 0;
@@ -273,6 +276,8 @@ export class World {
     this.mapRef = map;
     this.buildTerrain(map);
     this.buildObstacles(map);
+    this.barrels.clear();
+    this.root.add(this.barrels.group);
     this.root.add(this.items.group);
     for (const r of roster) this.addPlayer(r.id, r.name, r.color, r.bot, r.skin ? DATA.economy.skins[r.skin] : undefined);
     for (const it of items) this.addItem(it);
@@ -547,7 +552,10 @@ export class World {
       g.rotation.set(0, rp.yaw + pm.sprintOff, 0);
       // 낙하산 고도는 발밑 땅 기준 (서버 movement.ts 와 같음 — RC-082)
       const relAlt = life === 1 && this.mapRef ? rp.alt - terrainAt(this.mapRef, rp.x, rp.z) : rp.alt;
-      const pose: Pose = life === 3 ? (pm.rag ? 'ragdoll' : 'dead') : life === 1 ? (relAlt < chuteAlt ? 'chute' : 'fall') : 'ground';
+      // 폭발에 날아가는 중 (S3·S4): 발밑 바닥보다 1.5m 넘게 떠 있으면 팔다리를 허우적 (점프는 약 1m 라 안 걸림)
+      const flying = life === 2 && !rp.ride && this.mapRef !== null && rp.alt - groundHeight(this.mapRef, rp.x, rp.z, 0.3, rp.alt + 0.05, 0) > 1.5;
+      if (flying) pm.human.flail = 1;
+      const pose: Pose = flying ? 'ragdoll' : life === 3 ? (pm.rag ? 'ragdoll' : 'dead') : life === 1 ? (relAlt < chuteAlt ? 'chute' : 'fall') : 'ground';
       pm.chute.visible = pose === 'chute';
       if (pose === 'chute') {
         // 펴짐: 접힌 천이 0.6초 동안 '펑' 퍼진다. 처음 볼 때 이미 낮게 내려와 있으면 다 편 채로
@@ -561,7 +569,7 @@ export class World {
       pm.label.visible = rp.id !== localId && life === 2;
       pm.human.setArmor(rp.armor > 0 && life !== 3);
       // 운전자는 두 손으로 손잡이를 잡는다 — 든 것을 숨김
-      const h = life === 2 && rp.ride !== 1 && rp.ride !== 3 ? held[rp.weapon] : undefined;
+      const h = life === 2 && !flying && rp.ride !== 1 && rp.ride !== 3 ? held[rp.weapon] : undefined;
       pm.human.setHeld((h?.kind ?? null) as HeldKind, h?.id ?? null, h?.color ?? null);
       pm.human.stance = life === 2 && rp.ride !== 3 ? rp.pose : 0;
       pm.human.seated = life === 2 && rp.ride === 3;

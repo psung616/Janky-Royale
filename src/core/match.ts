@@ -255,6 +255,8 @@ export type GameEvent =
   | { e: 'vehBoom'; veh: number; x: number; y: number; z: number }
   /** 가스통 폭발 (S2) — 통 번호, 폭발 가운데 */
   | { e: 'barrelBoom'; id: number; x: number; y: number; z: number }
+  /** 가스통에 총알이 맞음 (S4 — 맞힌 사람 표시·소리) */
+  | { e: 'barrelHit'; id: number; by: number }
   | { e: 'end'; winner: number | null; reason: EndReason };
 
 /** last = 최후의 1인, humansOut = 사람이 모두 탈락 */
@@ -2094,6 +2096,7 @@ function launch(m: Match, o: Player, cx: number, cz: number, k: number, by: Play
 function damageBarrel(m: Match, b: Barrel, dmg: number, by: Player | null): void {
   if (!b.alive || b.hp <= 0 || dmg <= 0) return;
   b.hp -= dmg;
+  if (by && b.hp > 0) m.events.push({ e: 'barrelHit', id: b.id, by: by.id });
   if (b.hp <= 0) explodeBarrels(m, b, by);
 }
 

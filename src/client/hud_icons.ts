@@ -13,6 +13,7 @@ const PATHS: Record<string, string> = {
   melee: '<path d="M3 8.5l21-4.5 11-1.2v4.4L24 8 3 10.5z"/>',
   zone: '<circle cx="20" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="20" cy="7" r="1.6"/>',
   leave: '<path d="M9 6h14V3l7 4-7 4V8H9z"/>',
+  barrel: '<path d="M15 2h10v1.5h-10zM14 4h12v8h-12z"/><path d="M23 1l3-1 1 2-3 1z"/>',
 };
 
 /** 근접 무기 id → 아이콘 종류 (주먹만 따로) */

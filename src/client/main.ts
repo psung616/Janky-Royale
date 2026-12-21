@@ -84,7 +84,7 @@ const HELD: HeldInfo[] = weaponIndex({ data: DATA }).map((id) => {
   if (gun) return { kind: 'gun', id, color: gun.color };
   return { kind: id === 'fists' ? 'fists' : 'melee', id, color: DATA.items.melee[id]!.color };
 });
-const weaponName = (id: string | null) => (id ? (DATA.items.weapons[id]?.name ?? DATA.items.melee[id]?.name ?? DATA.match.vehicles?.kinds[id]?.name ?? id) : '');
+const weaponName = (id: string | null) => (id === 'barrel' ? '가스통' : id ? (DATA.items.weapons[id]?.name ?? DATA.items.melee[id]?.name ?? DATA.match.vehicles?.kinds[id]?.name ?? id) : '');
 
 // ---- 병맛 차량 (RC-085 V1b) ----
 /** 화면이 아는 차 한 대 (스냅숏 기준) — seats = [운전자 id, 동승자 id] (0 = 빔) */
@@ -958,6 +958,11 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
   const map = generateMap(msg.seed, DATA.match.map, DATA.match.features?.terrain === true);
   // 서버 prepareMatch 와 같은 순서 (지도 바로 뒤)
   const barrels = DATA.match.features?.barrels === true && DATA.match.barrels ? spawnBarrels(map, DATA.match.barrels, msg.seed) : [];
+  // 경기 중에 들어왔으면 이미 터진 통은 뺀다 (RC-135)
+  for (const id of msg.barrelsGone ?? []) {
+    const b = barrels[id];
+    if (b) removeBarrel(map, b);
+  }
   game = {
     map,
     barrels,
@@ -998,6 +1003,7 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
   input.yaw = Math.atan2(x1 - x0, z1 - z0);
   const w = getWorld();
   w.build(map, msg.roster, msg.items);
+  if (DATA.match.barrels) w.barrels.build(game.barrels, DATA.match.barrels.r, DATA.match.barrels.h);
   for (const u of game.ufos) w.ufos.add(u);
   hud.setMap(map);
   hud.show(true);
@@ -1185,8 +1191,8 @@ function handleSnap(s: Snapshot): void {
         hud.addKill({
           killer: e.killer && !leave ? feedName(e.killer) : null,
           victim: feedName(e.victim),
-          weaponId: leave ? LEAVE_WEAPON : e.killer || vehKindOf(e.weapon ?? undefined) ? e.weapon : null,
-          weaponName: leave ? '나감' : e.killer || vehKindOf(e.weapon ?? undefined) ? (weapon ?? '') : '자기장',
+          weaponId: leave ? LEAVE_WEAPON : e.killer || e.weapon === 'barrel' || vehKindOf(e.weapon ?? undefined) ? e.weapon : null,
+          weaponName: leave ? '나감' : e.killer || e.weapon === 'barrel' || vehKindOf(e.weapon ?? undefined) ? (weapon ?? '') : '자기장',
           head: e.head === true,
           mine: e.killer === g.you && e.victim !== g.you ? 'kill' : e.victim === g.you ? 'death' : null,
         });
@@ -1241,10 +1247,18 @@ function handleSnap(s: Snapshot): void {
         if (e.by === g.you) hud.hitMarker('limb');
         break;
       }
+      case 'barrelHit': {
+        // 가스통에 총알이 맞음: 쇳소리 + 내가 맞혔으면 명중 표시
+        const b = g.barrels[e.id];
+        if (b) sound.play('clang', soundAt(b.x, b.z, b.y + 0.5), 0.5);
+        if (e.by === g.you) hud.hitMarker('limb');
+        break;
+      }
       case 'barrelBoom': {
-        // 가스통 폭발 (S2 — 연출은 S4): 지도에서 빼서 몸 충돌 예측을 서버와 맞춘다
+        // 가스통 폭발: 지도에서 빼서 몸 충돌 예측을 서버와 맞추고, 통을 숨기고 펑
         const b = g.barrels[e.id];
         if (b) removeBarrel(g.map, b);
+        world?.barrels.hide(e.id);
         lastBoom = { x: e.x, z: e.z, at: performance.now() };
         world?.explode(e.x, e.y, e.z);
         sound.play('boom', soundAt(e.x, e.z, e.y));
