@@ -105,6 +105,7 @@ button.primary:disabled { opacity: .5; cursor: default; }
 /* 조준점: 모양·색은 설정(crosshair.ts)이 SVG 로 그린다 (RC-060) */
 #crosshair { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; transform: translate(-50%,-50%); color: #4dff6a; line-height: 0; }
 #crosshair svg { display: block; }
+#crosshair.drop-hide { display: none; } /* 낙하 중 숨김 (RC-150) */
 #hitmark { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; transform: translate(-50%,-50%) rotate(45deg);
   opacity: 0; transition: opacity .05s; }
 #hitmark::before, #hitmark::after { content: ''; position: absolute; background: #fff; }

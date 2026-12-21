@@ -1674,6 +1674,8 @@ function applyAimAssist(g: GameState, w: World, dt: number): number {
 applyCrosshair(document.getElementById('crosshair'));
 onCrosshairChange(() => applyCrosshair(document.getElementById('crosshair')));
 let crosshairBlocked = false;
+/** 낙하 중 조준점 숨김 (RC-150) */
+let crosshairHidden = false;
 function setCrosshairBlocked(v: boolean): void {
   if (v === crosshairBlocked) return;
   crosshairBlocked = v;
@@ -2245,6 +2247,11 @@ function updateDropFx(g: GameState, view: ReturnType<typeof viewTarget>, latest:
   const freefall = falling && view!.alt - groundY > chuteAlt;
   if (falling) dropSpeed += ((freefall ? pl.freeFallSpeed : pl.parachuteSpeed) - dropSpeed) * Math.min(1, dt * (dropSpeed === 0 ? 99 : 4));
   else dropSpeed = 0;
+  // 조준점: 수송기에서 뛰어내려 떨어지는 동안(자유낙하·낙하산)은 숨기고 땅에 내리면 다시 (RC-150, 사용자 요청)
+  if (falling !== crosshairHidden) {
+    crosshairHidden = falling;
+    document.getElementById('crosshair')?.classList.toggle('drop-hide', falling);
+  }
   hud.setDrop(falling ? { alt: view!.alt - groundY, top, chuteAlt, kmh: kmh(dropSpeed), lines: freefall ? windGain(dropSpeed) * 0.9 : 0 } : null);
   // 엔진: 수송기까지 거리(높이 포함), 탑승 중이면 바로 옆
   if (planeT < 1 && view && lastPlane) {

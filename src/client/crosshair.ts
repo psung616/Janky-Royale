@@ -37,11 +37,41 @@ export interface CrosshairSettings {
   outline: boolean;
 }
 
-export const CROSSHAIR_LIMITS = { size: [0.6, 1.8], gap: [0, 12], thickness: [1, 4] } as const;
-/** 기본값: 가운데를 비운 초록 십자 + 검은 테두리 (예전 흰 십자는 가운데가 막혀 적이 가려졌다) */
-export const DEFAULT_CROSSHAIR: CrosshairSettings = { style: 'cross', color: 'green', size: 1, gap: 5, thickness: 2, outline: true };
+export const CROSSHAIR_LIMITS = { size: [0.6, 1.8], gap: [0, 12], thickness: [0.5, 3] } as const;
+/**
+ * 기본값: 가운데를 비운 초록 십자. RC-150(사용자 요청 "조준점 전체적으로 더 가늘게, 까만 테두리 없게") 부터 굵기 1px·테두리 없음
+ * (예전 기본 2px + 검은 테두리, 그 전 흰 십자는 가운데가 막혀 적이 가려졌다)
+ */
+export const DEFAULT_CROSSHAIR: CrosshairSettings = { style: 'cross', color: 'green', size: 1, gap: 5, thickness: 1, outline: false };
 
-const KEY = 'janky_royale.crosshair';
+/** RC-150 에 키를 바꿈 — 예전 키(OLD_KEY)의 값은 한 번 옮기며 굵기 절반·테두리 끔 */
+const KEY = 'janky_royale.crosshair2';
+const OLD_KEY = 'janky_royale.crosshair';
+
+/** 예전 저장값 → 새 설정 (모양·색·크기·틈은 그대로, 굵기 절반·테두리 끔) */
+export function migrateCrosshair(old: string | null): CrosshairSettings {
+  const s = parseCrosshair(old);
+  if (old === null) return s;
+  // 예전 굵기 범위는 1~4 — 새 범위(최대 3)로 자르기 전에 절반으로
+  let raw = 2;
+  try {
+    const t = (JSON.parse(old) as { thickness?: unknown }).thickness;
+    if (typeof t === 'number' && Number.isFinite(t)) raw = Math.min(4, Math.max(1, Math.round(t)));
+  } catch {
+    /* 망가진 값은 예전 기본 2px */
+  }
+  return parseCrosshair(JSON.stringify({ ...s, thickness: raw / 2, outline: false }));
+}
+
+function loadCrosshair(): CrosshairSettings {
+  if (typeof localStorage === 'undefined') return parseCrosshair(null);
+  try {
+    const now = localStorage.getItem(KEY);
+    return now !== null ? parseCrosshair(now) : migrateCrosshair(localStorage.getItem(OLD_KEY));
+  } catch {
+    return parseCrosshair(null);
+  }
+}
 const clamp = (v: unknown, [lo, hi]: readonly [number, number], def: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def);
 
 /** 저장된 글자 → 설정 (모르는 값은 기본값) */
@@ -75,7 +105,8 @@ export function crosshairSvg(s: CrosshairSettings): { svg: string; px: number } 
   const t = s.thickness;
   const reach = g + arm;
   const px = Math.ceil((reach + t + 3) * 2);
-  const c = px / 2;
+  // 홀수 굵기(1px 등)는 선 중심을 반 픽셀에 두어야 두 픽셀에 번지지 않고 또렷하다 (RC-150)
+  const c = px / 2 + (Math.round(t) % 2 === 1 ? 0.5 : 0);
   const line = (x1: number, y1: number, x2: number, y2: number) => `<line x1="${(c + x1).toFixed(1)}" y1="${(c + y1).toFixed(1)}" x2="${(c + x2).toFixed(1)}" y2="${(c + y2).toFixed(1)}"/>`;
   const shapes: string[] = [];
   const dotR = Math.max(1, t * 0.8);
@@ -111,7 +142,7 @@ export function crosshairSvg(s: CrosshairSettings): { svg: string; px: number } 
 }
 
 // ---- 저장·적용 (화면 전용) ----
-export const crosshairSettings: CrosshairSettings = parseCrosshair(typeof localStorage === 'undefined' ? null : localStorage.getItem(KEY));
+export const crosshairSettings: CrosshairSettings = loadCrosshair();
 const listeners = new Set<() => void>();
 
 export function setCrosshair(patch: Partial<CrosshairSettings>): void {
@@ -160,7 +191,7 @@ export function crosshairControlsHtml(): string {
       </div>
       ${slider('size', '크기', 0.1, (v) => `${v.toFixed(1)}×`, '조준점 전체 크기예요.')}
       ${slider('gap', '가운데 빈 틈', 1, (v) => `${v}px`, '조준점 가운데의 빈 틈이에요. 키우면 가운데 있는 적이 잘 보여요.')}
-      ${slider('thickness', '굵기', 1, (v) => `${v}px`, '조준점 선 굵기예요.')}
+      ${slider('thickness', '굵기', 0.5, (v) => `${v}px`, '조준점 선 굵기예요.')}
       ${checkRow('ch-outline', '검은 테두리', s.outline, '밝은 곳에서도 조준점이 잘 보이게 검은 테두리를 둘러요.')}
       <button type="button" class="sens-reset" id="ch-reset">조준점 기본값</button>
     </div>`;
