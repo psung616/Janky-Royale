@@ -27,6 +27,20 @@ export const OUTLINE_MIN = 0.012;
 export const OUTLINE_MAX = 0.08;
 
 let shared: THREE.MeshBasicMaterial | null = null;
+/**
+ * 높음 깊이 외곽선에서 빼기 (RC-142): 이 재질이 그린 픽셀은 알파 0 으로 표시하고, post.ts 외곽선 패스가 그 픽셀과
+ * 그 픽셀이 앞을 가린 경계를 건너뛴다. 화면 캔버스는 알파가 없어(alpha:false) 보이는 색은 그대로 — 풀(먼 풀밭이 까맣게 뭉침)·캐릭터 껍데기(껍데기가 선)
+ */
+export function skipPostOutline(m: THREE.Material): void {
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (sh, r) => {
+    prev.call(m, sh, r);
+    sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = 0.0;');
+  };
+  const key = m.customProgramCacheKey.bind(m);
+  m.customProgramCacheKey = () => key() + '|nopost';
+}
+
 /** 모든 껍데기가 같이 쓰는 재질: 뒷면만, 법선 방향으로 거리 비례만큼 부풂 (인스턴스 메시도 됨) */
 export function outlineMaterial(): THREE.MeshBasicMaterial {
   if (shared) return shared;
@@ -47,6 +61,8 @@ export function outlineMaterial(): THREE.MeshBasicMaterial {
   };
   // 셰이더가 달라졌음을 캐시에 알림
   m.customProgramCacheKey = () => 'jr-outline';
+  // 높음에서도 캐릭터는 껍데기가 선 — 깊이 외곽선이 그 둘레에 한 겹 더 그리지 않게
+  skipPostOutline(m);
   shared = m;
   return m;
 }

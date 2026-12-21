@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cellItems, type GroundMask } from './environment.ts';
 import { lambert } from './toon.ts';
+import { skipPostOutline } from './outline.ts';
 
 interface Layer {
   cell: number;
@@ -114,6 +115,8 @@ export class Foliage {
     this.mask = mask;
     this.density = density;
     this.grass = new LayerMesh(GRASS, grassGeometry(), lambert({ color: 0xffffff }), [0x6fa848, 0x7cb552, 0x88b85a, 0x6a9e44]);
+    // 풀은 높음 깊이 외곽선에서 뺀다 (RC-142 — 먼 풀밭이 까맣게 뭉쳐 보임)
+    skipPostOutline(this.grass.mesh.material as THREE.Material);
     this.bush = new LayerMesh(BUSH, bushGeometry(), lambert({ color: 0xffffff, flatShading: true }), [0x3f7a35, 0x4a8a3c, 0x557f33]);
     this.bush.mesh.castShadow = true;
     this.root.add(this.grass.mesh, this.bush.mesh);

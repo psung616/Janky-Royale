@@ -620,9 +620,9 @@ export class World {
     // 가까운 후보 중 가장 가까운 LOD_NEAR_MAX 명만 고해상
     near.sort((a, b) => a.d2 - b.d2);
     near.forEach((n, i) => n.pm.human.setLod(i < LOD_NEAR_MAX ? 0 : 1));
-    // 외곽선: 중간은 먼 판(LOD 2) 빼고 모두, 낮음은 가까운 고해상(LOD 0)만, 높음은 후처리가 그려 껍데기 없음(겹치면 두꺼워짐)
+    // 외곽선: 중간은 먼 판(LOD 2) 빼고 모두, 낮음은 가까운 고해상(LOD 0)만, 높음도 캐릭터는 껍데기(중간과 같은 굵기 — 사용자 요청 RC-142, 껍데기는 깊이 외곽선에서 빠져 겹치지 않음)
     const ol = this.olMode;
-    for (const pm of this.players.values()) pm.human.setOutline(ol === 'near' ? pm.human.lod === 0 : ol === 'objects' && pm.human.lod < 2);
+    for (const pm of this.players.values()) pm.human.setOutline(ol === 'near' ? pm.human.lod === 0 : ol !== 'off' && pm.human.lod < 2);
   }
 
   /** 1인칭 손에 든 것 */

@@ -32,17 +32,20 @@ const OutlineShader = {
     uniform vec3 lineColor;
     varying vec2 vUv;
     float dist(vec2 uv) { return -perspectiveDepthToViewZ(texture2D(tDepth, uv).x, cameraNear, cameraFar); }
+    // 알파 0 = 외곽선에서 뺀 재질(풀·캐릭터 껍데기, RC-142): 그 픽셀이 나보다 앞에 있으면 경계로 치지 않는다
+    float nb(vec2 uv, float c) { float z = dist(uv); return (texture2D(tDiffuse, uv).a < 0.5 && z < c) ? c : z; }
     void main() {
       vec4 col = texture2D(tDiffuse, vUv);
+      if (col.a < 0.5) { gl_FragColor = vec4(col.rgb, 1.0); return; }
       float c = dist(vUv);
-      float l = dist(vUv - vec2(texel.x, 0.0)); float r = dist(vUv + vec2(texel.x, 0.0));
-      float d = dist(vUv - vec2(0.0, texel.y)); float u = dist(vUv + vec2(0.0, texel.y));
+      float l = nb(vUv - vec2(texel.x, 0.0), c); float r = nb(vUv + vec2(texel.x, 0.0), c);
+      float d = nb(vUv - vec2(0.0, texel.y), c); float u = nb(vUv + vec2(0.0, texel.y), c);
       float near = min(c, min(min(l, r), min(d, u)));
       float diff = max(max(abs(l - c), abs(r - c)), max(abs(d - c), abs(u - c)));
       // 상대 차이: 가까운 쪽 거리의 4~8% 넘게 벌어지면 선 (땅 경사·같은 면은 안 걸림)
       float edge = smoothstep(0.04, 0.08, diff / max(near, 0.001));
       edge *= 1.0 - smoothstep(fadeNear, fadeFar, near);
-      gl_FragColor = vec4(mix(col.rgb, lineColor, edge * 0.85), col.a);
+      gl_FragColor = vec4(mix(col.rgb, lineColor, edge * 0.85), 1.0);
     }`,
 };
 
