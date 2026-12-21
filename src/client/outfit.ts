@@ -237,8 +237,8 @@ function buildTorso(s: SkinDef, c: OutfitColors): Parts {
   const puff = s.top === 'puffer' ? 1.13 : s.top === 'coat' ? 1.04 : 1;
   const Z = 0.68; // 몸통 앞뒤 납작함
   const profile: [number, number][] = female
-    ? [[0.128, 0.03], [0.122, 0.1], [0.118, 0.18], [0.14, 0.27], [0.15, 0.34], [0.152, 0.41], [0.142, 0.46], [0.09, 0.5], [0.05, 0.52]]
-    : [[0.138, 0.03], [0.14, 0.12], [0.15, 0.22], [0.168, 0.31], [0.178, 0.39], [0.172, 0.45], [0.105, 0.5], [0.055, 0.52]];
+    ? [[0.14, 0.03], [0.136, 0.1], [0.134, 0.18], [0.146, 0.27], [0.154, 0.34], [0.156, 0.41], [0.148, 0.45], [0.11, 0.49], [0.055, 0.53]]
+    : [[0.152, 0.03], [0.155, 0.12], [0.162, 0.22], [0.172, 0.31], [0.18, 0.39], [0.176, 0.44], [0.13, 0.49], [0.06, 0.53]];
   const bodyColor = s.top === 'tactical' ? s.accent : top;
   P.add(lathe(profile.map(([r, y]) => [r * puff, y])), bodyColor, [0, 0, 0], [0, 0, 0], [1, 1, Z]);
   // 목
@@ -335,10 +335,13 @@ function buildTorso(s: SkinDef, c: OutfitColors): Parts {
     }
     P.add(box(0.06, 0.05, 0.02), st, [0, 0.29, -front(0.3) - 0.02]);
   }
-  // 어깨 (소매 색)
+  // 어깨선 (RC-143 캐릭터 C1): 떠 보이던 어깨 공 대신 몸통 위를 가로지르는 둥근 어깨 — 소매 끝(위팔의 어깨 공)과 겹쳐 이어진다
   const shoulder = s.top === 'tank' ? c.skin : s.top === 'tactical' ? s.accent : top;
   const ax = female ? 0.195 : 0.215;
-  for (const x of [-1, 1]) P.add(sph(s.top === 'puffer' ? 0.07 : 0.057, 10, 8), shoulder, [x * ax, 0.44, 0]);
+  // 어깨끈이 있는 옷(민소매·하네스·전술 조끼)은 어깨선을 낮고 가늘게 — 끈이 묻히지 않게
+  const straps = s.top === 'tank' || s.top === 'tactical' || !!s.harness;
+  const sr = s.top === 'puffer' ? 0.085 : straps ? 0.056 : 0.07;
+  P.add(cap(sr, ax * 2), shoulder, [0, straps ? 0.415 : 0.43, 0], [0, 0, HALF_PI], [1, 1, 0.85]);
   return P;
 }
 
@@ -382,17 +385,18 @@ function buildUpperArm(s: SkinDef, c: OutfitColors, side: number): Parts {
   const P = new Parts(s, c);
   const puffer = s.top === 'puffer';
   const sleeve = s.top === 'tactical' ? s.accent : c.top;
-  const r = puffer ? 0.066 : 0.054;
-  if (s.top === 'tank') P.add(cap(0.05, 0.3), c.skin, [0, -0.15, 0]);
+  const r = puffer ? 0.074 : 0.062;
+  // 어깨 끝: 몸통 어깨선과 이어지는 둥근 소매 머리 (민소매는 맨살)
+  P.add(sph(puffer ? 0.084 : 0.071, 10, 8), s.top === 'tank' ? c.skin : sleeve, [0, -0.005, 0]);
+  if (s.top === 'tank') P.add(cap(0.058, 0.3), c.skin, [0, -0.15, 0]);
   else if (s.top === 'tee') {
-    P.add(cap(0.05, 0.3), c.skin, [0, -0.15, 0]);
-    P.add(cyl(0.064, 0.06, 0.13, 10), sleeve, [0, -0.06, 0]);
-    P.add(torus(0.06, 0.007), shade(sleeve, 0.85), [0, -0.123, 0], [HALF_PI, 0, 0]);
+    P.add(cap(0.057, 0.3), c.skin, [0, -0.15, 0]);
+    P.add(cyl(0.072, 0.068, 0.15, 10), sleeve, [0, -0.07, 0]);
   } else {
-    P.add(cap(r, 0.3), sleeve, [0, -0.15, 0]);
+    P.add(cap(r, 0.31), sleeve, [0, -0.15, 0]);
     if (s.top === 'shirt') P.add(torus(0.054, 0.012), shade(sleeve, 0.88), [0, -0.29, 0], [HALF_PI, 0, 0]);
   }
-  if (puffer) for (const y of [-0.08, -0.19]) P.add(torus(0.064, 0.014), shade(c.top, 0.86), [0, y, 0], [HALF_PI, 0, 0]);
+  if (puffer) for (const y of [-0.08, -0.19]) P.add(torus(0.072, 0.014), shade(c.top, 0.86), [0, y, 0], [HALF_PI, 0, 0]);
   if (s.top === 'track') P.add(box(0.012, 0.28, 0.014), s.accent, [side * 0.052, -0.15, 0]);
   if (s.top === 'tactical') P.add(box(0.07, 0.04, 0.07), shade(c.top, 0.85), [side * 0.01, -0.03, 0], [0, 0, side * 0.2]);
   if (s.top === 'ghillie') strands(P, 22, 0.06, -0.28, 0, ghillieColors(s, c.top), 0, 0, 0.09);
@@ -404,19 +408,19 @@ function buildForearm(s: SkinDef, c: OutfitColors, side: number): Parts {
   const long = longSleeve(s);
   const sleeve = s.top === 'tactical' ? s.accent : c.top;
   const puffer = s.top === 'puffer';
-  P.add(sph(long ? (puffer ? 0.056 : 0.047) : 0.043, 8, 6), long ? sleeve : c.skin, [0, 0, 0]);
-  P.add(cap(long ? (puffer ? 0.056 : 0.047) : 0.043, 0.28), long ? sleeve : c.skin, [0, -0.13, 0]);
-  if (long) P.add(torus(puffer ? 0.052 : 0.046, 0.011), shade(sleeve, 0.8), [0, -0.245, 0], [HALF_PI, 0, 0]);
+  const fr = long ? (puffer ? 0.064 : 0.056) : 0.052;
+  P.add(sph(fr, 8, 6), long ? sleeve : c.skin, [0, 0, 0]);
+  P.add(cap(fr, 0.28), long ? sleeve : c.skin, [0, -0.13, 0]);
+  if (long) P.add(torus(fr - 0.004, 0.011), shade(sleeve, 0.8), [0, -0.245, 0], [HALF_PI, 0, 0]);
   if (s.top === 'shirt') P.add(cyl(0.054, 0.05, 0.06, 10), shade(sleeve, 0.92), [0, -0.025, 0]);
   if (s.top === 'track') P.add(box(0.012, 0.24, 0.014), s.accent, [side * 0.045, -0.12, 0]);
   if (s.top === 'ghillie') strands(P, 16, 0.05, -0.24, 0, ghillieColors(s, c.top), 0, 0, 0.08);
   // 손 (RC-029): 손바닥 + 가볍게 쥔 네 손가락(두 마디 묶음) + 엄지. 장갑이면 손목 밴드
   const hand = s.gloves ? GLOVE : c.skin;
   const knuckle = s.gloves ? GLOVE : shade(c.skin, 0.97);
-  P.add(sph(0.04, 10, 8), hand, [0, -0.288, 0.004], [0, 0, 0], [0.95, 1.08, 0.52]);
-  P.add(cap(0.017, 0.074), knuckle, [0, -0.327, 0.012], [0, 0, HALF_PI]);
-  P.add(cap(0.015, 0.066), hand, [0, -0.318, 0.032], [0, 0, HALF_PI]);
-  P.add(cap(0.0135, 0.052), hand, [side * -0.032, -0.292, 0.024], [0.45, 0, side * -0.6]);
+  // 손 (RC-143): 둥근 벙어리 손 + 엄지 — 손가락 마디는 뺌(단순한 실루엣)
+  P.add(sph(0.05, 10, 8), hand, [0, -0.3, 0.01], [0, 0, 0], [0.92, 1.1, 0.75]);
+  P.add(cap(0.018, 0.06), knuckle, [side * -0.036, -0.29, 0.03], [0.45, 0, side * -0.6]);
   if (s.gloves) P.add(torus(0.041, 0.009), shade(GLOVE, 1.5), [0, -0.257, 0.004], [HALF_PI, 0, 0], [1, 0.6, 1]);
   return P;
 }
@@ -427,9 +431,9 @@ function buildThigh(s: SkinDef, c: OutfitColors, side: number): Parts {
   const female = s.body === 'female';
   if (s.bottom === 'shorts') {
     P.add(cyl(0.088, 0.08, 0.17, 10), c.bottom, [0, -0.07, 0]);
-    P.add(cap(female ? 0.066 : 0.07, 0.48), c.skin, [0, -0.21, 0]);
+    P.add(cap(female ? 0.072 : 0.077, 0.48), c.skin, [0, -0.21, 0]);
   } else {
-    P.add(cap(female ? 0.076 : 0.08, 0.54), c.bottom, [0, -0.19, 0]);
+    P.add(cap(female ? 0.084 : 0.088, 0.54), c.bottom, [0, -0.19, 0]);
   }
   if (s.bottom === 'cargo') {
     P.add(box(0.03, 0.1, 0.085), shade(c.bottom, 0.9), [side * 0.08, -0.24, 0]);
@@ -453,8 +457,8 @@ function buildThigh(s: SkinDef, c: OutfitColors, side: number): Parts {
 function buildShin(s: SkinDef, c: OutfitColors, side: number): Parts {
   const P = new Parts(s, c);
   const bare = s.bottom === 'shorts';
-  P.add(sph(bare ? 0.06 : 0.072, 10, 8), bare ? c.skin : c.bottom, [0, 0, 0]);
-  P.add(cap(bare ? 0.056 : 0.064, 0.44), bare ? c.skin : c.bottom, [0, -0.2, 0]);
+  P.add(sph(bare ? 0.066 : 0.08, 10, 8), bare ? c.skin : c.bottom, [0, 0, 0]);
+  P.add(cap(bare ? 0.062 : 0.072, 0.44), bare ? c.skin : c.bottom, [0, -0.2, 0]);
   if (s.bottom === 'track') P.add(box(0.012, 0.3, 0.014), s.accent, [side * 0.062, -0.16, 0]);
   if (s.kneePads) {
     P.add(sph(0.058, 10, 8), PAD, [0, -0.02, 0.052], [0, 0, 0], [1, 1.15, 0.55]);
