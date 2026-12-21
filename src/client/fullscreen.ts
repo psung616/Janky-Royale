@@ -6,6 +6,7 @@
  */
 import { isApp, isTouch } from './platform.ts';
 import { GAME_TITLE } from '../branding.ts';
+import { checkRow, helpTip } from './help_tip.ts';
 
 type FsDoc = Document & { webkitFullscreenElement?: Element | null; webkitFullscreenEnabled?: boolean; webkitExitFullscreen?: () => void };
 type FsEl = HTMLElement & { webkitRequestFullscreen?: () => void };
@@ -140,8 +141,8 @@ export function fullscreenControlsHtml(): string {
   const unsupported = !fsSupported();
   return `
     <div class="fs-settings">
-      <button type="button" class="fs-toggle">${fullscreenButtonLabel()}</button>
-      ${unsupported ? '' : `<label class="fs-auto"><input type="checkbox" class="fs-auto-check" ${auto ? 'checked' : ''} /> 경기에 들어갈 때 자동으로 전체 화면</label>`}
+      <div class="sens"><span>전체 화면</span><button type="button" class="fs-toggle">${fullscreenButtonLabel()}</button>${helpTip("주소창·탭 같은 브라우저 화면을 숨기고 게임만 보이게 해요. 경기 중에는 Esc 메뉴나 '게임 나가기' 옆 버튼으로도 켤 수 있어요.")}</div>
+      ${unsupported ? '' : checkRow('fs-auto', '자동 전체 화면', auto, '켜 두면 경기에 들어갈 때 저절로 전체 화면이 돼요.', 'class="fs-auto-check"')}
       ${unsupported ? `<p class="note fs-note"></p>` : ''}
     </div>`;
 }

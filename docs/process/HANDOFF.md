@@ -4,13 +4,13 @@
 
 ## 새 PC 에서 이어 하기
 1. Node 24 설치 → `git clone https://github.com/psung616/Janky-Royale.git janky_royale` → `cd janky_royale` → `npm ci`
-2. `npm run check` — 타입 3종 + 테스트 72개 통과 확인
+2. `npm run check` — 타입 3종 + 테스트 435개 통과 확인
 3. `npm run dev` → http://localhost:5173/?mute 로 한 판 (자동 테스트는 항상 `?mute`)
 4. 이 문서의 "다음 할 일" 부터. Claude Code 는 `CLAUDE.md` 의 **사용자 작업 규칙**을 따른다 — 작업마다 `docs/process/orchestration.md`(브리핑 → 승인 → 구현 → `task-verifier` 독립 검증 → 영역 문서 갱신)
 - 이전 PC 의 Claude 메모리는 따라오지 않는다 — 필요한 규칙은 모두 `CLAUDE.md` 에 옮겨 두었다
 - 이전 게임 백업 `../claude_game_bungbung/` 은 원래 PC 에만 있다 (저장소에 없음, 이 게임과 무관)
 
-## 현재 상태 (2026-12-21, v0.5, 마지막 변경 RC-116 달리다 C·Z 즉시 자세 — RC-115 사람 탄 퍼짐 ×0.5 — RC-114 사람 조준 보조 — RC-113 가입 인증메일 정상 확인 기록 — RC-112 PPO 기본 두뇌 도전(채택 안 함·잠시 중단, --anchor 도구) — RC-111 PPO 두뇌를 공격형 봇(30%)에 채택 — 플레이 피드백 설계(RC-101) 진행 중)
+## 현재 상태 (2026-12-21, v0.5, 마지막 변경 RC-117 경기 밖 글 줄이기·? 도움말·설정 칸 정렬 — RC-116 달리다 C·Z 즉시 자세 — RC-115 사람 탄 퍼짐 ×0.5 — RC-114 사람 조준 보조 — RC-113 가입 인증메일 정상 확인 기록 — RC-112 PPO 기본 두뇌 도전(채택 안 함·잠시 중단, --anchor 도구) — RC-111 PPO 두뇌를 공격형 봇(30%)에 채택 — 플레이 피드백 설계(RC-101) 진행 중)
 | 영역 | 상태 |
 |---|---|
 | 첫 화면 | 로딩 화면(index.html 인라인 CSS) → 전장 인트로(사용자가 준 실사풍 그림 `public/images/splash_battle.webp` + 천천히 줌·섬광·먼지·비네팅·필름 그레인, 약 3초·누르면 넘어감, 로고가 패널 자리로 이동) → **2.5D 장면 배경**(RC-055: 하늘·먼 섬·가까운 소품 3겹이 마우스에 따라 시차 이동, 첫 화면·회원 메인·대기실 — `public/images/bg/`) → 게스트 첫 화면(RC-051: 왼쪽 정렬 패널·🎲 혈압마라톤식 랜덤 닉네임·글자 수·접속 중 스피너, 오른쪽 위 서버 상태·음소거, 오른쪽 아래 새 소식·버전·개인정보/약관/문의). **배경음악** 콘셉트 6곡 × 페이지 3곳(첫 화면·회원 메인·대기실), 어드민 '음악' 탭에서 선택(재배포 없이 `/api/status` 로 적용) |
@@ -111,6 +111,7 @@
 - 조준점(RC-060)은 `crosshair.ts` 가 SVG 로 `#crosshair` 에 그린다(색은 currentColor — `.blocked` 빨강이 그걸 덮음). 전체 화면(RC-061)은 `fullscreen.ts` 하나: 브라우저는 클릭·손 뗌 처리 안에서만 켜 준다(터치 pointerdown 은 안 됨 → touch.ts 는 pointerup 에서). 아이폰 Safari 는 미지원이라 안내만. 헤드리스 휴대폰 흉내에서는 접속 클릭으로 진짜 전체 화면이 켜져 경기 화면 버튼이 숨으니, 캡처할 땐 `localStorage janky_royale.fullscreen_auto = '0'`
 - 바닥 아이템 그리기(RC-107)는 `item_view.ts` ItemView(종류별 InstancedMesh) — 아이템 종류를 더하면 그 파일의 KINDS·모양도. 아이템 하나에 Object3D 가 없으니 개별 메시를 찾는 코드를 새로 쓰지 말 것(위치는 ItemView 의 기록에서)
 - 조준 보조(RC-114): 수치는 화면이 `/api/status` 의 `aim` 으로 받는다(live) — 화면 코드에서 `DATA.match.player.aimAssist` 를 새로 읽지 말 것(받기 전 시작값 하나뿐). 적 위치는 반드시 `lastInterp`(보간) — 최신 스냅숏·외삽 위치에 붙이면 서버 되돌림 판정과 어긋남. 감속은 `input.lookScale` 에 곱해 들어감
+- ? 도움말(RC-117): 설정 설명은 글로 늘어놓지 말고 `help_tip.ts` 의 `helpTip(글)`(? 버튼)로 — label 안에 넣지 말 것(형제로). 설정 줄은 모두 `.sens` 5칸 grid(이름 | 값 | 숫자 | 기본 | ?), 체크 설정은 `checkRow(id, 이름, 켜짐, 설명)`. 새 화면에서도 `installHelpTips()` 가 문서 전체에 걸려 있어 따로 연결할 것 없음
 - 터치 버튼은 키 코드를 `Input.press` 로 보낸다 → 새 키 기능은 키보드·터치에 자동으로 같이 붙는다. 버튼 추가는 `touch.ts` BUTTONS + `style.css` `.tbtn.t-*`
 - `HTMLElement.hidden` 타입이 `boolean | 'until-found'` 라 조건식엔 `=== true` 로 쓴다
 - 사람이 모두 나가면 진행 중인 매치는 즉시 끝나고 대기실로 돌아간다

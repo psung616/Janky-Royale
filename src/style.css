@@ -665,10 +665,8 @@ button:focus-visible, input:focus-visible, summary:focus-visible, .title-corner 
 .title-screen .auth-entry .ghost { height: var(--ui-h); border-radius: var(--ui-radius); font-size: 15px; border-color: var(--ui-line); }
 .title-screen .small-note { margin: 14px 0 0; max-width: none; text-align: left; color: var(--ui-dim); }
 /* 게스트 버튼 아래 작은 설명 (RC-098 — 게스트·로그인 차이) */
-.title-screen #join .btn-sub { display: block; font-size: 12px; font-weight: 500; opacity: .78; margin-top: 1px; }
 .title-screen #join { flex-direction: column; gap: 0; height: auto; min-height: calc(var(--ui-h) + 8px); padding: 6px 16px; } /* 접속 중(한 줄)에도 높이 그대로 */
 .title-screen #join.loading { flex-direction: row; gap: 10px; }
-.title-screen #join.loading .btn-sub { display: none; }
 .title-screen .error { margin: 12px 0 0; font-size: 14px; }
 
 /* 접속 중: 버튼 안 스피너 */
@@ -980,3 +978,39 @@ body:not(.gear-on) #touch .t-bag { display: none; }
 .ai-brains { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .ai-bb { padding: 8px 14px; border-radius: 10px; border: 1px solid var(--ui-line); background: rgba(255,255,255,.04); color: #e6edf2; font-size: 14px; font-weight: 700; cursor: pointer; }
 .ai-bb.on { background: #ffc531; border-color: #ffc531; color: #241a10; }
+
+/* ? 도움말 (RC-117): 설정·버튼 오른쪽 끝의 ? — 누르면 말풍선(help_tip.ts). 말풍선은 body 에 하나(fixed)라 스크롤 상자에 안 잘림 */
+.help-tip { flex: none; position: relative; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; margin: 0; border-radius: 50%; border: 1px solid rgba(255,255,255,.4); background: rgba(255,255,255,.06); color: #e8edf1; font: 700 13px/1 system-ui, sans-serif; cursor: pointer; vertical-align: middle; }
+.help-tip::after { content: ''; position: absolute; inset: -9px; } /* 손가락으로 누르기 쉽게 (보이는 크기는 그대로) */
+.help-tip:hover, .help-tip[aria-expanded="true"] { background: #ffd166; border-color: #ffd166; color: #1b1712; }
+.help-pop { position: fixed; z-index: 10000; max-width: min(320px, calc(100vw - 16px)); padding: 10px 12px; border-radius: 10px; background: rgba(20,18,16,.97); border: 1px solid rgba(255,209,102,.55); color: #e8edf1; font-size: 13px; font-weight: 500; line-height: 1.55; text-align: left; white-space: pre-line; box-shadow: 0 8px 24px rgba(0,0,0,.55); }
+.help-pop[hidden] { display: none; }
+.help-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; max-width: 420px; width: 100%; margin: 0 auto; }
+.help-line.card-head { max-width: 480px; margin: 0; }
+.home-pane .card .help-line.card-head h3 { margin: 0; }
+.help-line.pc-head { justify-content: center; }
+.title-screen .auth-entry { grid-template-columns: 1fr 1fr auto; align-items: center; }
+.shop-earn .help-tip { margin-left: 4px; }
+.account .coin .help-tip { margin-left: 6px; }
+/* 설정 줄 = 표처럼 칸 나눔 (RC-117, 사용자: "설정 이름은 좌측 정렬, 값은 칸을 나눠 좌측 정렬"):
+   이름(고정 폭) | 값(슬라이더·버튼·체크) | 숫자 | 기본 | ? — 모든 카드·Esc 메뉴에서 같은 칸 */
+.sens, .sens.gfx, .sens.gfx-row { display: grid; grid-template-columns: 9em minmax(0, 1fr) 56px auto 22px; justify-content: stretch; align-items: center; gap: 8px 10px; width: 100%; max-width: 480px; box-sizing: border-box; margin: 8px auto 0; text-align: left; }
+.sens > :first-child { grid-column: 1; justify-self: start; text-align: left; white-space: normal; line-height: 1.3; margin: 0; }
+.sens.gfx > .gfx-label { font-weight: inherit; color: inherit; }
+.sens > input[type=range] { grid-column: 2; }
+.sens output { grid-column: 3; text-align: left; justify-self: start; }
+.sens > .sens-reset { grid-column: 4; }
+.sens > .help-tip { grid-column: 5; justify-self: end; }
+.sens > .cam-key, .sens > .fs-toggle, .sens > input[type=checkbox] { grid-column: 2; justify-self: start; }
+.sens > .cam-key-msg { grid-column: 3 / 5; }
+.sens > .gfx-pick, .sens > .gfx-opts { grid-column: 2 / 5; justify-self: start; }
+.gfx-pick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sens > input[type=checkbox] { width: 18px; height: 18px; margin: 0; accent-color: #ffd166; }
+.home-pane .card .sens { margin-left: 0; margin-right: 0; }
+.home-pane .gfx-more summary, .gfx-more summary { text-align: left; }
+.fs-settings { display: block; }
+.fs-settings .fs-note { margin-top: 8px; }
+@media (max-width: 760px), (max-height: 480px) {
+  .sens, .sens.gfx, .sens.gfx-row { grid-template-columns: 7.2em minmax(0, 1fr) 48px auto 22px; gap: 6px 8px; font-size: 13px; }
+}
+.ch-colors > .help-tip { margin-left: auto; align-self: center; }

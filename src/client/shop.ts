@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { DATA, type SkinDef, type SkinRarity } from '../core/data.ts';
 import type { AccountProfile } from '../core/account.ts';
 import { authProfile, shopAction } from './auth.ts';
+import { helpTip } from './help_tip.ts';
 import { escapeHtml } from './hud.ts';
 import { Humanoid } from './humanoid.ts';
 import { applyQuality, qualityProfile, setupRenderer, studioLights } from './lighting.ts';
@@ -176,7 +177,7 @@ export function mountShop(root: HTMLElement): () => void {
         </section>
         <section class="shop-grid" id="shop-grid"></section>
       </div>
-      <footer class="shop-earn">${ECO.currency.name} 얻는 법 — ${escapeHtml(earnHelp())}</footer>
+      <footer class="shop-earn">${escapeHtml(ECO.currency.name)} 얻는 법 ${helpTip(earnHelp())}</footer>
     </div>`;
   const $ = (id: string) => root.querySelector<HTMLElement>(`#${id}`)!;
   preview?.dispose();

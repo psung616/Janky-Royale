@@ -2,6 +2,7 @@
  * 사용자 설정 (브라우저에 저장): 마우스 감도·터치 감도 배율, 그래픽 품질, 카메라, 소리·손맛.
  * 실제 회전량 = 기본값(input.ts / touch.ts) × 배율.
  */
+import { checkRow, helpTip } from './help_tip.ts';
 import { isTouch } from './platform.ts';
 import { CAMERA } from './camera_config.ts';
 import { parseFx, type FxSettings } from './fx_settings.ts';
@@ -51,12 +52,14 @@ export function sensControlsHtml(kind: SensKind): string {
       <input type="range" id="sens-${kind}" min="${SENS_MIN}" max="${SENS_MAX}" step="${SENS_STEP}" value="${v}" />
       <output id="sens-${kind}-out">${v.toFixed(2)}×</output>
       <button type="button" class="sens-reset" data-kind="${kind}" title="기본값(1.00×)으로">기본</button>
+      ${helpTip(kind === 'mouse' ? '마우스를 움직일 때 시점이 도는 빠르기예요. 1.00× 가 기본이고, 이 기기 브라우저에 저장돼요.' : '화면 오른쪽을 끌 때 시점이 도는 빠르기예요. 1.00× 가 기본이고, 이 기기 브라우저에 저장돼요.')}
     </div>
     <div class="sens">
-      <label for="aim-assist" title="총을 들고 조준점을 적 근처로 가져가면 조준이 살짝 끌려가고, 적 위에선 시점이 느려져요">조준 보조</label>
+      <label for="aim-assist">조준 보조</label>
       <input type="range" id="aim-assist" min="0" max="1" step="0.05" value="${aimAssistMul}" />
       <output id="aim-assist-out">${aimAssistText(aimAssistMul)}</output>
       <button type="button" class="sens-reset" id="aim-assist-reset" title="기본값(100%)으로">기본</button>
+      ${helpTip('총을 들고 조준점을 적 근처로 가져가면 조준이 적 몸통 쪽으로 살짝 끌려가고, 적 위에서는 시점이 느려져요. 견착·조준 중과 휴대폰에서는 더 세게 붙어요. 0% = 끔.')}
     </div>`;
 }
 
@@ -152,19 +155,19 @@ export function gfxControlsHtml(): string {
   const [vd0, vd1] = GFX_LIMITS.viewDistance;
   const [ex0, ex1] = GFX_LIMITS.exposure;
   return `
-    <div class="gfx">
+    <div class="gfx sens">
       <span class="gfx-label">화질</span>
-      <div class="gfx-opts" role="group" aria-label="화질 프리셋">${btn('low')}${btn('medium')}${btn('high')}</div>
-      <span class="gfx-custom" hidden>사용자 지정</span>
+      <div class="gfx-pick"><div class="gfx-opts" role="group" aria-label="화질 프리셋">${btn('low')}${btn('medium')}${btn('high')}</div><span class="gfx-custom" hidden>사용자 지정</span></div>
+      ${helpTip('낮음: 그림자·반사를 끄고 해상도를 낮춰 느린 PC·휴대폰에서도 부드럽게.\n높음: 부드러운 그림자·하늘 반사·선명한 해상도.\n바로 적용돼요. 아래 \'화질 자세히\'에서 하나씩 바꾸면 \'사용자 지정\'이 돼요.')}
     </div>
     <details class="gfx-more">
       <summary>화질 자세히</summary>
-      <div class="gfx-row"><span>그림자</span><div class="gfx-opts" role="group" aria-label="그림자">${sh('off')}${sh('on')}${sh('soft')}</div></div>
-      <div class="sens"><label for="gfx-scale">렌더 해상도</label><input type="range" id="gfx-scale" min="${rs0}" max="${rs1}" step="0.05" /><output id="gfx-scale-out"></output></div>
-      <div class="sens"><label for="gfx-view">시야 거리</label><input type="range" id="gfx-view" min="${vd0}" max="${vd1}" step="25" /><output id="gfx-view-out"></output></div>
-      <div class="sens"><label for="gfx-exp">밝기(노출)</label><input type="range" id="gfx-exp" min="${ex0}" max="${ex1}" step="0.05" /><output id="gfx-exp-out"></output></div>
-      <label class="cam-check"><input type="checkbox" id="gfx-ao" /> 주변광 차폐 (후처리, 매우 무거움 — 외장 그래픽용)</label>
-      <label class="cam-check"><input type="checkbox" id="gfx-fps" /> FPS 표시 (디버그)</label>
+      <div class="gfx-row sens"><span>그림자</span><div class="gfx-opts" role="group" aria-label="그림자">${sh('off')}${sh('on')}${sh('soft')}</div>${helpTip('부드러울수록 보기 좋지만 무거워요. 느리면 끄세요.')}</div>
+      <div class="sens"><label for="gfx-scale">렌더 해상도</label><input type="range" id="gfx-scale" min="${rs0}" max="${rs1}" step="0.05" /><output id="gfx-scale-out"></output>${helpTip('화면을 그리는 해상도예요. 낮추면 조금 흐려지지만 빨라져요.')}</div>
+      <div class="sens"><label for="gfx-view">시야 거리</label><input type="range" id="gfx-view" min="${vd0}" max="${vd1}" step="25" /><output id="gfx-view-out"></output>${helpTip('먼 땅·건물을 어디까지 그릴지예요. 짧을수록 가벼워요.')}</div>
+      <div class="sens"><label for="gfx-exp">밝기(노출)</label><input type="range" id="gfx-exp" min="${ex0}" max="${ex1}" step="0.05" /><output id="gfx-exp-out"></output>${helpTip('화면 전체 밝기예요.')}</div>
+      ${checkRow('gfx-ao', '주변광 차폐', false, '구석·틈을 어둡게 해 입체감을 더하는 후처리예요. 매우 무거워서 외장 그래픽 카드용이에요.')}
+      ${checkRow('gfx-fps', 'FPS 표시', false, '화면 구석에 초당 프레임 수를 보여 줘요(성능 확인용).')}
       <p class="gfx-note" hidden>안티에일리어싱 변경은 새로고침 후 적용돼요</p>
     </details>`;
 }
@@ -274,26 +277,26 @@ export function keyLabel(code: string): string {
 }
 
 type CamNum = 'fov' | 'distance' | 'shoulder' | 'lift';
-const CAM_SLIDERS: { k: CamNum; label: string; step: number; fmt: (v: number) => string }[] = [
-  { k: 'fov', label: '시야각', step: 1, fmt: (v) => `${v.toFixed(0)}°` },
-  { k: 'distance', label: '카메라 거리', step: 0.1, fmt: (v) => `${v.toFixed(1)}m` },
-  { k: 'shoulder', label: '어깨 오프셋', step: 0.05, fmt: (v) => `${v.toFixed(2)}m` },
-  { k: 'lift', label: '카메라 높이', step: 0.05, fmt: (v) => `+${v.toFixed(2)}m` },
+const CAM_SLIDERS: { k: CamNum; label: string; step: number; fmt: (v: number) => string; help: string }[] = [
+  { k: 'fov', label: '시야각', step: 1, fmt: (v) => `${v.toFixed(0)}°`, help: '카메라가 보는 넓이예요. 넓을수록 많이 보이지만 먼 것이 작아져요.' },
+  { k: 'distance', label: '카메라 거리', step: 0.1, fmt: (v) => `${v.toFixed(1)}m`, help: '3인칭에서 캐릭터 뒤로 카메라가 떨어진 거리예요.' },
+  { k: 'shoulder', label: '어깨 오프셋', step: 0.05, fmt: (v) => `${v.toFixed(2)}m`, help: '카메라를 캐릭터 어깨 옆으로 비킨 정도예요. 어깨 전환 키로 왼쪽·오른쪽을 바꿔요.' },
+  { k: 'lift', label: '카메라 높이', step: 0.05, fmt: (v) => `+${v.toFixed(2)}m`, help: '카메라를 어깨 위로 올린 높이예요.' },
 ];
 
 /** 카메라 설정 HTML (시야각·거리·어깨 오프셋 슬라이더, 어깨 전환 키, 조준 감도 맞춤). bindCameraControls 로 연결 */
 export function cameraControlsHtml(): string {
-  const rows = CAM_SLIDERS.map(({ k, label, step, fmt }) => {
+  const rows = CAM_SLIDERS.map(({ k, label, step, fmt, help }) => {
     const [lo, hi] = CAMERA.limits[k];
-    return `<div class="sens cam-row"><label for="cam-${k}">${label}</label><input type="range" id="cam-${k}" min="${lo}" max="${hi}" step="${step}" value="${cameraSettings[k]}" /><output id="cam-${k}-out">${fmt(cameraSettings[k])}</output></div>`;
+    return `<div class="sens cam-row"><label for="cam-${k}">${label}</label><input type="range" id="cam-${k}" min="${lo}" max="${hi}" step="${step}" value="${cameraSettings[k]}" /><output id="cam-${k}-out">${fmt(cameraSettings[k])}</output>${helpTip(help)}</div>`;
   }).join('');
   return `
     <div class="cam-settings">
       ${rows}
-      <div class="sens cam-row"><label>왼쪽 어깨 시점 키</label><button type="button" class="ghost cam-key" id="cam-key-shoulderKey">${keyLabel(cameraSettings.shoulderKey)}</button></div>
-      <div class="sens cam-row"><label>오른쪽 어깨 시점 키</label><button type="button" class="ghost cam-key" id="cam-key-shoulderRightKey">${keyLabel(cameraSettings.shoulderRightKey)}</button></div>
-      <div class="sens cam-row"><label>가방(장비 목록) 키</label><button type="button" class="ghost cam-key" id="cam-key-bagKey">${keyLabel(cameraSettings.bagKey)}</button><span class="cam-key-msg" id="cam-key-msg"></span></div>
-      <label class="cam-check"><input type="checkbox" id="cam-aimsens" ${cameraSettings.aimSensMatch ? 'checked' : ''} /> 조준(우클릭) 중 감도를 시야각에 맞춰 낮추기</label>
+      <div class="sens cam-row"><label>왼쪽 어깨 키</label><button type="button" class="ghost cam-key" id="cam-key-shoulderKey">${keyLabel(cameraSettings.shoulderKey)}</button>${helpTip('누르면 카메라가 왼쪽 어깨 뒤로 가요. 버튼을 누른 뒤 바꿀 키를 누르면 바뀌어요.')}</div>
+      <div class="sens cam-row"><label>오른쪽 어깨 키</label><button type="button" class="ghost cam-key" id="cam-key-shoulderRightKey">${keyLabel(cameraSettings.shoulderRightKey)}</button>${helpTip('누르면 카메라가 오른쪽 어깨 뒤로 가요. 버튼을 누른 뒤 바꿀 키를 누르면 바뀌어요.')}</div>
+      <div class="sens cam-row"><label>가방 키</label><button type="button" class="ghost cam-key" id="cam-key-bagKey">${keyLabel(cameraSettings.bagKey)}</button><span class="cam-key-msg" id="cam-key-msg"></span>${helpTip('경기 중 장비 목록(가방)을 여는 키예요. 버튼을 누른 뒤 바꿀 키를 누르면 바뀌어요.')}</div>
+      ${checkRow('cam-aimsens', '조준 감도 맞춤', cameraSettings.aimSensMatch, '우클릭 견착·조준으로 화면이 확대되면, 확대된 만큼 시점 감도를 낮춰 같은 손 움직임으로 같은 만큼 겨누게 해요.')}
       <button type="button" class="sens-reset" id="cam-reset">카메라 기본값</button>
     </div>`;
 }
@@ -376,24 +379,24 @@ export function setFx(patch: Partial<FxSettings>): void {
   saveFx();
 }
 
-const FX_SLIDERS: { k: 'master' | 'sfx' | 'music' | 'shake'; label: string }[] = [
-  { k: 'master', label: '전체 음량' },
-  { k: 'sfx', label: '효과음 음량' },
-  { k: 'music', label: '배경음악 음량' },
-  { k: 'shake', label: '카메라 흔들림' },
+const FX_SLIDERS: { k: 'master' | 'sfx' | 'music' | 'shake'; label: string; help: string }[] = [
+  { k: 'master', label: '전체 음량', help: '모든 소리의 크기예요.' },
+  { k: 'sfx', label: '효과음 음량', help: '총소리·발소리 같은 효과음 크기예요.' },
+  { k: 'music', label: '배경음악 음량', help: '첫 화면·메인·대기실 음악 크기예요.' },
+  { k: 'shake', label: '카메라 흔들림', help: '총을 쏘거나 맞을 때 화면이 흔들리는 세기예요. 0% = 흔들림 없음.' },
 ];
 
 /** 소리·손맛 설정 HTML. bindFxControls 로 연결 */
 export function fxControlsHtml(): string {
   const rows = FX_SLIDERS.map(
-    ({ k, label }) =>
-      `<div class="sens fx-row"><label for="fx-${k}">${label}</label><input type="range" id="fx-${k}" min="0" max="1" step="0.05" value="${fxSettings[k]}" /><output id="fx-${k}-out">${Math.round(fxSettings[k] * 100)}%</output></div>`,
+    ({ k, label, help }) =>
+      `<div class="sens fx-row"><label for="fx-${k}">${label}</label><input type="range" id="fx-${k}" min="0" max="1" step="0.05" value="${fxSettings[k]}" /><output id="fx-${k}-out">${Math.round(fxSettings[k] * 100)}%</output>${helpTip(help)}</div>`,
   ).join('');
   return `
     <div class="fx-settings">
       ${rows}
-      <label class="cam-check"><input type="checkbox" id="fx-muted" ${fxSettings.muted ? 'checked' : ''} /> 소리 끄기 (음소거)</label>
-      <label class="cam-check"><input type="checkbox" id="fx-dmg" ${fxSettings.dmgNumbers ? 'checked' : ''} /> 데미지 숫자 표시</label>
+      ${checkRow('fx-muted', '음소거', fxSettings.muted, '모든 소리를 꺼요. 음량을 움직이면 풀려요.')}
+      ${checkRow('fx-dmg', '데미지 숫자 표시', fxSettings.dmgNumbers, '맞힌 적 머리 위에 준 피해량을 숫자로 띄워요. 기본은 꺼짐이에요.')}
     </div>`;
 }
 

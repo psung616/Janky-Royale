@@ -44,6 +44,7 @@ import { Sound, type Sfx, type SoundPos } from './sound.ts';
 import { World, type HeldInfo, type RenderPlayer, type ViewMode } from './world.ts';
 import { weaponIndex } from '../core/protocol.ts';
 import { Hud, deviceIcon, escapeHtml, fmtTime } from './hud.ts';
+import { helpTip, installHelpTips, withHelp } from './help_tip.ts';
 import { Inventory, PickupCard } from './inventory.ts';
 import { countAboard, DUST_COLOR, engineGain, kmh, planeRemainingSec, windGain } from './drop.ts';
 
@@ -376,6 +377,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** 로딩 화면(index.html 에 있음)을 닫고 전장 인트로를 보여 준 뒤 이름 입력 화면으로 */
 async function boot(): Promise<void> {
+  installHelpTips(); // ? 도움말 말풍선 (RC-117)
   const loading = document.getElementById('loading');
   const text = document.getElementById('loading-text');
   if (BENCH) {
@@ -477,11 +479,11 @@ function showPlayChooser(name: string, token: string | null, back: () => void): 
   overlay.innerHTML = `
     <div class="panel play-choose">
       <h2>어떻게 할까요?</h2>
-      <button id="pc-quick" class="primary wide">빠른 매칭<small>모르는 사람들과 바로 한 판</small></button>
+      <button id="pc-quick" class="primary wide">빠른 매칭</button>
       <div class="pc-friend">
-        <h3>친구와 함께</h3>
-        <button id="pc-create" class="primary ghost wide">친구 방 만들기<small>코드·초대 링크를 친구에게 보내요</small></button>
-        <label class="pc-check"><input type="checkbox" id="pc-bots" checked /> 빈 자리를 봇으로 채우기</label>
+        ${withHelp('<h3>친구와 함께</h3>', '친구 방을 만들면 6자리 코드와 초대 링크가 생겨요. 친구에게 보내면 같은 방에 들어오고, 방장이 시작해요. 받은 코드는 아래 칸에 넣고 참가를 누르세요.', 'pc-head')}
+        <button id="pc-create" class="primary ghost wide">친구 방 만들기</button>
+        ${withHelp('<label class="pc-check"><input type="checkbox" id="pc-bots" checked /> 빈 자리를 봇으로 채우기</label>', '끄면 사람끼리만 해요. 켜면 경기 인원까지 남는 자리를 봇이 채워요.', 'pc-head')}
         <div class="pc-code">
           <input id="pc-code" maxlength="7" placeholder="방 코드 6자리" autocomplete="off" spellcheck="false" aria-label="방 코드" />
           <button id="pc-join" class="ghost" disabled>참가</button>
@@ -564,9 +566,8 @@ function showTitle(error = ''): void {
           </div>
           <span id="name-count" class="name-count" aria-live="polite"></span>
         </div>
-        <button id="join" class="primary wide"><span class="spin" aria-hidden="true"></span><span class="btn-label">게스트로 접속</span><span class="btn-sub">가입 없이 바로 · 기록은 저장 안 됨</span></button>
-        <div class="auth-entry"><button type="button" class="ghost" data-auth="login">로그인</button><button type="button" class="ghost" data-auth="signup">회원가입</button></div>
-        <p class="small-note">로그인하면 경기마다 ${escapeHtml(DATA.economy.currency.name)}이 쌓여 스킨을 살 수 있어요</p>
+        <button id="join" class="primary wide"><span class="spin" aria-hidden="true"></span><span class="btn-label">게스트로 접속</span></button>
+        <div class="auth-entry"><button type="button" class="ghost" data-auth="login">로그인</button><button type="button" class="ghost" data-auth="signup">회원가입</button>${helpTip(`게스트: 가입 없이 바로 할 수 있지만 기록·${DATA.economy.currency.name}은 저장되지 않아요.\n로그인: 경기마다 ${DATA.economy.currency.name}이 쌓여 스킨을 살 수 있고 기록이 남아요.`)}</div>
         ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
       </div>
     </div>
@@ -695,7 +696,7 @@ function renderLobby(): void {
         <div id="friend-box" class="friend-box" hidden>
           <div class="fb-code"><span>방 코드</span><b id="fb-code"></b><button id="fb-copy" class="ghost small">초대 링크 보내기</button></div>
           <div id="fb-host" class="fb-host" hidden>
-            <label class="pc-check"><input type="checkbox" id="fb-bots" /> 빈 자리를 봇으로 채우기</label>
+            ${withHelp('<label class="pc-check"><input type="checkbox" id="fb-bots" /> 빈 자리를 봇으로 채우기</label>', '끄면 사람끼리만 해요. 켜면 경기 인원까지 남는 자리를 봇이 채워요.', 'pc-head')}
             <button id="fb-start" class="primary">경기 시작</button>
           </div>
           <p id="fb-wait" class="sub" hidden>방장이 시작하면 경기가 시작됩니다</p>
@@ -707,7 +708,6 @@ function renderLobby(): void {
           <button id="spectate" class="primary ghost" hidden>경기 관전</button>
           <button id="lobby-exit" class="ghost">나가기</button>
         </div>
-        <p class="sub small" id="lobby-tip">친구와 하려면 메인 화면에서 '친구 방 만들기' → 초대 링크를 보내세요.</p>
       </div>`;
     $('lobby-exit').onclick = () => exitToMenu();
     $('ready').onclick = () => {
@@ -747,7 +747,6 @@ function renderLobby(): void {
   const fr = l?.friend ?? null;
   const amHost = !!fr && fr.hostId === myClientId;
   $('friend-box').hidden = !fr;
-  $('lobby-tip').hidden = !!fr;
   if (fr) {
     $('fb-code').textContent = fr.code;
     const lobbyIdle = !l?.matchRunning && l?.countdown == null && !l?.hold;

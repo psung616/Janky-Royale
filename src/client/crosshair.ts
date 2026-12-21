@@ -3,6 +3,7 @@
  * 모양 6가지 · 색 6가지 · 크기 · 가운데 빈 틈 · 굵기 · 검은 테두리. 이 기기 브라우저에 저장(localStorage).
  * 화면의 #crosshair 안에 SVG 를 그린다. 벽에 막혀 조준점 방향으로 못 쏠 때(.blocked)는 색만 빨강으로 바뀐다(style.css).
  */
+import { checkRow, helpTip } from './help_tip.ts';
 export const CROSSHAIR_STYLES = [
   { id: 'cross', label: '십자' },
   { id: 'crossdot', label: '십자+점' },
@@ -146,21 +147,21 @@ export function crosshairControlsHtml(): string {
     return `<button type="button" class="ch-style${st.id === s.style ? ' on' : ''}" data-style="${st.id}" title="${st.label}" style="color:${colorHex(s.color)}">${icon}<span>${st.label}</span></button>`;
   }).join('');
   const colorBtns = CROSSHAIR_COLORS.map((c) => `<button type="button" class="ch-color${c.id === s.color ? ' on' : ''}" data-color="${c.id}" title="${c.label}" style="--sw:${c.hex}" aria-label="${c.label}"></button>`).join('');
-  const slider = (k: 'size' | 'gap' | 'thickness', label: string, step: number, fmt: (v: number) => string) =>
-    `<div class="sens ch-row"><label for="ch-${k}">${label}</label><input type="range" id="ch-${k}" min="${CROSSHAIR_LIMITS[k][0]}" max="${CROSSHAIR_LIMITS[k][1]}" step="${step}" value="${s[k]}" /><output id="ch-${k}-out">${fmt(s[k])}</output></div>`;
+  const slider = (k: 'size' | 'gap' | 'thickness', label: string, step: number, fmt: (v: number) => string, help: string) =>
+    `<div class="sens ch-row"><label for="ch-${k}">${label}</label><input type="range" id="ch-${k}" min="${CROSSHAIR_LIMITS[k][0]}" max="${CROSSHAIR_LIMITS[k][1]}" step="${step}" value="${s[k]}" /><output id="ch-${k}-out">${fmt(s[k])}</output>${helpTip(help)}</div>`;
   return `
     <div class="ch-settings">
       <div class="ch-top">
         <div class="ch-preview" aria-hidden="true"><i class="ch-dummy"></i><div class="ch-mark"></div></div>
         <div class="ch-pick">
           <div class="ch-styles">${styleBtns}</div>
-          <div class="ch-colors">${colorBtns}</div>
+          <div class="ch-colors">${colorBtns}${helpTip('조준점 모양과 색을 골라요. 바로 적용되고 왼쪽 그림에서 미리 볼 수 있어요.')}</div>
         </div>
       </div>
-      ${slider('size', '크기', 0.1, (v) => `${v.toFixed(1)}×`)}
-      ${slider('gap', '가운데 빈 틈', 1, (v) => `${v}px`)}
-      ${slider('thickness', '굵기', 1, (v) => `${v}px`)}
-      <label class="cam-check"><input type="checkbox" id="ch-outline" ${s.outline ? 'checked' : ''} /> 검은 테두리 (밝은 곳에서 잘 보이게)</label>
+      ${slider('size', '크기', 0.1, (v) => `${v.toFixed(1)}×`, '조준점 전체 크기예요.')}
+      ${slider('gap', '가운데 빈 틈', 1, (v) => `${v}px`, '조준점 가운데의 빈 틈이에요. 키우면 가운데 있는 적이 잘 보여요.')}
+      ${slider('thickness', '굵기', 1, (v) => `${v}px`, '조준점 선 굵기예요.')}
+      ${checkRow('ch-outline', '검은 테두리', s.outline, '밝은 곳에서도 조준점이 잘 보이게 검은 테두리를 둘러요.')}
       <button type="button" class="sens-reset" id="ch-reset">조준점 기본값</button>
     </div>`;
 }
