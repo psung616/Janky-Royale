@@ -512,6 +512,12 @@ export class Hud {
     this.noticeLife = NOTICE_LIFE;
   }
 
+  /** 가운데 안내 즉시 숨김 (RC-119) */
+  hideNotice(): void {
+    this.noticeLife = 0;
+    this.notice.hidden = true;
+  }
+
   drawMaps(d: MapDraw, items: Iterable<Item>): void {
     if (!this.map || !this.mapImage) return;
     this.drawMini(d);

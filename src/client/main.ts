@@ -173,6 +173,10 @@ interface GameState {
   ride: { id: number; seat: number } | null;
   /** 운전 중 예측하는 차 (서버와 같은 stepVehicle) · 직전 틱 상태(틱 사이 보간) */
   drive: VehicleBody | null;
+  /** 준비 화면 (RC-119): 'compile' = 셰이더 미리 컴파일 중(그리지 않음), 숫자 = 준비 화면 뒤에서 더 그릴 프레임 수, false = 끝 */
+  warming: 'compile' | number | false;
+  /** 준비 화면을 걷을 때 띄울 안내 (RC-119) */
+  startNotice: string;
   prevDrive: VehicleBody | null;
   /** 내가 모는 로켓 의자가 지난 입력 틱에 뿜었나 (RC-088) */
   thrusting: boolean;
@@ -300,7 +304,11 @@ let game: GameState | null = null;
 let lobby: LobbyInfo | null = null;
 /** 서버가 준 내 접속 번호 (대기실 목록에서 '나' 표시) */
 let myClientId = 0;
-let screen: 'title' | 'lobby' | 'game' = 'title';
+let screen: 'title' | 'lobby' | 'loading' | 'game' = 'title';
+/** 경기 시작 메시지 순번 (RC-119): '전장 준비 중' 화면을 그린 뒤 만들기 — 그 사이 화면이 바뀌면 버림 */
+let startSeq = 0;
+/** 지난 프레임의 내 상태 (RC-119: 수송기 → 낙하로 바뀌는 순간 탑승 안내를 지움) */
+let prevMyLife: string | undefined;
 let lastFrame = performance.now();
 let viewMode: ViewMode = localStorage.getItem(VIEW_KEY) === 'first' ? 'first' : 'third';
 let myMoveSpeed = 0;
@@ -872,6 +880,45 @@ function parseSnap(s: Snapshot): ParsedSnap {
   };
 }
 
+const MATCH_LOADING_HTML = '<div class="panel match-loading"><i class="ml-spin"></i><h2>전장 준비 중…</h2><p class="sub">섬과 건물을 만드는 중입니다</p></div>';
+
+/**
+ * 경기 시작 (RC-119): 섬·건물 만들기와 첫 그리기(셰이더 컴파일)가 화면을 몇 초 멈추게 하므로
+ * 먼저 '전장 준비 중' 화면을 그리고(한 프레임 양보) 만든 뒤, 셰이더를 미리 컴파일하는 동안 그 화면을 둔다.
+ */
+function queueStart(msg: Extract<ServerMsg, { t: 'start' }>): void {
+  if (screen === 'game') return startGame(msg); // 경기 화면에서 다시 오는 시작(관전 → 다음 판 등)은 바로
+  const my = ++startSeq;
+  screen = 'loading';
+  bag?.setOpen(false);
+  overlay.hidden = false;
+  overlay.innerHTML = MATCH_LOADING_HTML;
+  let done = false;
+  const go = () => {
+    if (done) return;
+    done = true;
+    if (my === startSeq && screen === 'loading') startGame(msg);
+  };
+  // 그려진 뒤에 만들기. 창이 뒤에 있으면 rAF 가 멈추므로 시간 제한도 같이
+  requestAnimationFrame(() => setTimeout(go, 0));
+  setTimeout(go, 200);
+}
+
+/** 준비 화면 뒤에서 그릴 첫 프레임 수 — 첫 그리기(지형·건물 GPU 업로드, 그림자 셰이더)가 가장 오래 멈춘다 */
+const WARM_FRAMES = 4;
+
+/** 준비 화면을 걷는다 (다른 화면 — 나가기 확인 등 — 으로 바뀌었으면 그대로 둠) */
+function endWarm(g: GameState): void {
+  if (game !== g || g.warming === false) return;
+  g.warming = false;
+  if (overlay.querySelector('.match-loading')) {
+    overlay.hidden = true;
+    overlay.innerHTML = '';
+  }
+  // 이미 뛰어내렸으면(준비 화면이 오래 걸림) 수송기 안내는 띄우지 않음
+  if (g.startNotice && !(g.you !== null && g.body && g.body.life !== 'plane')) hud.showNotice(g.startNotice);
+}
+
 function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
   const map = generateMap(msg.seed, DATA.match.map, DATA.match.features?.terrain === true);
   game = {
@@ -903,6 +950,8 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
     drive: null,
     prevDrive: null,
     thrusting: false,
+    warming: 'compile',
+    startNotice: '',
   };
   applyVehRows(game.vehBase, msg.vehicles);
   lastVeh = new Map(game.vehBase);
@@ -913,13 +962,22 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
   for (const u of game.ufos) w.ufos.add(u);
   hud.setMap(map);
   hud.show(true);
-  overlay.hidden = true;
-  overlay.innerHTML = '';
+  overlay.hidden = false;
+  overlay.innerHTML = MATCH_LOADING_HTML;
   useSplash(false);
   screen = 'game';
+  prevMyLife = undefined;
+  // 셰이더 미리 컴파일 (RC-119): 첫 그리기에서 한꺼번에 하면 몇 초 멈춤. 끝나면(최대 4초) 준비 화면을 걷는다
+  const g = game;
+  const warmDone = () => {
+    if (game === g && g.warming === 'compile') g.warming = WARM_FRAMES;
+  };
+  w.renderer.compileAsync(w.scene, w.camera).then(warmDone, warmDone);
+  setTimeout(warmDone, 4000);
+  setTimeout(() => endWarm(g), 15000); // 창이 뒤에 있어 그리지 못해도 결국 걷음
   setMusicPage(null); // 경기 중엔 배경음악 없음 (서서히 꺼짐)
-  if (msg.you === null) hud.showNotice('관전 중 · 다음 판에 참가합니다');
-  else hud.showNotice(`수송기 탑승 · ${isTouch ? '<b>점프</b> 버튼으로' : '<kbd>Space</kbd> 로'} 뛰어내리세요`);
+  // 시작 안내는 준비 화면을 걷을 때 (endWarm) — 그 전에 띄우면 준비 화면 뒤에서 시간이 다 지나 버린다
+  g.startNotice = msg.you === null ? '관전 중 · 다음 판에 참가합니다' : `수송기 탑승 · ${isTouch ? '<b>점프</b> 버튼으로' : '<kbd>Space</kbd> 로'} 뛰어내리세요`;
   bench?.begin(map, w.renderer);
 }
 
@@ -1233,7 +1291,7 @@ net.onMessage = (msg) => {
       } else renderLobby();
       break;
     case 'start':
-      startGame(msg);
+      queueStart(msg);
       break;
     case 'notice':
       showToast(msg.message);
@@ -1376,8 +1434,9 @@ function openLeaveConfirm(): void {
   $('leave-no').onclick = () => {
     leaveConfirmOpen = false;
     if (game && !game.ended && !game.deathShown) {
-      overlay.hidden = true;
-      overlay.innerHTML = '';
+      // 아직 준비 중(RC-119)이면 준비 화면으로 돌아감 — 그리지 않는 동안 멈춘 화면이 보이지 않게
+      overlay.hidden = game.warming === false;
+      overlay.innerHTML = game.warming === false ? '' : MATCH_LOADING_HTML;
     }
   };
 }
@@ -1836,7 +1895,10 @@ function frame(now: number): void {
   updateDropFx(g, view, latest, dt);
   hud.updateWorldText(dt, (x, y, z) => w.project(x, y, z));
   const tr = performance.now();
-  w.render();
+  // 준비 화면 (RC-119): 셰이더 컴파일 중엔 그리지 않고, 끝나면 첫 몇 프레임(GPU 업로드·그림자 셰이더로 가장 오래 걸림)을
+  // 준비 화면 뒤에서 그린 다음 걷는다
+  if (g.warming !== 'compile') w.render();
+  if (typeof g.warming === 'number' && --g.warming <= 0) endWarm(g);
   renderMs = performance.now() - tr;
 
   // HUD
@@ -2008,6 +2070,9 @@ let dropSpeed = 0;
  */
 function updateDropFx(g: GameState, view: ReturnType<typeof viewTarget>, latest: GameState['snaps'][number] | undefined, dt: number): void {
   const myLife = g.body?.life;
+  // 뛰어내리면 '수송기 탑승 · Space 로 뛰어내리세요' 안내를 바로 지운다 (RC-119 — 시작 때 멈춤 동안 안내 시간이 안 흘러 남아 있었음)
+  if (prevMyLife === 'plane' && myLife !== undefined && myLife !== 'plane') hud.hideNotice();
+  prevMyLife = myLife;
   const top = DATA.match.plane.altitude;
   const planeT = lastPlane?.t ?? latest?.plane.t ?? 1;
   // 탑승 중 안내

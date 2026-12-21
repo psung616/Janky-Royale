@@ -1027,3 +1027,8 @@ body:not(.gear-on) #touch .t-bag { display: none; }
 .settings-box .set-tabbar { justify-content: center; }
 .settings-box .set-pane { min-height: 120px; }
 @media (max-width: 600px), (max-height: 500px) { .set-tab { padding: 8px 12px 9px; font-size: 14px; } .set-tabbar { margin-bottom: 8px; } }
+
+/* ---- 경기 시작 '전장 준비 중' (RC-119) ---- */
+.panel.match-loading { text-align: center; min-width: 260px; }
+.panel.match-loading h2 { margin: 10px 0 4px; }
+.ml-spin { display: inline-block; width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255,255,255,.18); border-top-color: #ffd166; animation: jr-spin .8s linear infinite; }
