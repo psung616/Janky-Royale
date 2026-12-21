@@ -1053,3 +1053,6 @@ body:not(.gear-on) #touch .t-bag { display: none; }
 @keyframes jr-keyhint-in { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translateX(-50%); } }
 #key-hint.out { opacity: 0; }
 #key-hint span { white-space: nowrap; }
+
+/* 준비 버튼 누른 직후 (RC-121) */
+.panel.lobby #ready.pending { opacity: .8; cursor: progress; }

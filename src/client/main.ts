@@ -665,6 +665,7 @@ function pollServerStatus(): void {
 
 function showLobby(): void {
   screen = 'lobby';
+  readyWant = null;
   hideLandingKeys();
   bag?.setOpen(false);
   setMusicPage('lobby');
@@ -681,6 +682,29 @@ const LOBBY_STATE_TEXT: Record<LobbyPlayer['state'], [icon: string, text: string
   alive: ['●', '경기 중 (생존)'],
   dead: ['✕', '경기 중 (탈락)'],
 };
+
+/**
+ * 준비 요청 (RC-121, 플레이 리뷰 "대기실 복귀 후 준비 버튼 먹통"): 누르는 즉시 버튼을 '준비 중…'으로 바꿔 반응을 보이고,
+ * 서버의 대기실 소식에 내 상태가 반영되면 풀린다. 2초 안에 반영이 없으면 한 번 다시 보내고, 5초면 안내 후 풀어 다시 누를 수 있게.
+ */
+let readyWant: { want: boolean } | null = null;
+function sendReady(want: boolean): void {
+  const mine = { want };
+  readyWant = mine;
+  net.send({ t: 'ready', ready: want });
+  renderLobby();
+  // 대기실을 떠났으면(경기 시작 등) 다시 보내지도 안내하지도 않음 — 늦게 간 재전송이 다음 판 준비가 되지 않게
+  setTimeout(() => {
+    if (readyWant === mine && screen === 'lobby') net.send({ t: 'ready', ready: want });
+  }, 2000);
+  setTimeout(() => {
+    if (readyWant !== mine) return;
+    readyWant = null;
+    if (screen !== 'lobby') return;
+    renderLobby();
+    showToast('서버 응답이 늦어요 — 다시 눌러 보고, 계속되면 새로고침해 주세요');
+  }, 5000);
+}
 
 /** 버튼은 한 번만 만들고 내용만 갱신한다 (1초마다 다시 그리면 그 순간의 클릭이 사라진다) */
 function renderLobby(): void {
@@ -711,7 +735,8 @@ function renderLobby(): void {
     $('ready').onclick = () => {
       sound.play('click');
       const me = lobby?.players.find((p) => p.id === myClientId);
-      net.send({ t: 'ready', ready: me?.state !== 'ready' });
+      // 반영을 기다리는 중에 다시 누르면 취소 (서버 상태가 아직 바뀌기 전이라도)
+      sendReady(readyWant ? !readyWant.want : me?.state !== 'ready');
     };
     $('spectate').onclick = () => {
       sound.play('click');
@@ -796,8 +821,11 @@ function renderLobby(): void {
   $('lobby-next').textContent = `다음 판: 사람 ${humansNext} + 봇 ${botsNext} (최대 ${max}명)`;
   const ready = $('ready');
   ready.hidden = !!fr; // 친구 방은 방장이 시작
-  ready.textContent = iAmReady ? '준비 취소' : '준비';
-  ready.classList.toggle('on', iAmReady);
+  // 보낸 준비 요청이 서버 소식에 반영됐으면 풀림 (경기 중엔 내 상태가 alive/dead 라 반영을 알 수 없어 바로 풀림)
+  if (readyWant && (iAmReady === readyWant.want || (me && me.state !== 'ready' && me.state !== 'waiting'))) readyWant = null;
+  ready.textContent = readyWant ? (readyWant.want ? '준비 중…' : '취소 중…') : iAmReady ? '준비 취소' : '준비';
+  ready.classList.toggle('on', readyWant ? readyWant.want : iAmReady);
+  ready.classList.toggle('pending', !!readyWant);
   $('spectate').hidden = !(m && l?.matchRunning && !m.ended);
 }
 
@@ -880,6 +908,7 @@ function queueStart(msg: Extract<ServerMsg, { t: 'start' }>): void {
   if (screen === 'game') return startGame(msg); // 경기 화면에서 다시 오는 시작(관전 → 다음 판 등)은 바로
   const my = ++startSeq;
   screen = 'loading';
+  readyWant = null;
   bag?.setOpen(false);
   overlay.hidden = false;
   overlay.innerHTML = MATCH_LOADING_HTML;
@@ -1378,6 +1407,9 @@ let leaveConfirmOpen = false;
 /** 서버에 나가기를 알리고 대기실로. 살아 있었다면 서버가 탈락 처리한다 */
 function leaveGame(): void {
   sound.play('click');
+  // 서버의 새 대기실 소식 전까지 캐시엔 내가 경기 중(alive)으로 남아 있다 — 바로 누른 준비가 즉시 풀리지 않게 (RC-121)
+  const meL = lobby?.players.find((p) => p.id === myClientId);
+  if (meL && (meL.state === 'alive' || meL.state === 'dead')) meL.state = 'waiting';
   leaveConfirmOpen = false;
   net.send({ t: 'leave' });
   game = null;
