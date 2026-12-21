@@ -179,7 +179,7 @@ export function gfxControlsHtml(): string {
       <div class="sens"><label for="gfx-view">시야 거리</label><input type="range" id="gfx-view" min="${vd0}" max="${vd1}" step="25" /><output id="gfx-view-out"></output>${helpTip('먼 땅·건물을 어디까지 그릴지예요. 짧을수록 가벼워요.')}</div>
       <div class="sens"><label for="gfx-exp">밝기(노출)</label><input type="range" id="gfx-exp" min="${ex0}" max="${ex1}" step="0.05" /><output id="gfx-exp-out"></output>${helpTip('화면 전체 밝기예요.')}</div>
       ${checkRow('gfx-ao', '주변광 차폐', false, '구석·틈을 어둡게 해 입체감을 더하는 후처리예요. 매우 무거워서 외장 그래픽 카드용이에요.')}
-      ${checkRow('gfx-outline', '외곽선', true, '툰 그림에서 물체 테두리에 검은 선을 그려요.\n중간·높음: 캐릭터·차·통·든 무기 · 낮음: 가까운 캐릭터만.')}
+      ${checkRow('gfx-outline', '외곽선', true, '툰 그림에서 물체 테두리에 검은 선을 그려요.\n높음: 화면의 모든 물체 · 중간: 캐릭터·차·통·무기(바닥 포함) · 낮음: 가까운 캐릭터만.')}
       ${checkRow('gfx-fps', 'FPS 표시', false, '화면 구석에 초당 프레임 수를 보여 줘요(성능 확인용).')}
       <p class="gfx-note" hidden>안티에일리어싱 변경은 새로고침 후 적용돼요</p>
     </details>`;

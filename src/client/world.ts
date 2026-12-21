@@ -224,29 +224,31 @@ export class World {
     this.scene.environment = p.environment && !toonStyle() ? skyEnvironment(this.renderer) : null;
     if (changed) refreshMaterials(this.scene);
     this.perf.setVisible(s.fps);
-    // 외곽선 (RC-140): 높음(후처리는 1b-2 전까지 중간과 같게)·중간 = 캐릭터·차·통, 낮음 = 가까운 캐릭터만
+    // 외곽선 (RC-140·141): 높음 = 화면 후처리(모든 물체), 중간 = 캐릭터·차·통·바닥 아이템 껍데기, 낮음 = 가까운 캐릭터만
     this.olMode = outlineMode(s, toonStyle());
-    const objs = this.olMode === 'objects' || this.olMode === 'post';
+    const objs = this.olMode === 'objects';
     this.barrels.setOutline(objs);
     this.vehicles.setOutline(objs);
-    this.setPostFx(p.ao);
+    this.items.setOutline(objs);
+    this.setPostFx(p.ao, this.olMode === 'post');
     this.resize();
   }
 
-  /** 주변광 차폐 후처리 켜고 끄기. 낮음·중간에서는 post.ts 를 아예 불러오지 않는다(따로 쪼갠 파일) */
-  private setPostFx(on: boolean): void {
-    this.wantPost = on;
-    if (!on) {
-      this.post?.dispose();
+  /** 후처리(주변광 차폐·외곽선 RC-141) 켜고 끄기. 둘 다 꺼지면 post.ts 를 아예 불러오지 않는다(따로 쪼갠 파일) */
+  private setPostFx(ao: boolean, outline: boolean): void {
+    const on = ao || outline;
+    this.wantPost = on ? { ao, outline } : null;
+    if (this.post && (!on || this.post.opts.ao !== ao || this.post.opts.outline !== outline)) {
+      this.post.dispose();
       this.post = null;
-      return;
     }
-    if (this.post || this.postLoading) return;
+    if (!on || this.post || this.postLoading) return;
     this.postLoading = true;
     void import('./post.ts').then(({ PostFx }) => {
       this.postLoading = false;
-      if (!this.wantPost || this.post) return;
-      this.post = new PostFx(this.renderer, this.scene, this.camera);
+      const want = this.wantPost;
+      if (!want || this.post) return;
+      this.post = new PostFx(this.renderer, this.scene, this.camera, want);
       this.resize();
     });
   }
@@ -383,7 +385,7 @@ export class World {
     g.fillText(text, 160, 32);
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: true, transparent: true }));
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: true, transparent: true, depthWrite: false /* 높음 깊이 외곽선이 이름표 사각형을 그리지 않게 (RC-141) */ }));
     sp.scale.set(3, 0.6, 1);
     sp.position.y = 2.3;
     return sp;
@@ -618,9 +620,9 @@ export class World {
     // 가까운 후보 중 가장 가까운 LOD_NEAR_MAX 명만 고해상
     near.sort((a, b) => a.d2 - b.d2);
     near.forEach((n, i) => n.pm.human.setLod(i < LOD_NEAR_MAX ? 0 : 1));
-    // 외곽선: 중간 이상은 먼 판(LOD 2) 빼고 모두, 낮음은 가까운 고해상(LOD 0)만
+    // 외곽선: 중간은 먼 판(LOD 2) 빼고 모두, 낮음은 가까운 고해상(LOD 0)만, 높음은 후처리가 그려 껍데기 없음(겹치면 두꺼워짐)
     const ol = this.olMode;
-    for (const pm of this.players.values()) pm.human.setOutline(ol === 'near' ? pm.human.lod === 0 : ol !== 'off' && pm.human.lod < 2);
+    for (const pm of this.players.values()) pm.human.setOutline(ol === 'near' ? pm.human.lod === 0 : ol === 'objects' && pm.human.lod < 2);
   }
 
   /** 1인칭 손에 든 것 */
@@ -748,7 +750,7 @@ export class World {
   readonly perf = new PerfOverlay();
   private post: PostFx | null = null;
   private postLoading = false;
-  private wantPost = false;
+  private wantPost: { ao: boolean; outline: boolean } | null = null;
   private olMode: OutlineMode = 'off';
   private profile!: QualityProfile;
   private lastFrame = performance.now();

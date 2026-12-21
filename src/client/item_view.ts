@@ -6,6 +6,7 @@ import type { GameData } from '../core/data.ts';
 import type { Item, ItemKind } from '../core/match.ts';
 import { KIND_COLOR } from './item_colors.ts';
 import { lambert } from './toon.ts';
+import { addHull, showHulls } from './outline.ts';
 
 /** 가까운 것만 그린다 (멀리 있는 건 어차피 안 보임) */
 const DRAW_DIST2 = 120 * 120;
@@ -55,6 +56,16 @@ export class ItemView {
   private readonly used = new Int32Array(KINDS.length);
 
   private readonly data: GameData;
+
+  private readonly hulls = new Map<THREE.InstancedMesh, THREE.InstancedMesh>();
+  private outlineOn = false;
+
+  /** 바닥 아이템 외곽선 (RC-141, 중간 화질) — 처음 켤 때 껍데기를 만든다 */
+  setOutline(on: boolean): void {
+    this.outlineOn = on;
+    if (on && !this.hulls.size) for (const im of this.bodies.values()) this.hulls.set(im, addHull(im) as THREE.InstancedMesh);
+    showHulls([...this.hulls.values()], on);
+  }
 
   constructor(data: GameData) {
     this.data = data;
@@ -114,6 +125,7 @@ export class ItemView {
     this.pickId = null;
     this.pickRing.visible = false;
     for (const im of this.bodies.values()) im.count = 0;
+    for (const h of this.hulls.values()) h.count = 0;
     this.rings.count = 0;
     this.supplyRings.count = 0;
   }
@@ -183,6 +195,8 @@ export class ItemView {
     KINDS.forEach((kind, k) => {
       const im = this.bodies.get(kind)!;
       im.count = used[k]!;
+      const hull = this.hulls.get(im);
+      if (hull) hull.count = im.count;
       upload(im.instanceMatrix, im.count, 16);
       upload(im.instanceColor, im.count, 3);
     });
