@@ -1053,7 +1053,8 @@ body:not(.gear-on) #touch .t-bag { display: none; }
 #key-hint { position: fixed; right: calc(var(--hud-edge) + var(--safe-r)); bottom: calc(var(--hud-edge) + var(--safe-b) + var(--mini) + 10px); z-index: 6; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 8px 12px; border-radius: 10px; background: rgba(14,10,12,.38); border: 1px solid rgba(255,255,255,.14); color: rgba(241,230,208,.92); font-size: 12px; text-shadow: 0 1px 2px rgba(0,0,0,.6); pointer-events: none; animation: jr-keyhint-in .4s ease-out backwards; transition: opacity .6s; }
 /* 낮은 창(노트북 브라우저 창 등): 세로 10줄이 오른쪽 위 킬로그에 닿지 않게 2열 5줄, 아주 낮으면 숨김 (조작법은 Esc 메뉴에 있음) */
 @media (max-height: 700px) { #key-hint { display: grid; grid-auto-flow: column; grid-template-rows: repeat(5, auto); gap: 3px 12px; font-size: 11px; } }
-@media (max-height: 520px) { #key-hint { display: none; } }
+@media (max-height: 520px), (max-width: 900px) { #key-hint { display: none; } }
+body.touch #key-hint { display: none; } /* 휴대폰·태블릿은 띄우지 않음 (main.ts 도 터치면 안 만듦 — 마우스 연결·좁은 창 대비 한 번 더) */
 @keyframes jr-keyhint-in { from { opacity: 0; transform: translateX(12px); } to { opacity: 1; transform: none; } }
 #key-hint.out { opacity: 0; }
 #key-hint span { white-space: nowrap; }
