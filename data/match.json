@@ -207,7 +207,7 @@
     "parachuteSpeed": 7,
     "parachuteAltitude": 55,
     "airSpeed": 12,
-    "pickupRange": 2.4,
+    "pickupRange": 3,
     "pickupSec": 0.25,
     "aimModes": { "shoulderSpread": 0.6, "adsSpread": 0.35, "shoulderMove": 0.85, "adsMove": 0.6, "settleSec": 0.2 },
     "humanSpreadMul": 0.5,
