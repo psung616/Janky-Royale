@@ -1,7 +1,7 @@
 /**
  * 외곽선 (RC-140, D-024 1b-1): 물체 뒤에 검은 '껍데기'(뒷면만 그리는 살짝 부푼 복제)를 한 겹 둔다.
  * 지오메트리는 원본과 같이 쓰고(메모리 그대로) 재질 하나를 모두가 나눠 쓴다. 굵기는 카메라 거리에 비례해
- * 화면에서 거의 같은 굵기(약 3~4px)로 보인다. 화질별 범위는 outlineMode — 높음은 화면 후처리(1b-2, post.ts)가 맡는다.
+ * 화면에서 거의 같은 굵기(약 2px — RC-152, 예전 3~4px)로 보인다. 화질별 범위는 outlineMode — 높음은 화면 후처리(1b-2, post.ts)가 맡는다.
  */
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -19,12 +19,15 @@ export function outlineMode(s: GfxSettings, toon: boolean): OutlineMode {
   return 'post';
 }
 
-/** 화면 굵기: 거리(m) × 이 값 = 부푸는 양(m). 세로 시야 55°·1080px 에서 1px ≈ 거리 × 0.00096 → 약 3.5px */
-export const OUTLINE_PER_M = 0.0035;
-/** 아주 가까울 때 최소 굵기(m) */
-export const OUTLINE_MIN = 0.012;
-/** 아주 멀 때 최대 굵기(m) — 먼 사람이 검은 덩어리가 되지 않게 */
-export const OUTLINE_MAX = 0.08;
+/**
+ * 화면 굵기: 거리(m) × 이 값 = 부푸는 양(m). 세로 시야 55°·1080px 에서 1px ≈ 거리 × 0.00096 → 약 1.9px
+ * (RC-152 사용자 "캐릭터 테두리선이 너무 두껍다" → 절반쯤: 예전 0.0035·약 3.5px)
+ */
+export const OUTLINE_PER_M = 0.0018;
+/** 아주 가까울 때 최소 굵기(m) (예전 0.012) */
+export const OUTLINE_MIN = 0.006;
+/** 아주 멀 때 최대 굵기(m) — 먼 사람이 검은 덩어리가 되지 않게 (예전 0.08) */
+export const OUTLINE_MAX = 0.04;
 
 let shared: THREE.MeshBasicMaterial | null = null;
 /**
@@ -55,7 +58,12 @@ export function outlineMaterial(): THREE.MeshBasicMaterial {
           olp = instanceMatrix * olp;
         #endif
         float olD = -(modelViewMatrix * olp).z;
-        transformed += normalize(normal) * clamp(olD * ${OUTLINE_PER_M.toFixed(5)}, ${OUTLINE_MIN.toFixed(4)}, ${OUTLINE_MAX.toFixed(4)});
+        // 물체 배율로 나눠 세상 기준 굵기를 같게 (RC-152 — 캐릭터 팔다리 메시를 세로로 늘려 끝 테두리가 두꺼워졌음)
+        vec3 olS = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
+        #ifdef USE_INSTANCING
+          olS *= vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+        #endif
+        transformed += normalize(normal) / max(olS, vec3(1e-4)) * clamp(olD * ${OUTLINE_PER_M.toFixed(5)}, ${OUTLINE_MIN.toFixed(4)}, ${OUTLINE_MAX.toFixed(4)});
       }`,
     );
   };
