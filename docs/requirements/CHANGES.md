@@ -1216,6 +1216,7 @@
 
 ## RC-138 아트·연출·시스템 공식 업그레이드 지시 등록 (문서만)
 - 사용자 지시(2026-12-21) 원문을 `docs/design/art_system_upgrade_2026_12_21.md` 에 기록. TABG + 고트 시뮬레이터 감각(D-007: 이름·UI·캐릭터·맵 복제 금지)의 툰·로우폴리 + 물리 코미디로 컨셉 전환, quality_plan 사실성·만화 효과음 금지 해제, D-005 개정(GLTFLoader 로 외부 .glb), GTAO 기본 꺼짐 유지, 업적 시스템(5등급·1,000개 목표·1차 100개+·DB `jr_account_achievements`·레프트바 🏆 업적·인게임 토스트).
+- 업적 마스터 설계서(사용자 제공): `docs/design/achievements.md` — 5등급(일반 500·희귀 250·레어 150·유니크 75·전설 25)·10카테고리 1,000개 매트릭스, 1차 상세 150개(🧪 2단계 물리 8개 잠금), achievements.json 스키마, DB `jr_account_achievements`·`jr_account_achievement_progress` 설계.
 - 이 지시는 DECISIONS·quality_plan 의 기존 '진지한 그래픽·외부 에셋 금지'보다 우선. DECISIONS·quality_plan·database.md 개정과 3단계 구현은 브리핑·사용자 승인 뒤.
 
 ## RC-137 가스통 늘려서 켜기 · 무더기 배치 버그 · 봇 판단 보완
