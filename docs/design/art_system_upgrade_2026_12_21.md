@@ -80,5 +80,21 @@
 | 2 병맛 물리 확장 | X 키 자진 래그돌, 날뛰는 가스통, 극단적 반동 무기 | ragdoll.ts(S1) · gas_barrels.ts(S2) |
 | 3 업적 시스템 | achievements.md(1,000개 체계 + 1차 100개 이상) → DB 스키마 `jr_account_achievements` → 레프트바 업적 탭 + 인게임 토스트 | docs/design/achievements.md · data/achievements.json · database.md · server/auth · home.ts · achievements.ts · hud.ts · sound.ts |
 
+## 4.1 세부 단계표 (작업 규칙 10 — 단계마다 승인·push)
+| 단계 | 내용 | 상태 |
+|---|---|---|
+| 0 | 문서 개정: DECISIONS D-005 개정·D-024, quality_plan 조항 해제, 어긋난 문서 정리 | ✅ RC-138 |
+| 1a | 툰 재질(MeshToonMaterial + 그라데이션 맵)·조명·톤매핑·채도 — 땅·건물·캐릭터 | ⬜ |
+| 1b | 외곽선(방식은 측정 후 선택)·색감 마무리·화질 설정 연결 | ⬜ |
+| 2a | X 키 자진 래그돌 (키 배정·서버 권위 여부 결정) | ⬜ |
+| 2b | 날뛰는 가스통 | ⬜ |
+| 2c | 극단적 반동 무기 | ⬜ |
+| 3a | 업적 데이터·검사 (`data/achievements.json`, 1차 150개) — 코인 총량·서버가 못 보는 조건 결정 | ⬜ |
+| 3b | 서버 판정(core 순수 함수)·통신 | ⬜ |
+| 3c | database.md → 마이그레이션·저장·코인 원장 | ⬜ |
+| 3d | 🏆 업적 탭 | ⬜ |
+| 3e | 경기 중 토스트·효과음 | ⬜ |
+
 ## 5. 진행 기록
+- 2026-12-21 RC-138: 업적 마스터 설계서(사용자 제공) `docs/design/achievements.md` 등록. 0단계 문서 개정 완료(D-005 개정·D-024·quality_plan 맨 위 갱신 줄·CLAUDE.md 상태 줄·D-022 방 수·bots.md 제목 복구).
 - 2026-12-21 RC-138: 이 지시를 문서로 등록했다. 이어서 작업 브리핑을 쓰고 개정안·계획을 만들어 사용자 승인을 받는다.
