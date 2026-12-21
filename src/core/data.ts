@@ -232,6 +232,8 @@ export interface ItemsConfig {
 export interface BotsConfig {
   thinkInterval: number;
   viewRange: number;
+  /** 초반 봇 공격성 낮추기 (RC-126): 경기 시작 뒤 untilSec 초까지 적을 알아보는 거리 = viewRange × viewRangeMul */
+  earlyCalm?: { untilSec: number; viewRangeMul: number; aimErrorMul?: number; reactionMul?: number; unarmedRangeM?: number };
   /** 시야에서 사라진 적을 기억하는 시간(초, RC-108) — 0 이면 기억 안 함 */
   chaseMemorySec?: number;
   reactionSec: number;
@@ -370,6 +372,8 @@ export function validateData(d: GameData): string[] {
   errors.push(...validateAimAssist(d.match.player.aimAssist));
   const hsm = d.match.player.humanSpreadMul;
   if (hsm !== undefined && !(typeof hsm === 'number' && hsm >= 0 && hsm <= 1)) errors.push('match.player.humanSpreadMul: 0~1');
+  const ec = d.bots.earlyCalm;
+  if (ec && !(ec.untilSec >= 0 && ec.viewRangeMul > 0 && ec.viewRangeMul <= 1 && (ec.aimErrorMul ?? 1) >= 1 && (ec.reactionMul ?? 1) >= 1 && (ec.unarmedRangeM ?? 0) >= 0)) errors.push('bots.earlyCalm: untilSec ≥ 0, viewRangeMul 0~1, 배율 ≥ 1, unarmedRangeM ≥ 0');
   const lps = d.match.player.landProtectSec;
   if (lps !== undefined && !(typeof lps === 'number' && lps >= 0 && lps <= 15)) errors.push('match.player.landProtectSec: 0~15');
   const lc = d.match.lagComp;

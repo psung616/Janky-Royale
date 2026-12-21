@@ -239,6 +239,11 @@ const M: Record<string, FieldMeta> = {
   // ---------- 봇 ----------
   'bots.thinkInterval': { label: '생각 간격', unit: '초', min: 0.05, max: 2, step: 0.05, help: '짧을수록 빠르게 판단(서버 부담 조금 늘어남)' },
   'bots.viewRange': { label: '시야 거리', unit: 'm', min: 5, max: 200, step: 1 },
+  'bots.earlyCalm.untilSec': { label: '초반 느슨함 시간', unit: '초', min: 0, max: 600, step: 10, help: '경기 시작 뒤 이 시간까지 봇이 덜 공격적 (RC-126 — 리뷰 "4분 만에 50→8명"). 0 이면 끔. 수송기 약 33초 포함' },
+  'bots.earlyCalm.viewRangeMul': { label: '초반 시야 배율', unit: '배', min: 0.05, max: 1, step: 0.05, help: '초반엔 시야 거리 × 이 값 안의 적만 노림' },
+  'bots.earlyCalm.aimErrorMul': { label: '초반 조준 오차 배율', unit: '배', min: 1, max: 5, step: 0.1 },
+  'bots.earlyCalm.reactionMul': { label: '초반 반응 시간 배율', unit: '배', min: 1, max: 5, step: 0.1 },
+  'bots.earlyCalm.unarmedRangeM': { label: '초반 총 없을 때 교전 거리', unit: 'm', min: 0, max: 55, step: 0.5, help: '총이 없는 봇(근접 무기만 있어도)은 초반엔 이 거리 안의 적만 — 총부터 찾음' },
   'bots.chaseMemorySec': { label: '숨은 적 기억', unit: '초', min: 0, max: 30, step: 0.5, help: '적이 시야에서 사라져도 이 시간 동안 마지막 본 자리로 찾아감 (RC-108). 0 = 기억 안 함' },
   'bots.reactionSec': { label: '반응 시간', unit: '초', min: 0, max: 3, step: 0.05, help: '적을 본 뒤 쏘기까지. 클수록 쉬움' },
   'bots.aimErrorRad': { label: '조준 오차', unit: 'rad', min: 0, max: 0.6, step: 0.01, help: '클수록 덜 맞힘 = 쉬움' },

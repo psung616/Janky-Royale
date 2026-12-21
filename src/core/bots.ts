@@ -263,6 +263,25 @@ function forgetStale(m: Match, p: Player, b: BotBrain): void {
   if (m.time - mem.t > (m.data.bots.chaseMemorySec ?? 0) || !o || o.life !== 'ground' || Math.hypot(mem.x - p.x, mem.z - p.z) < 3) b.mem = null;
 }
 
+/**
+ * 적을 알아보는 거리 (RC-126, 리뷰 "4분 만에 50→8명 — 너무 빠름"): 경기 시작 뒤 earlyCalm.untilSec 까지는
+ * viewRange × viewRangeMul 안의 적만 — 초반엔 멀리 있는 적과 싸우지 않고 파밍. 두뇌 입력 정규화는 viewRange 그대로
+ */
+export function enemyRange(m: Match, p: Player): number {
+  const cfg = m.data.bots;
+  const ec = early(m);
+  if (!ec) return cfg.viewRange;
+  // 총이 없으면 초반엔 바로 옆(unarmedRangeM) 적만 — 같은 건물에 내린 봇끼리 맨손 싸움 대신 총부터 찾게
+  if (ec.unarmedRangeM !== undefined && !p.weapons.some((w) => w !== null)) return Math.min(cfg.viewRange * ec.viewRangeMul, ec.unarmedRangeM);
+  return cfg.viewRange * ec.viewRangeMul;
+}
+
+/** 초반이면 earlyCalm 설정, 아니면 null — 조준 오차·반응 시간 배율도 같은 기간 */
+function early(m: Match): NonNullable<Match['data']['bots']['earlyCalm']> | null {
+  const ec = m.data.bots.earlyCalm;
+  return ec && m.time < ec.untilSec ? ec : null;
+}
+
 function findEnemy(m: Match, p: Player, range: number): Player | null {
   let best: Player | null = null;
   let bestD = range * range;
@@ -573,7 +592,7 @@ function think(m: Match, p: Player, b: BotBrain): void {
   b.lastX = p.x;
   b.lastZ = p.z;
 
-  const enemy = findEnemy(m, p, cfg.viewRange);
+  const enemy = findEnemy(m, p, enemyRange(m, p));
   if (enemy) {
     if (b.enemy !== enemy.id) {
       b.seenFor = 0;
@@ -586,7 +605,7 @@ function think(m: Match, p: Player, b: BotBrain): void {
     b.seenFor = 0;
     forgetStale(m, p, b);
   }
-  b.aimErr = (rng.next() * 2 - 1) * cfg.aimErrorRad * b.aimScale;
+  b.aimErr = (rng.next() * 2 - 1) * cfg.aimErrorRad * b.aimScale * (early(m)?.aimErrorMul ?? 1);
   if (rng.next() < 0.25) b.strafe = -b.strafe;
   b.holdFire = false;
   gearHabits(m, p, b, enemy);
@@ -718,7 +737,7 @@ export function thinkBot(m: Match, p: Player, dt: number): void {
     inp.yaw = Math.atan2(dodge.x, dodge.z);
   }
 
-  const reaction = m.data.bots.reactionSec * b.reactScale;
+  const reaction = m.data.bots.reactionSec * b.reactScale * (early(m)?.reactionMul ?? 1);
   const enemy = b.enemy !== null ? m.players[b.enemy - 1] : undefined;
   const w = currentWeapon(p);
   const melee = heldMelee(p);

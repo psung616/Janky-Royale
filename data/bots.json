@@ -1,6 +1,7 @@
 {
   "thinkInterval": 0.2,
   "viewRange": 55,
+  "earlyCalm": { "untilSec": 240, "viewRangeMul": 0.25, "aimErrorMul": 2.5, "reactionMul": 2, "unarmedRangeM": 3 },
   "chaseMemorySec": 8,
   "reactionSec": 0.45,
   "aimErrorRad": 0.11,

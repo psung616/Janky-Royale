@@ -8,7 +8,10 @@ import { createMatch, stepMatch, type Match, type Player } from '../../src/core/
 const dt = 1 / DATA.match.tickRate;
 
 function arena(): { m: Match; bot: Player; foe: Player } {
-  const m = createMatch(9, [{ name: 'b', bot: true }, { name: '사람', bot: false }], DATA);
+  // 초반 느슨함(RC-126)은 끈다 — 이 테스트는 기억만 본다
+  const D = structuredClone(DATA);
+  delete D.bots.earlyCalm;
+  const m = createMatch(9, [{ name: 'b', bot: true }, { name: '사람', bot: false }], D);
   const [bot, foe] = m.players as [Player, Player];
   for (const p of [bot, foe]) {
     p.life = 'ground';
