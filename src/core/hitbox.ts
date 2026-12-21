@@ -52,7 +52,8 @@ interface Seg {
 }
 
 // ---- 대표 자세 (모양 값) ----
-const HEAD_C: V3 = [0, 1.62, 0.02];
+// 대두(RC-144 캐릭터 C2): 화면 머리를 2cm 올리고 1.2배로 키운 만큼 중심도 올림 — 화면 머리통 중심 약 1.70 에 맞춤(예전엔 화면보다 약 6cm 낮았음, 검증 측정) (반지름은 data match.player.hitbox.headRadius 0.165)
+const HEAD_C: V3 = [0, 1.68, 0.02];
 const STAND_BODY: Seg[] = [
   { a: [0, 0.98, 0], b: [0, 1.42, 0], part: PART_TORSO },
   { a: [0.1, 0.9, 0], b: [0.12, 0.08, 0], part: PART_LEG },
@@ -79,7 +80,7 @@ const CROUCH_LEGS: Seg[] = [
   { a: [-0.1, 0.1, 0.05], b: [-0.1, 0.12, -0.4], part: PART_LEG },
 ];
 /** 엎드리기: 몸이 앞뒤로 눕는다 — 발 −0.85m · 머리 +0.6m (world.ts PRONE_BACK 와 같은 배치), 팔꿈치로 상체를 든다 */
-const PRONE_HEAD: V3 = [0, 0.38, 0.62];
+const PRONE_HEAD: V3 = [0, 0.38, 0.64];
 const PRONE_BODY: Seg[] = [
   { a: [0, 0.2, -0.2], b: [0, 0.3, 0.36], part: PART_TORSO },
   { a: [0.12, 0.13, -0.28], b: [0.18, 0.1, -0.85], part: PART_LEG },
@@ -100,7 +101,7 @@ export const BROAD_HEIGHT = 1.9;
 export function hitboxConfig(player: MatchConfig['player']): HitboxConfig {
   return player.hitbox ?? DEFAULT_HITBOX;
 }
-const DEFAULT_HITBOX: HitboxConfig = { headRadius: 0.14, torsoRadius: 0.22, armRadius: 0.08, legRadius: 0.1, zones: { head: 1, torso: 0.5, arm: 0.25, leg: 0.25 } };
+const DEFAULT_HITBOX: HitboxConfig = { headRadius: 0.165, torsoRadius: 0.22, armRadius: 0.08, legRadius: 0.1, zones: { head: 1, torso: 0.5, arm: 0.25, leg: 0.25 } };
 
 /**
  * 한 사람의 캡슐 7개(앉으면 다리가 4조각이라 9개)를 out 에 채운다 (배열을 다시 써서 매번 새로 만들지 않음).

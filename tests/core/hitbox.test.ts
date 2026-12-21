@@ -49,6 +49,8 @@ describe('부위 (서 있을 때, 정면)', () => {
     expect(partAt(0.5, { x: 0.1 })).toBe(PART_LEG);
     expect(partAt(0.5, { x: 0 })).toBeNull(); // 두 다리 사이
     expect(partAt(1.95)).toBeNull();
+    // 대두(RC-144): 머리 구 중심 1.68·반지름 0.165 — 정수리 쪽 1.82 도 머리
+    expect(partAt(1.82)).toBe(PART_HEAD);
   });
   it('총 든 팔은 몸 앞에 있어 가슴 높이를 정면에서 쏘면 팔이 먼저 맞을 수 있다 — 옆(몸통 바깥)은 빗나감', () => {
     expect([PART_ARM, PART_TORSO]).toContain(partAt(1.36));

@@ -215,7 +215,8 @@ export class Humanoid {
     this.legR.position.set(-built.legX, -0.04, 0);
     this.kneeL.position.y = this.kneeR.position.y = -0.46;
     this.torso.position.y = 0.06;
-    this.head.position.y = 0.66;
+    // 대두(RC-144)가 목·어깨에 파묻히지 않게 2cm 올림 — 판정 hitbox.ts HEAD_C 도 같이
+    this.head.position.y = 0.68;
     this.head.scale.setScalar(built.headScale);
     this.armL.position.set(built.armX, 0.44, 0);
     this.armR.position.set(-built.armX, 0.44, 0);

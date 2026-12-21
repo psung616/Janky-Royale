@@ -52,8 +52,9 @@ function skinThumbs(): Map<string, string> {
   const scene = new THREE.Scene();
   studioLights(scene, r, prof);
   const cam = new THREE.PerspectiveCamera(19.5, W / H, 0.1, 20);
-  cam.position.set(0, 1.0, 5.2);
-  cam.lookAt(0, 0.9, 0);
+  // 대두(RC-144)가 카드 위로 잘리지 않게 조금 물러서 위를 봄
+  cam.position.set(0, 1.04, 6.0);
+  cam.lookAt(0, 0.94, 0);
   for (const [id, s] of Object.entries(ECO.skins)) {
     const h = new Humanoid(0, PREVIEW_COLOR, s);
     h.setLod(0);
@@ -92,8 +93,8 @@ class Preview {
     applyQuality(this.renderer, prof);
     studioLights(this.scene, this.renderer, prof);
     this.scene.add(this.turntable);
-    this.camera.position.set(0, 1.05, 4.6);
-    this.camera.lookAt(0, 0.92, 0);
+    this.camera.position.set(0, 1.08, 5.1);
+    this.camera.lookAt(0, 0.94, 0);
     canvas.addEventListener('pointerdown', (e) => {
       this.drag = { x: e.clientX };
       canvas.setPointerCapture(e.pointerId);
