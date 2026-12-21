@@ -5,6 +5,7 @@
 import { HitboxDebug } from './hitbox_debug.ts';
 import { hitboxConfig, type HeldShape } from '../core/hitbox.ts';
 import * as THREE from 'three';
+import { FLOP_BIT } from '../core/protocol.ts';
 import type { Item } from '../core/match.ts';
 import { groundHeight, raycast, terrainAt, type MapData } from '../core/map.ts';
 import { buildBuildingMeshes } from './buildings.ts';
@@ -70,6 +71,14 @@ const PRONE_BACK = 0.85;
 const SPRINT_TURN_SPEED = 6;
 const SPRINT_TURN_MAX = Math.PI / 4;
 const PRONE_LIFT = 0.13;
+/** 스스로 쓰러지기 연출 (RC-148, 사용자 선택 '평 쓰러졌다 팔다리 허우적'): 넘어가는 초 · 바닥에 닿고 튀는 높이·초 · 일어나는 초 · 허우적 세기(처음·누운 동안) */
+const FLOP_FALL_SEC = 0.3;
+const FLOP_BOUNCE_M = 0.09;
+const FLOP_BOUNCE_SEC = 0.25;
+const FLOP_STAND_SEC = 0.25;
+const FLOP_FLAIL = [1, 0.45] as const;
+/** 스냅숏 연출 비트 (protocol.ts 에서 — 값을 두 곳에 두지 않게) */
+const FLOP_FX = FLOP_BIT;
 const FILL_UP = new THREE.Vector3(0, 6, 0);
 
 interface PlayerMesh {
@@ -82,6 +91,9 @@ interface PlayerMesh {
   shieldRing?: THREE.Mesh;
   /** 낙하산을 편 뒤 지난 시간(초), 안 폈으면 −1 (RC-034) */
   chuteT: number;
+  /** 스스로 쓰러진 뒤 지난 초(−1 = 서 있음) · 눕힌 정도 0~1 (RC-148 2a F3) */
+  flopT?: number;
+  flopE?: number;
   label: THREE.Sprite;
   lastX: number;
   lastZ: number;
@@ -565,7 +577,12 @@ export class World {
       // 폭발에 날아가는 중 (S3·S4): 발밑 바닥보다 1.5m 넘게 떠 있으면 팔다리를 허우적 (점프는 약 1m 라 안 걸림)
       const flying = life === 2 && !rp.ride && this.mapRef !== null && rp.alt - groundHeight(this.mapRef, rp.x, rp.z, 0.3, rp.alt + 0.05, 0) > 1.5;
       if (flying) pm.human.flail = 1;
-      const pose: Pose = flying ? 'ragdoll' : life === 3 ? (pm.rag ? 'ragdoll' : 'dead') : life === 1 ? (relAlt < chuteAlt ? 'chute' : 'fall') : 'ground';
+      // 스스로 쓰러짐 (RC-148): 앞으로 풀썩(가속하며 넘어감) → 바닥에서 살짝 튀고 → 누운 채 허우적, 일어날 땐 벌떡
+      const flop = life === 2 && !rp.ride && ((rp.fx ?? 0) & FLOP_FX) !== 0;
+      pm.flopT = flop ? ((pm.flopT ?? -1) < 0 ? 0 : pm.flopT! + dt) : -1;
+      pm.flopE = flop ? Math.min(1, (pm.flopT / FLOP_FALL_SEC) ** 2) : Math.max(0, (pm.flopE ?? 0) - dt / FLOP_STAND_SEC);
+      if (flop && !flying) pm.human.flail = pm.flopT < FLOP_FALL_SEC + FLOP_BOUNCE_SEC ? FLOP_FLAIL[0] : FLOP_FLAIL[1];
+      const pose: Pose = flying || flop ? 'ragdoll' : life === 3 ? (pm.rag ? 'ragdoll' : 'dead') : life === 1 ? (relAlt < chuteAlt ? 'chute' : 'fall') : 'ground';
       pm.chute.visible = pose === 'chute';
       if (pose === 'chute') {
         // 펴짐: 접힌 천이 0.6초 동안 '펑' 퍼진다. 처음 볼 때 이미 낮게 내려와 있으면 다 편 채로
@@ -579,7 +596,7 @@ export class World {
       pm.label.visible = rp.id !== localId && life === 2;
       pm.human.setArmor(rp.armor > 0 && life !== 3);
       // 운전자는 두 손으로 손잡이를 잡는다 — 든 것을 숨김
-      const h = life === 2 && !flying && rp.ride !== 1 && rp.ride !== 3 ? held[rp.weapon] : undefined;
+      const h = life === 2 && !flying && !flop && rp.ride !== 1 && rp.ride !== 3 ? held[rp.weapon] : undefined;
       pm.human.setHeld((h?.kind ?? null) as HeldKind, h?.id ?? null, h?.color ?? null);
       pm.human.stance = life === 2 && rp.ride !== 3 ? rp.pose : 0;
       pm.human.seated = life === 2 && rp.ride === 3;
@@ -599,6 +616,15 @@ export class World {
         g.rotation.set(-Math.PI / 2 * e, rp.yaw, 0.5 * e * (1 - e) * 4 * 0.25, 'YXZ');
         g.position.y = rp.alt + 0.15 * e;
         pm.human.body.color.lerp(new THREE.Color(0x777777), 0.02);
+      } else if (life === 2 && !rp.ride && (pm.flopE ?? 0) > 0) {
+        // 스스로 쓰러짐: 엎드림과 같은 자리(판정 캡슐과 맞게)에 눕힌다 — 엎드려 있었으면 더 많이 누운 쪽
+        const pw = pm.human.proneW;
+        const e = Math.max(pm.flopE!, pw * pw * (3 - 2 * pw));
+        const bt = (pm.flopT ?? -1) - FLOP_FALL_SEC;
+        const bounce = bt > 0 && bt < FLOP_BOUNCE_SEC ? FLOP_BOUNCE_M * Math.sin((Math.PI * bt) / FLOP_BOUNCE_SEC) : 0;
+        g.rotation.set((Math.PI / 2) * e, rp.yaw, 0, 'YXZ');
+        const back = PRONE_BACK * e;
+        g.position.set(rp.x - Math.sin(rp.yaw) * back, rp.alt + PRONE_LIFT * e + bounce, rp.z - Math.cos(rp.yaw) * back);
       } else if (pose === 'fall') {
         g.rotation.set(Math.PI / 2.3, rp.yaw, 0, 'YXZ');
       } else if (pose === 'ground' && pm.human.proneW > 0) {

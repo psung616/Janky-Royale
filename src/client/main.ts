@@ -19,7 +19,7 @@ import { seatPos, stepVehicle, type VehicleBody, type VehicleKindConfig } from '
 import type { RenderVehicle } from './vehicles.ts';
 import { poseDims, posturesOn, resolvePose } from '../core/posture.ts';
 import { bodyCapsules, hitboxConfig, rayBody, type Capsule } from '../core/hitbox.ts';
-import { cleanRoomCode, LIFE_CODES, MAX_PITCH, PLAYER_FIELDS, PROTOCOL_VERSION, VEH_FIELDS, vehicleKinds, type JoinIntent, type LobbyInfo, type LobbyPlayer, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
+import { cleanRoomCode, FLOP_BIT, LIFE_CODES, MAX_PITCH, PLAYER_FIELDS, PROTOCOL_VERSION, VEH_FIELDS, vehicleKinds, type JoinIntent, type LobbyInfo, type LobbyPlayer, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
 import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
 import { clientInfo, isTouch, registerServiceWorker } from './platform.ts';
@@ -1694,6 +1694,7 @@ function sendInput(g: GameState): void {
   const wasFlop = myFlop.left > 0;
   const fr = flopTick(myFlop, flopKey, flopOk, DATA.match.player.flop, dt);
   if (fr.stood) myPose = 0;
+  if (fr.started) sound.play('thud'); // 풀썩 (RC-148)
   // 차에 탔으면 (RC-085): 자세는 자리 자세, 걷기 예측 대신 차 예측(운전) 또는 보간된 차의 자리(동승)
   if (g.ride && b?.life === 'ground') {
     const ride = g.ride;
@@ -1938,7 +1939,7 @@ function frame(now: number): void {
     const mine = list.find((p) => p.id === g.you);
     // 몸·머리·총은 실제로 총알이 나가는 방향(3인칭은 조준점 기준으로 다시 잰 각)을 바라본다
     const aim = g.aim ?? { yaw: input.yaw, pitch: input.pitch };
-    if (mine) Object.assign(mine, { x: view.x, z: view.z, alt: view.alt, yaw: aim.yaw, pitch: aim.pitch, life: view.life, pose: myPose });
+    if (mine) Object.assign(mine, { x: view.x, z: view.z, alt: view.alt, yaw: aim.yaw, pitch: aim.pitch, life: view.life, pose: myPose, fx: ((mine.fx ?? 0) & ~FLOP_BIT) | (myFlop.left > 0 ? FLOP_BIT : 0) }); // 내 쓰러짐은 예측으로 (RC-148)
   }
   // 착지 보호 표시 (RC-125): 연출 비트 16 → world 가 푸른 빛 알갱이
   if (shielded.size) {
