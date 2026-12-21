@@ -9,7 +9,7 @@ import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 import { effectsOf } from './gear.ts';
 
-export const PROTOCOL_VERSION = 28;
+export const PROTOCOL_VERSION = 29;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -141,6 +141,8 @@ export interface SelfState {
   vy: number;
   /** 서버가 정한 내 자세 (예측 보정용, RC-054) */
   pose: number;
+  /** 스스로 쓰러짐 (RC-146): [남은 누워 있는 초, 다시 쓸 때까지 초] — 예측 보정용, 있을 때만(반올림 안 함) */
+  flop?: [number, number];
   /** 타고 있는 차 (RC-085 V1b): [차 id, 자리, x, z, y, yaw, speed, 로켓 연료(RC-088, 없으면 0)] — 운전자 예측 보정용(반올림 안 함) */
   veh?: [number, number, number, number, number, number, number, number];
 }
@@ -222,6 +224,9 @@ export function weaponIndex(m: Pick<Match, 'data'>): string[] {
  * 병맛 장비 연출 비트 (RC-065, 모두에게 — '쓸 때 연출' §1.6): 1 무지개 꼬리(퇴근 5분 전 폭주·점프 신발로 공중) · 2 반짝임 · 4 조용한 발 · 8 큰 발소리.
  * 장비 정체(특성 id)는 보내지 않는다
  */
+/** 연출 비트 32 = 스스로 쓰러져 누워 있음 (RC-146 — 장비 스위치와 무관하게, 화면이 흐물 쓰러짐을 그림). 16 은 화면이 착지 보호에 씀 */
+export const FLOP_BIT = 32;
+
 export function gearFxBits(m: Match, pl: Player): number {
   if (!m.data.match.features?.gear || pl.life !== 'ground') return 0;
   const s = effectsOf(m.data.gear, pl.shoesTrait);
@@ -258,7 +263,7 @@ export function buildSnapshot(m: Match, events: GameEvent[]): Omit<Snapshot, 'me
       pl.armor ? m.data.items.armor[pl.armor]!.level : 0,
       r2(pl.pitch),
       pl.pose,
-      gearFxBits(m, pl),
+      gearFxBits(m, pl) | (pl.flopLeft > 0 ? FLOP_BIT : 0),
     );
   }
   const v: number[] = [];
@@ -320,6 +325,7 @@ export function selfState(p: Player, ack: number, m?: Match): SelfState {
     vy: r2(p.vy),
     ...((p.kvx ?? 0) !== 0 || (p.kvz ?? 0) !== 0 ? { kv: [r2(p.kvx ?? 0), r2(p.kvz ?? 0)] as [number, number] } : {}),
     pose: p.pose,
+    ...(p.flopLeft > 0 || p.flopReady > 0 ? { flop: [p.flopLeft, p.flopReady] as [number, number] } : {}),
   };
 }
 

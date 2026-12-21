@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { DATA, validateData } from '../../src/core/data.ts';
 import { createMatch, flopOn, stepMatch, type Action, type Match } from '../../src/core/match.ts';
 import { POSE_PRONE, POSE_STAND } from '../../src/core/posture.ts';
-import { parseClientMsg } from '../../src/core/protocol.ts';
+import { FLOP_BIT, PROTOCOL_VERSION, buildSnapshot, parseClientMsg, selfState } from '../../src/core/protocol.ts';
+import { flopTick, type FlopState } from '../../src/core/flop.ts';
 import { scopeOf } from '../../src/core/settings_scope.ts';
 
 const dt = 1 / DATA.match.tickRate;
@@ -60,14 +61,14 @@ describe('스스로 쓰러지기 (RC-146 2a)', () => {
   it('스위치가 꺼져 있으면 아무 일 없음', () => {
     const { m, me } = setup(false);
     act(m, me, 'flop');
-    expect(me.flopUntil).toBe(0);
+    expect(me.flopLeft).toBe(0);
     expect(me.pose).toBe(POSE_STAND);
   });
 
   it('누우면 엎드림 판정 · 못 움직이고 못 쏨 · 3초 뒤 저절로 일어남 · 일어나며 0.6초 못 쏨', () => {
     const { m, me } = setup();
     act(m, me, 'flop');
-    expect(me.flopUntil).toBeGreaterThan(m.time);
+    expect(me.flopLeft).toBeGreaterThan(0);
     expect(me.pose).toBe(POSE_PRONE);
     me.weapons[0] = { id: 'pistol', mag: 30 };
     me.drawnId = 'pistol';
@@ -80,9 +81,9 @@ describe('스스로 쓰러지기 (RC-146 2a)', () => {
     expect(me.weapons[0]!.mag).toBe(30);
     me.input = { ...me.input, mz: 0, fire: false, sprint: false };
     let n = 0;
-    while (me.flopUntil > 0 && n++ < 4 / dt) stepMatch(m, dt);
+    while (me.flopLeft > 0 && n++ < 4 / dt) stepMatch(m, dt);
     expect(n * dt + 1).toBeCloseTo(3, 0); // 누운 뒤 31틱(≈1초)이 지난 다음부터 셈
-    expect(me.flopUntil).toBe(0);
+    expect(me.flopLeft).toBe(0);
     expect(me.pose).toBe(POSE_STAND);
     expect(me.cooldown).toBeGreaterThan(0.4);
   });
@@ -91,12 +92,12 @@ describe('스스로 쓰러지기 (RC-146 2a)', () => {
     const { m, me } = setup();
     act(m, me, 'flop');
     act(m, me, 'flop');
-    expect(me.flopUntil).toBe(0);
+    expect(me.flopLeft).toBe(0);
     act(m, me, 'flop');
-    expect(me.flopUntil).toBe(0);
+    expect(me.flopLeft).toBe(0);
     for (let i = 0; i < 5 / dt; i++) stepMatch(m, dt);
     act(m, me, 'flop');
-    expect(me.flopUntil).toBeGreaterThan(0);
+    expect(me.flopLeft).toBeGreaterThan(0);
   });
 
   it('누운 몸은 엎드린 모양으로 맞는다: 서 있을 때의 가슴 높이는 빗나감', () => {
@@ -114,12 +115,40 @@ describe('스스로 쓰러지기 (RC-146 2a)', () => {
     me.healLeft = 1;
     me.vy = 3;
     act(m, me, 'flop');
-    expect(me.flopUntil).toBeGreaterThan(0);
+    expect(me.flopLeft).toBeGreaterThan(0);
     expect(me.reloadLeft).toBe(0);
     expect(me.healLeft).toBe(0);
     const { m: m2, me: me2 } = setup();
     me2.vehicle = 1;
     act(m2, me2, 'flop');
-    expect(me2.flopUntil).toBe(0);
+    expect(me2.flopLeft).toBe(0);
+  });
+
+  it('통신 (F2): 누운 사람은 스냅숏 연출 비트 32 · 나에게 [남은 초, 다시 쓰기] · 프로토콜 29', () => {
+    expect(PROTOCOL_VERSION).toBe(29);
+    const { m, me } = setup();
+    act(m, me, 'flop');
+    const snap = buildSnapshot(m, []);
+    const i = snap.p.indexOf(me.id);
+    expect((snap.p[i + 11]! & FLOP_BIT) !== 0).toBe(true);
+    expect(selfState(me, 0, m).flop?.[0]).toBeGreaterThan(2.9);
+    act(m, me, 'flop');
+    expect((buildSnapshot(m, []).p[i + 11]! & FLOP_BIT) !== 0).toBe(false);
+    expect(selfState(me, 0, m).flop).toEqual([0, 5]);
+  });
+
+  it('화면 예측(flopTick)은 서버와 틱마다 같다: 아무렇게나 누르기 600틱', () => {
+    const { m, me } = setup();
+    const st: FlopState = { left: 0, ready: 0 };
+    let seed = 7;
+    for (let i = 0; i < 600; i++) {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      const key = seed % 23 === 0;
+      if (key) me.actions.push('flop');
+      stepMatch(m, dt);
+      flopTick(st, key, true, m.data.match.player.flop, dt);
+      expect(st.left).toBeCloseTo(me.flopLeft, 9);
+      expect(st.ready).toBeCloseTo(me.flopReady, 9);
+    }
   });
 });

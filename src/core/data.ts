@@ -14,6 +14,7 @@ import brainJson from '../../data/bot_brain.json' with { type: 'json' };
 import typeBrainsJson from '../../data/bot_type_brains.json' with { type: 'json' };
 import { validateBgm } from './music_catalog.ts';
 import { validatePostures, type PostureConfig } from './posture.ts';
+import type { FlopConfig } from './flop.ts';
 import { validateHitbox, type HitboxConfig } from './hitbox.ts';
 import { validateAimAssist, type AimAssistConfig } from './aim_assist.ts';
 import { loadNet, validateNet, validateTuning, validateTypes, type BotType, type BrainNet, type BrainTuning, type TrainingConfig } from './bot_brain.ts';
@@ -217,7 +218,7 @@ export interface MatchConfig {
     /** 착지 보호 시간 (초, RC-125) — 0 이면 끔. 쏘거나 휘두르면 바로 끝 */
     landProtectSec?: number;
     /** 스스로 쓰러지기 (RC-146 2a, 스위치 features.flop): 최대 누워 있는 초 · 일어난 뒤 다시 쓸 때까지 · 일어나며 못 쏘는 초 */
-    flop?: { maxSec: number; cooldownSec: number; standSec: number };
+    flop?: FlopConfig;
     /** 폭발에 날아간 뒤 땅에서 멈추는 빠르기(초당, S3) — 클수록 덜 미끄러짐 */
     launchFriction?: number;
     /** 날아가는 동안 걷는 입력 배율 0~1 (S3) */

@@ -24,6 +24,7 @@ const ACTION_KEYS: Record<string, Action> = {
   Digit2: 'slot2',
   Digit3: 'slot3',
   KeyX: 'slot3',
+  KeyG: 'flop', // 스스로 쓰러지기 (RC-146)
 };
 
 /** 터치 달리기 직진 보정 각도 (라디안, 앞쪽 ±30°) */

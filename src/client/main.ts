@@ -12,7 +12,8 @@ import * as THREE from 'three';
 import { DATA } from '../core/data.ts';
 import { effectsOf, moveMods, traitDisplayName } from '../core/gear.ts';
 import { generateMap, hasLineOfSight, raycast, rayCylinder, terrainAt, terrainBlocks, type MapData } from '../core/map.ts';
-import { LEAVE_WEAPON, type EndReason, type Item, type Ufo } from '../core/match.ts';
+import { flopOn, LEAVE_WEAPON, type EndReason, type Item, type Ufo } from '../core/match.ts';
+import { flopTick, type FlopState } from '../core/flop.ts';
 import { aimModeMods, AIM_ADS, stepBody, type Body } from '../core/movement.ts';
 import { seatPos, stepVehicle, type VehicleBody, type VehicleKindConfig } from '../core/vehicle.ts';
 import type { RenderVehicle } from './vehicles.ts';
@@ -133,6 +134,9 @@ interface Pending {
   yaw: number;
   /** 줍는 중 (느림) */
   picking: boolean;
+  /** 스스로 쓰러지기 (RC-146): 이 틱에 G 를 눌렀나 · 쓰러지기가 허용됐나 — 보정 때 서버 타이머에서 다시 돌린다(flopTick) */
+  flopKey?: boolean;
+  flopOk?: boolean;
   /** 들고 있는 장비의 이동 배율 (형님, RC-064) — 서버와 같은 값 */
   speedMul?: number;
   /** 신발 (RC-065) — 서버와 같은 값 */
@@ -324,6 +328,8 @@ let myMoveSpeed = 0;
 let lastMyPos: { x: number; z: number } | null = null;
 /** 내 자세 (예측, RC-054). 서버 값(SelfState.pose)으로 보정 */
 let myPose = 0;
+/** 내 스스로 쓰러짐 예측 (RC-146) — 서버 SelfState.flop + 확인 안 된 입력으로 다시 계산 */
+const myFlop: FlopState = { left: 0, ready: 0 };
 /** 클릭으로 화면에서 먼저 휘두른 시각들 (RC-055) — 서버의 melee 사건이 오면 하나씩 지운다 */
 let predictedSwings: number[] = [];
 const PREDICT_WINDOW_MS = 700;
@@ -963,6 +969,8 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
     const b = barrels[id];
     if (b) removeBarrel(map, b);
   }
+  myFlop.left = 0; // 새 경기 — 쓰러짐 예측 초기화 (RC-146)
+  myFlop.ready = 0;
   game = {
     map,
     barrels,
@@ -1300,6 +1308,13 @@ function handleSnap(s: Snapshot): void {
       if (s.me.mv) [body.mvx, body.mvz] = s.me.mv;
       if (s.me.kv) [body.kvx, body.kvz] = s.me.kv; // 폭발에 날아가는 중 (S3)
       g.pending = g.pending.filter((p) => p.seq > s.me!.ack);
+      // 스스로 쓰러지기 (RC-146): 서버 타이머에서 확인 안 된 입력을 같은 규칙으로 다시 돌림
+      {
+        const fs: FlopState = s.me.flop ? { left: s.me.flop[0], ready: s.me.flop[1] } : { left: 0, ready: 0 };
+        for (const p of g.pending) flopTick(fs, p.flopKey === true, p.flopOk === true, DATA.match.player.flop, 1 / DATA.match.tickRate);
+        myFlop.left = fs.left;
+        myFlop.ready = fs.ready;
+      }
       // 자세 보정 (RC-054): 확인 안 된 입력이 없으면 서버 자세, 있으면 그 마지막 예측 자세
       myPose = g.pending.at(-1)?.pose ?? s.me.pose ?? 0;
       // 차 (RC-085): 운전자는 서버의 차 상태에서 확인 안 된 입력을 다시 몰아 본다(stepVehicle), 동승자는 서버 자리 그대로
@@ -1673,6 +1688,12 @@ function sendInput(g: GameState): void {
   const seq = ++g.seq;
   const aim = g.aim ?? { yaw: input.yaw, pitch: input.pitch };
   const b = g.body;
+  // 스스로 쓰러지기 (RC-146): 서버 stepFlop 과 같은 flopTick — 누워 있으면 엎드림 자세·이동 0·점프 없음
+  const flopKey = act.includes('flop');
+  const flopOk = flopOn(DATA.match) && !g.ride && b?.life === 'ground';
+  const wasFlop = myFlop.left > 0;
+  const fr = flopTick(myFlop, flopKey, flopOk, DATA.match.player.flop, dt);
+  if (fr.stood) myPose = 0;
   // 차에 탔으면 (RC-085): 자세는 자리 자세, 걷기 예측 대신 차 예측(운전) 또는 보간된 차의 자리(동승)
   if (g.ride && b?.life === 'ground') {
     const ride = g.ride;
@@ -1708,7 +1729,7 @@ function sendInput(g: GameState): void {
       }
     }
     b.vy = 0;
-    g.pending.push({ seq, mx, mz, sprint: false, healing: false, jump: false, pose, yaw: aim.yaw, picking: false });
+    g.pending.push({ seq, mx, mz, sprint: false, healing: false, jump: false, pose, yaw: aim.yaw, picking: false, ...(flopKey ? { flopKey } : {}), ...(flopOk ? { flopOk } : {}) });
     if (g.pending.length > 120) g.pending.shift();
     return;
   }
@@ -1727,11 +1748,11 @@ function sendInput(g: GameState): void {
   const am = aimModeMods(DATA.match.player, myAds);
   const jumpKey = act.includes('jump');
   const onGround = b?.life === 'ground' && (b.vy ?? 0) === 0;
-  const pose = resolvePose(myPose, input.pose, { enabled: postures, onGround, sprint: input.sprint, jump: jumpKey });
-  const jump = jumpKey && pose === 0 && myPose === 0;
+  const pose = fr.flopping ? 2 : resolvePose(myPose, input.pose, { enabled: postures, onGround, sprint: input.sprint, jump: jumpKey });
+  const jump = jumpKey && pose === 0 && myPose === 0 && !fr.flopping && !wasFlop;
   myPose = pose;
   net.send({ t: 'input', seq, mx, mz, yaw: aim.yaw, pitch: aim.pitch, fire: input.fire, sprint: input.sprint, ...(act.length ? { act } : {}), ...(input.pose ? { pose: input.pose } : {}), ...(myAds ? { ads: myAds } : {}), ...(g.snaps.length ? { vt: Math.round(renderTime(g) * 1000) / 1000 } : {}) });
-  if (act.includes('attack') && !g.ride) predictSwing(g);
+  if (act.includes('attack') && !g.ride && !fr.flopping) predictSwing(g); // 누워 있으면 서버도 안 휘두름 (RC-147)
   if (b && (b.life === 'ground' || b.life === 'air')) {
     // 들고 있는 총·헬멧·조끼·신발의 이동 효과 — 서버 playerMoveMods 와 같은 moveMods (RC-064·065)
     const me = g.me;
@@ -1741,7 +1762,9 @@ function sendInput(g: GameState): void {
     const mods = moveMods(DATA.gear, { heldTrait: held?.trait, helmetTrait: me?.helmetTrait, armorTrait: me?.armorTrait, shoesTrait: me?.shoesTrait, shoeRoll: me?.shoeRoll, ...(buffMul !== 1 ? { buffMul } : {}) });
     const speedMul = mods.speedMul * am.speedMul; // 견착·조준 느림 (RC-103, 서버와 같은 aimModeMods)
     const p: Pending = {
-      seq, mx, mz, sprint: input.sprint && am.canSprint, healing: (me?.heal ?? 0) > 0, jump, pose, yaw: aim.yaw, picking: (me?.pick ?? 0) > 0,
+      seq, mx: fr.flopping ? 0 : mx, mz: fr.flopping ? 0 : mz, sprint: input.sprint && am.canSprint && !fr.flopping, healing: (me?.heal ?? 0) > 0, jump, pose, yaw: aim.yaw, picking: (me?.pick ?? 0) > 0,
+      ...(flopKey ? { flopKey } : {}),
+      ...(flopOk ? { flopOk } : {}),
       ...(speedMul !== 1 ? { speedMul } : {}),
       ...(mods.jumpMul !== 1 ? { jumpMul: mods.jumpMul } : {}),
       ...(mods.burst ? { burst: mods.burst } : {}),

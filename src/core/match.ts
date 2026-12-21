@@ -8,6 +8,7 @@ import { spawnBarrels, removeBarrel, type Barrel } from './gas_barrels.ts';
 import { generateMap, raycast, rayCylinder, isBlocked, hasLineOfSight, groundHeight, terrainAt, type MapData } from './map.ts';
 import { aimModeMods, aimSpreadMode, humanSpreadMulOf, stepBody, type LifeState } from './movement.ts';
 import { bodyCapsules, BROAD_HEIGHT, BROAD_RADIUS, hitboxConfig, PART_HEAD, PART_KEYS, PART_TORSO, rayBody, type Capsule, type Part } from './hitbox.ts';
+import { flopTick } from './flop.ts';
 import { poseChangeSec, poseDims, posturesOn, resolvePose, POSE_PRONE, POSE_STAND, type Pose } from './posture.ts';
 import { createRng, weightedPick, type Rng } from './rng.ts';
 import { createZone, isOutsideZone, stepZone, type ZoneState } from './zone.ts';
@@ -212,9 +213,9 @@ export interface Player {
   outAt: number;
   /** 착지 보호 (RC-125): 이 시각(경기 초) 전에는 다른 사람에게 받는 피해·밀림을 무시. 쏘거나 휘두르면 0 */
   protectUntil: number;
-  /** 스스로 쓰러짐 (RC-146 2a): 저절로 일어나는 경기 시각(0 = 서 있음) · 다시 쓸 수 있는 시각 */
-  flopUntil: number;
-  flopReadyAt: number;
+  /** 스스로 쓰러짐 (RC-146 2a): 남은 누워 있는 초(0 = 서 있음) · 다시 쓸 수 있을 때까지 남은 초 (flop.ts flopTick) */
+  flopLeft: number;
+  flopReady: number;
   /** 마지막으로 나를 맞힌 사람 id(0 = 없음)·시각 (RC-127 — 봇 초반 반격) */
   hurtBy: number;
   hurtAt: number;
@@ -637,8 +638,8 @@ export function addRoster(m: Match, roster: RosterEntry[]): Match {
       placement: 0,
       outAt: 0,
       protectUntil: 0,
-      flopUntil: 0,
-      flopReadyAt: 0,
+      flopLeft: 0,
+      flopReady: 0,
       hurtBy: 0,
       hurtAt: 0,
       input: { seq: 0, mx: 0, mz: 0, yaw: ang, pitch: 0, fire: false, sprint: false },
@@ -1572,26 +1573,26 @@ export const flopOn = (d: GameData['match']): boolean => d.features?.flop === tr
 
 /**
  * 스스로 쓰러지기 (RC-146 2a, 사용자 결정): G 로 눕고 다시 누르거나 maxSec 가 지나면 일어난다. 일어나면 standSec 동안 못 쏘고 cooldownSec 뒤 다시 쓸 수 있다.
- * 차 안·스위치 꺼짐이면 안 됨, 땅 위(점프·떨어지는 중 포함)에서만. 누우면 하던 줍기·장전·회복은 취소. 돌려주는 값 = 이번 틱에 누워 있는지
+ * 차 안·스위치 꺼짐이면 안 됨, 땅 위(점프·떨어지는 중 포함)에서만. 누우면 하던 줍기·장전·회복은 취소. 타이머 규칙은 flop.ts flopTick(화면 예측과 같이). 돌려주는 값 = 이번 틱에 누워 있는지
  */
-function stepFlop(m: Match, p: Player, key: boolean, inVehicle: boolean): boolean {
+function stepFlop(m: Match, p: Player, key: boolean, inVehicle: boolean, dt: number): boolean {
   const fc = m.data.match.player.flop;
-  if (p.flopUntil > 0 && (!fc || !flopOn(m.data.match) || inVehicle || p.life !== 'ground' || key || m.time >= p.flopUntil - 1e-9)) {
-    p.flopUntil = 0;
-    p.flopReadyAt = m.time + (fc?.cooldownSec ?? 0);
+  const st = { left: p.flopLeft, ready: p.flopReady };
+  const r = flopTick(st, key, flopOn(m.data.match) && !inVehicle && p.life === 'ground', fc, dt);
+  p.flopLeft = st.left;
+  p.flopReady = st.ready;
+  if (r.stood) {
     p.cooldown = Math.max(p.cooldown, fc?.standSec ?? 0);
     p.pose = POSE_STAND;
-    return false;
   }
-  if (p.flopUntil > 0) return true;
-  if (!key || !fc || !flopOn(m.data.match) || inVehicle || p.life !== 'ground' || m.time < p.flopReadyAt - 1e-9) return false;
-  p.flopUntil = m.time + fc.maxSec;
-  p.pickLeft = 0;
-  p.reloadLeft = 0;
-  p.healLeft = 0;
-  p.healRef = null;
-  p.tapPending = 0;
-  return true;
+  if (r.started) {
+    p.pickLeft = 0;
+    p.reloadLeft = 0;
+    p.healLeft = 0;
+    p.healRef = null;
+    p.tapPending = 0;
+  }
+  return r.flopping;
 }
 
 function stepPlayer(m: Match, p: Player, dt: number): void {
@@ -1623,8 +1624,8 @@ function stepPlayer(m: Match, p: Player, dt: number): void {
   // 자세 (RC-054): 땅에 서 있을 때만. 달리기·점프를 누르면 일어선다 (점프는 그 틱엔 일어서기만)
   const jumpKey = actions.includes('jump');
   // 스스로 쓰러지기 (RC-146 2a): 땅 위(점프·낙하 중 포함)에서 G — 판정은 엎드림(pose 2) 그대로, 그동안 아무것도 못 함
-  const wasFlop = p.flopUntil > 0; // 일어나는 틱엔 점프 안 함
-  const flopping = stepFlop(m, p, actions.includes('flop'), veh !== null);
+  const wasFlop = p.flopLeft > 0; // 일어나는 틱엔 점프 안 함
+  const flopping = stepFlop(m, p, actions.includes('flop'), veh !== null, dt);
   const wasDown = p.pose !== POSE_STAND;
   const pose = flopping ? POSE_PRONE : veh ? ((vehKind(m, veh).seatsAt[p.seat]?.pose ?? POSE_STAND) as Pose) : resolvePose(p.pose, inp.pose ?? POSE_STAND, { enabled: posturesOn(m.data.match), onGround: p.life === 'ground' && (p.vy ?? 0) === 0, sprint: inp.sprint, jump: jumpKey });
   if (pose !== p.pose && !flopping) {
