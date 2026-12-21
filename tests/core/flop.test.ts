@@ -45,9 +45,9 @@ function shootAt(m: Match, p: P, h: number): void {
 }
 
 describe('스스로 쓰러지기 (RC-146 2a)', () => {
-  it('수치·스위치: 최대 3초·다시 쓰기 5초·일어나며 0.6초, 꺼 둔 채 들어감, 재배포 범위, G 는 클라이언트 행동으로 통과', () => {
+  it('수치·스위치: 최대 3초·다시 쓰기 5초·일어나며 0.6초, RC-149 에 켬, 재배포 범위, G 는 클라이언트 행동으로 통과', () => {
     expect(DATA.match.player.flop).toEqual({ maxSec: 3, cooldownSec: 5, standSec: 0.6 });
-    expect(flopOn(DATA.match)).toBe(false);
+    expect(flopOn(DATA.match)).toBe(true); // RC-149 에 켬 (사용자 결정 'F4 먼저')
     expect(validateData(DATA)).toEqual([]);
     expect(scopeOf('match', ['features', 'flop'])).toBe('deploy');
     expect(scopeOf('match', ['player', 'flop', 'maxSec'])).toBe('deploy');
@@ -124,8 +124,8 @@ describe('스스로 쓰러지기 (RC-146 2a)', () => {
     expect(me2.flopLeft).toBe(0);
   });
 
-  it('통신 (F2): 누운 사람은 스냅숏 연출 비트 32 · 나에게 [남은 초, 다시 쓰기] · 프로토콜 29', () => {
-    expect(PROTOCOL_VERSION).toBe(29);
+  it('통신 (F2): 누운 사람은 스냅숏 연출 비트 32 · 나에게 [남은 초, 다시 쓰기] · 프로토콜 30', () => {
+    expect(PROTOCOL_VERSION).toBe(30); // RC-149: 모양 같음 — 켜며 옛 탭 새로고침 강제
     const { m, me } = setup();
     act(m, me, 'flop');
     const snap = buildSnapshot(m, []);

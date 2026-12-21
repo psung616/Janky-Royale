@@ -2,28 +2,33 @@
 // 플레이 리뷰 "파밍(F)·달리기(Shift)·앉기(C)·장전(R)·가방(Tab) 안내가 없다" → 게스트도 대기실·Esc 메뉴에서 볼 수 있게.
 import { escapeHtml } from './hud.ts';
 import { cameraSettings, keyLabel } from './settings.ts';
+import { DATA } from '../core/data.ts';
+import { flopOn } from '../core/match.ts';
+
+/** 스스로 쓰러지기 (RC-149) 안내는 스위치를 켰을 때만 */
+const flopRow = (keys: string[]): Row[] => (flopOn(DATA.match) ? [[keys, '스스로 쓰러지기 (다시 누르면 일어남)']] : []);
 
 type Row = [keys: string[], text: string];
 
 function pcGroups(): [title: string, rows: Row[]][] {
   const k = (c: string) => keyLabel(c);
   return [
-    ['이동', [[['W', 'A', 'S', 'D'], '이동'], [['마우스'], '시점'], [['Shift'], '달리기'], [['Space'], '점프 · 수송기에서 뛰어내리기'], [['C'], '앉기'], [['Z'], '엎드리기']]],
+    ['이동', [[['W', 'A', 'S', 'D'], '이동'], [['마우스'], '시점'], [['Shift'], '달리기'], [['Space'], '점프 · 수송기에서 뛰어내리기'], [['C'], '앉기'], [['Z'], '엎드리기'], ...flopRow(['G'])]],
     ['전투', [[['클릭'], '사격 · 주먹질'], [['우클릭'], '누르는 동안 견착 · 짧게 = 조준 켜고 끄기'], [['R'], '장전'], [['1', '2'], '총'], [['3'], '근접 무기 · 주먹']]],
     ['아이템', [[['F'], '줍기 · 차 타기'], [['H'], '회복'], [[k(cameraSettings.bagKey)], '가방']]],
     ['시점 · 화면', [[['V'], '1인칭 / 3인칭'], [[k(cameraSettings.shoulderKey), k(cameraSettings.shoulderRightKey)], '왼쪽 / 오른쪽 어깨 시점'], [['M'], '큰 지도'], [['Esc'], '메뉴 · 설정 · 나가기']]],
   ];
 }
 
-const TOUCH_GROUPS: [string, Row[]][] = [
-  ['이동', [[['왼쪽 끌기'], '이동 (끝까지 밀면 달리기)'], [['점프'], '점프 · 뛰어내리기'], [['앉기', '엎드림'], '자세 (다시 누르면 일어섬)']]],
+const touchGroups = (): [string, Row[]][] => [
+  ['이동', [[['왼쪽 끌기'], '이동 (끝까지 밀면 달리기)'], [['점프'], '점프 · 뛰어내리기'], [['앉기', '엎드림'], '자세 (다시 누르면 일어섬)'], ...flopRow(['쓰러짐'])]],
   ['전투', [[['오른쪽 끌기'], '시점'], [['사격'], '누른 채 끌면 조준하며 사격'], [['조준'], '확대 켜고 끄기'], [['장전'], '장전'], [['무기'], '무기 바꾸기']]],
   ['아이템 · 화면', [[['줍기'], '줍기 · 차 타기'], [['회복'], '회복'], [['가방'], '가방'], [['지도'], '큰 지도'], [['시점'], '1인칭 / 3인칭'], [['어깨'], '카메라 좌우']]],
 ];
 
 /** 키 안내 표 (분류별 줄) */
 export function controlsListHtml(touch: boolean): string {
-  const groups = touch ? TOUCH_GROUPS : pcGroups();
+  const groups = touch ? touchGroups() : pcGroups();
   return `<div class="keys-grid">${groups
     .map(
       ([title, rows]) =>

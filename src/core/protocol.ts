@@ -9,7 +9,7 @@ import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 import { effectsOf } from './gear.ts';
 
-export const PROTOCOL_VERSION = 29;
+export const PROTOCOL_VERSION = 30;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 

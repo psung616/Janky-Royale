@@ -207,6 +207,8 @@ document.body.classList.toggle('touch', isTouch);
 // 병맛 장비 F 단계 (RC-070): 가방·줍기 카드 — 장비 스위치를 켰을 때만
 const gearUi = DATA.match.features?.gear === true;
 document.body.classList.toggle('gear-on', gearUi);
+// 스스로 쓰러지기 (RC-149): 휴대폰 버튼·조작법 줄은 스위치를 켰을 때만
+document.body.classList.toggle('flop-on', flopOn(DATA.match));
 /** 터치 '가방' 버튼이 보내는 가상 키 */
 const BAG_TOGGLE = 'BagToggle';
 const bag = gearUi ? new Inventory(DATA, (r) => net.send({ t: 'inv', ...r }), (a) => input.pushAction(a)) : null;

@@ -19,7 +19,7 @@
     "terrain": true,
     "vehicles": true,
     "barrels": true,
-    "flop": false
+    "flop": true
   },
   "audio": {
     "bgm": {

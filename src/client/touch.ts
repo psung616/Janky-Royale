@@ -25,6 +25,8 @@ const BUTTONS: ButtonDef[] = [
   { id: 'jump', label: '점프', key: 'Space' },
   { id: 'crouch', label: '앉기', key: 'KeyC' },
   { id: 'prone', label: '엎드림', key: 'KeyZ' },
+  // 스스로 쓰러지기 (RC-149 2a F4): 스위치를 켰을 때만 보임(CSS body.flop-on)
+  { id: 'flop', label: '쓰러짐', key: 'KeyG' },
   { id: 'pickup', label: '줍기', key: 'KeyF' },
   { id: 'reload', label: '장전', key: 'KeyR' },
   { id: 'heal', label: '회복', key: 'KeyH' },

@@ -227,6 +227,9 @@ body.touch { touch-action: none; -webkit-touch-callout: none; -webkit-user-selec
 .tbtn.t-crouch { right: 186px; bottom: 112px; width: 48px; height: 48px; font-size: 12px; }
 .tbtn.t-prone { right: 136px; bottom: 150px; width: 48px; height: 48px; font-size: 11px; }
 .tbtn.t-crouch.on, .tbtn.t-prone.on { background: rgba(255,197,49,.75); color: #2a1a00; }
+/* 스스로 쓰러지기 (RC-149): 앉기 왼쪽 위, 보라 — 스위치 꺼지면 숨김 */
+.tbtn.t-flop { right: 238px; bottom: 160px; width: 48px; height: 48px; font-size: 11px; letter-spacing: -.5px; white-space: nowrap; background: rgba(140,90,200,.45); }
+body:not(.flop-on) #touch .t-flop { display: none; }
 .tbtn.t-aim.on { background: rgba(255,197,49,.75); color: #2a1a00; }
 .tbtn.t-aim.ads { background: rgba(255,140,40,.92); box-shadow: 0 0 0 3px rgba(255,255,255,.7); } /* RC-103 조준(가늠쇠) */
 /* 자주 안 쓰는 버튼: 위 가장자리에 작은 알약 한 줄 (나가기 옆) */
@@ -761,7 +764,8 @@ button.primary.loading:disabled { opacity: .85; }
   body.touch .tbtn.t-reload { right: 14px; bottom: 100px; }
   body.touch .tbtn.t-crouch { right: 18px; bottom: 170px; width: 46px; height: 46px; }
   body.touch .tbtn.t-prone { right: 18px; bottom: 226px; width: 46px; height: 46px; }
-  body.touch .tbtn.t-crouch, body.touch .tbtn.t-prone { font-size: 11px; letter-spacing: -.5px; white-space: nowrap; }
+  body.touch .tbtn.t-flop { right: 18px; bottom: 282px; width: 46px; height: 46px; }
+  body.touch .tbtn.t-crouch, body.touch .tbtn.t-prone, body.touch .tbtn.t-flop { font-size: 11px; letter-spacing: -.5px; white-space: nowrap; }
   /* 줍기 안내·회복 막대·알림: 조준점 바로 아래 (버튼·무기 줄과 안 겹치게) */
   body.touch #prompt { top: 55%; font-size: 13px; max-width: 70vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 5px 12px; display: block; }
   body.touch .item-tag { font-size: 11px; }
