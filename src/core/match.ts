@@ -4,6 +4,7 @@
  * 사람 플레이어의 입력은 서버가 player.input / player.actions 에 넣고, 봇은 bots.ts 가 채운다.
  */
 import { FISTS, type AmmoType, type GameData } from './data.ts';
+import { spawnBarrels, removeBarrel, type Barrel } from './gas_barrels.ts';
 import { generateMap, raycast, rayCylinder, isBlocked, hasLineOfSight, groundHeight, terrainAt, type MapData } from './map.ts';
 import { aimModeMods, aimSpreadMode, humanSpreadMulOf, stepBody, type LifeState } from './movement.ts';
 import { bodyCapsules, BROAD_HEIGHT, BROAD_RADIUS, hitboxConfig, PART_HEAD, PART_KEYS, PART_TORSO, rayBody, type Capsule, type Part } from './hitbox.ts';
@@ -249,6 +250,8 @@ export type GameEvent =
   | { e: 'vehExit'; id: number; veh: number }
   | { e: 'vehHit'; veh: number; by: number; hp: number }
   | { e: 'vehBoom'; veh: number; x: number; y: number; z: number }
+  /** 가스통 폭발 (S2) — 통 번호, 폭발 가운데 */
+  | { e: 'barrelBoom'; id: number; x: number; y: number; z: number }
   | { e: 'end'; winner: number | null; reason: EndReason };
 
 /** last = 최후의 1인, humansOut = 사람이 모두 탈락 */
@@ -291,6 +294,8 @@ export interface Match {
   /** 병맛 차량 (RC-085) — 스위치 features.vehicles 가 꺼지면 늘 비어 있음 */
   vehicles: Vehicle[];
   vehRng: Rng;
+  /** 터지는 가스통 (S2, features.barrels) — 지도 장애물로도 들어가 있음, 배치는 gas_barrels.ts 시드 */
+  barrels: Barrel[];
   /** 떨어진 총의 효과 상태 (아이템 id → 칸 상태, 서버만 — RC-064). 다시 주우면 이어 간다 */
   gunStates: Map<number, WeaponSlot>;
   /** 떨어진 조끼·신발의 효과 상태 (RC-065). 가방에서 버린 탄약 묶음은 빈 상태 {} (할인 배율 다시 안 붙음, RC-070) */
@@ -490,6 +495,8 @@ const PLANE_YAW = new WeakMap<Match, number>();
 export function prepareMatch(seed: number, data: GameData): Match {
   const rng = createRng(seed);
   const map = generateMap(seed, data.match.map, data.match.features?.terrain === true);
+  // 가스통은 지도 바로 뒤에 (화면도 같은 순서로 놓는다 — main.ts). 끄면 지도·난수 그대로
+  const barrels = data.match.features?.barrels === true && data.match.barrels ? spawnBarrels(map, data.match.barrels, seed) : [];
   const half = map.half;
   // 수송기 경로: 섬 중앙 근처를 지나는 직선
   const ang = rng.range(0, Math.PI * 2);
@@ -530,6 +537,7 @@ export function prepareMatch(seed: number, data: GameData): Match {
     dropRng: createRng(seed ^ DROP_RNG_SALT),
     vehicles: [],
     vehRng: createRng(seed ^ VEH_RNG_SALT),
+    barrels,
     gearReveals: [],
     gunStates: new Map(),
     wearStates: new Map(),
@@ -1415,6 +1423,20 @@ function fire(m: Match, p: Player): void {
         hitVeh = v;
       }
     }
+    // 가스통 (S2): 지도 광선이 이미 통에서 멈췄으면(같은 거리) 그 통이 맞음 — 차보다 멀면 차가 맞는다
+    let hitBarrel: Barrel | null = null;
+    const bc = m.data.match.barrels;
+    if (bc) {
+      for (const b of m.barrels) {
+        if (!b.alive) continue;
+        const t = rayCylinder(ox, oy, oz, dx, dy, dz, b.x, b.z, bc.r, b.y, b.y + bc.h);
+        if (t <= best + 1e-6) {
+          best = t;
+          hitBarrel = b;
+          hitVeh = null;
+        }
+      }
+    }
     for (const o of m.players) {
       if (o === p || o.life !== 'ground') continue;
       // 지연 보정 (RC-059): 쏜 사람이 보던 시점의 위치·자세 (기록이 없거나 되돌림 0 이면 지금)
@@ -1427,12 +1449,14 @@ function fire(m: Match, p: Player): void {
         target = o;
         part = hit.part;
         hitVeh = null;
+        hitBarrel = null;
       }
     }
     const hy = oy + dy * best;
     const head = !!target && part === PART_HEAD;
     const hitHead = !!target && (part === PART_HEAD || e.headAlways); // 알잘딱깔센: 어디를 맞혀도 머리
     m.events.push({ e: 'shot', id: p.id, w: w.id, x0: ox, y0: oy, z0: oz, x1: ox + dx * best, y1: hy, z1: oz + dz * best, hit: !!target, head: hitHead || head, part: target ? (hitHead ? PART_HEAD : part) : -1, ...(fx ? { fx } : {}) });
+    if (hitBarrel && bc) damageBarrel(m, hitBarrel, def.headDamage * e.damageMul * a.damageMul * magMul * bc.bulletMul, p);
     if (hitVeh) {
       const vc = m.data.match.vehicles!;
       damageVehicle(m, hitVeh, def.headDamage * e.damageMul * a.damageMul * magMul * vc.bulletMul, p);
@@ -2027,6 +2051,53 @@ function explodeVehicle(m: Match, v: Vehicle): void {
     // 벽 뒤는 안전 (차 가운데 → 몸 가운데)
     if (!hasLineOfSight(m.map, v.x, v.y + 0.5, v.z, o.x, o.alt + 0.9, o.z)) continue;
     applyDamage(m, o, k.explodeDamage * (1 - d / k.explodeRadius), by, v.kind, false);
+  }
+  // 근처 가스통도 터질 수 있다
+  for (const b of m.barrels) {
+    if (!b.alive) continue;
+    const d = Math.hypot(b.x - v.x, b.z - v.z, b.y + 0.5 - v.y);
+    if (d < k.explodeRadius) damageBarrel(m, b, k.explodeDamage * (1 - d / k.explodeRadius), by);
+  }
+}
+
+/** 가스통에 피해 (S2). 체력이 다하면 폭발 — 쏜 사람이 처치자 */
+function damageBarrel(m: Match, b: Barrel, dmg: number, by: Player | null): void {
+  if (!b.alive || b.hp <= 0 || dmg <= 0) return;
+  b.hp -= dmg;
+  if (b.hp <= 0) explodeBarrels(m, b, by);
+}
+
+/**
+ * 폭발: 통을 지도에서 빼고(몸·총알·시야를 더 막지 않음), 반경 안·벽 뒤가 아닌 사람에게 거리만큼 줄어드는 피해,
+ * 차·다른 통에도 피해. 연쇄는 대기열로(목록 순서 — 결정론), 연쇄로 터진 통도 처음 쏜 사람이 처치자.
+ */
+function explodeBarrels(m: Match, first: Barrel, by: Player | null): void {
+  const bc = m.data.match.barrels!;
+  const queue: Barrel[] = [first];
+  first.hp = 0;
+  for (let qi = 0; qi < queue.length; qi++) {
+    const b = queue[qi]!;
+    removeBarrel(m.map, b);
+    const cy = b.y + bc.h * 0.5;
+    m.events.push({ e: 'barrelBoom', id: b.id, x: b.x, y: cy, z: b.z });
+    for (const o of m.players) {
+      if (o.life !== 'ground' && o.life !== 'air') continue;
+      const d = Math.hypot(o.x - b.x, o.z - b.z, o.alt + 0.9 - cy);
+      if (d >= bc.radius) continue;
+      if (!hasLineOfSight(m.map, b.x, cy, b.z, o.x, o.alt + 0.9, o.z)) continue;
+      applyDamage(m, o, bc.damage * (1 - d / bc.radius), by, 'barrel', false);
+    }
+    for (const v of [...m.vehicles]) {
+      const d = Math.hypot(v.x - b.x, v.z - b.z, v.y - cy);
+      if (d < bc.radius) damageVehicle(m, v, bc.damage * bc.vehicleMul * (1 - d / bc.radius), by);
+    }
+    for (const o of m.barrels) {
+      if (!o.alive || o.hp <= 0) continue;
+      const d = Math.hypot(o.x - b.x, o.z - b.z);
+      if (d >= bc.radius) continue;
+      o.hp -= bc.damage * bc.chainMul * (1 - d / bc.radius);
+      if (o.hp <= 0) queue.push(o);
+    }
   }
 }
 

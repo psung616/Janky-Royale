@@ -49,6 +49,7 @@ import { bindSettingsTabs, settingsTabsHtml } from './settings_tabs.ts';
 import { controlsBoxHtml, hideLandingKeys, showLandingKeys } from './controls_help.ts';
 import { Inventory, PickupCard } from './inventory.ts';
 import { countAboard, DUST_COLOR, engineGain, kmh, planeRemainingSec, windGain } from './drop.ts';
+import { spawnBarrels, removeBarrel, type Barrel } from '../core/gas_barrels.ts';
 
 /** 다른 사람을 이만큼 과거로 보간해 그린다 (data/match.json lagComp.interpSec, RC-059).
  * RC-079: 스냅숏 도착 간격이 흔들리면 interpMaxSec 까지 자동으로 늘린다 — 간격이 보간 시간을 넘으면 그릴 것이 없어 멈칫하므로.
@@ -146,6 +147,8 @@ type UfoSeen = Ufo & { beamPlayed?: boolean; landPlayed?: boolean };
 interface GameState {
   map: MapData;
   ufos: UfoSeen[];
+  /** 터지는 가스통 (S2) — 서버와 같은 시드로 놓아 몸 충돌 예측이 맞게. 터지면 지도에서 뺀다 */
+  barrels: Barrel[];
   roster: Map<number, RosterInfo>;
   you: number | null;
   items: Map<number, Item>;
@@ -953,8 +956,11 @@ function endWarm(g: GameState): void {
 
 function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
   const map = generateMap(msg.seed, DATA.match.map, DATA.match.features?.terrain === true);
+  // 서버 prepareMatch 와 같은 순서 (지도 바로 뒤)
+  const barrels = DATA.match.features?.barrels === true && DATA.match.barrels ? spawnBarrels(map, DATA.match.barrels, msg.seed) : [];
   game = {
     map,
+    barrels,
     roster: new Map(msg.roster.map((r) => [r.id, r])),
     you: msg.you,
     items: new Map(msg.items.map((it) => [it.id, it])),
@@ -1043,7 +1049,7 @@ function knockFor(g: GameState, victim: number, killer: number | null, weapon: s
   const vp = victim === g.you && g.body ? g.body : lastInterp.get(victim);
   if (!vp) return;
   // 폭발 처치는 주인이 없어도(아무도 안 쏜 차가 부딪혀 터짐) 날린다 — 자기장 사망(무기 없음)은 제외
-  if ((killer !== null || vehKindOf(weapon ?? undefined)) && lastBoom && performance.now() - lastBoom.at < 300 && Math.hypot(vp.x - lastBoom.x, vp.z - lastBoom.z) < 15) {
+  if ((killer !== null || weapon === 'barrel' || vehKindOf(weapon ?? undefined)) && lastBoom && performance.now() - lastBoom.at < 300 && Math.hypot(vp.x - lastBoom.x, vp.z - lastBoom.z) < 15) {
     world.knock(victim, vp.x - lastBoom.x, vp.z - lastBoom.z, 'boom', 1);
     return;
   }
@@ -1233,6 +1239,15 @@ function handleSnap(s: Snapshot): void {
         const v = ps.vehicles.get(e.veh);
         if (v) sound.play('clang', soundAt(v.x, v.z, v.y + 0.6), 0.5);
         if (e.by === g.you) hud.hitMarker('limb');
+        break;
+      }
+      case 'barrelBoom': {
+        // 가스통 폭발 (S2 — 연출은 S4): 지도에서 빼서 몸 충돌 예측을 서버와 맞춘다
+        const b = g.barrels[e.id];
+        if (b) removeBarrel(g.map, b);
+        lastBoom = { x: e.x, z: e.z, at: performance.now() };
+        world?.explode(e.x, e.y, e.z);
+        sound.play('boom', soundAt(e.x, e.z, e.y));
         break;
       }
       case 'vehBoom':

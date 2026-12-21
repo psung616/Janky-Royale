@@ -8,7 +8,7 @@ import { createRng, type Rng } from './rng.ts';
 import { addBuilding, stairFits } from './building.ts';
 import { buildHeights, rayTerrain, sampleHeight, type HeightGrid } from './heightmap.ts';
 
-export type ObstacleType = 'building' | 'crate' | 'tree' | 'rock';
+export type ObstacleType = 'building' | 'crate' | 'tree' | 'rock' | 'barrel';
 /** 건물 조각의 역할 (렌더링용) */
 /** cap: 경사 지붕 속을 채우는 계단식 덮개(보이지 않음) · roofbox: 옥상 기계실·물탱크 */
 export type PieceKind = 'wall' | 'slab' | 'roof' | 'parapet' | 'stair' | 'cap' | 'roofbox';
@@ -24,6 +24,8 @@ interface ObstacleBase {
   style: number;
   /** 건물 조각이면 건물 번호 */
   b?: number;
+  /** 터지는 가스통이면 통 번호 (gas_barrels.ts — 터지면 격자에서 빠진다) */
+  barrel?: number;
   part?: PieceKind;
 }
 
@@ -112,6 +114,25 @@ function insert(map: MapData, o: Obstacle): void {
   const idx = map.obstacles.push(o) - 1;
   const [c0, r0, c1, r1] = cellRange(map, ...bbox(o));
   for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) map.cells[r * map.cols + c]!.push(idx);
+}
+
+/** 생성 뒤에 장애물을 더한다 (가스통 — 지도 난수와 무관). 인덱스를 돌려준다 */
+export function addObstacle(map: MapData, o: Obstacle): number {
+  insert(map, o);
+  return map.obstacles.length - 1;
+}
+
+/** 장애물을 격자에서 뺀다 (터진 가스통 — 배열 자리는 남겨 인덱스가 그대로). 몸·총알·시야 검사에서 모두 사라진다 */
+export function removeObstacle(map: MapData, idx: number): void {
+  const o = map.obstacles[idx];
+  if (!o) return;
+  const [c0, r0, c1, r1] = cellRange(map, ...bbox(o));
+  for (let r = r0; r <= r1; r++)
+    for (let c = c0; c <= c1; c++) {
+      const cell = map.cells[r * map.cols + c]!;
+      const k = cell.indexOf(idx);
+      if (k >= 0) cell.splice(k, 1);
+    }
 }
 
 /** 영역이 걸치는 격자 칸의 장애물 인덱스(중복 없음, 칸 단위라 넉넉하다). */

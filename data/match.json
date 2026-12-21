@@ -17,7 +17,8 @@
     "gear": true,
     "supplyDrop": true,
     "terrain": true,
-    "vehicles": true
+    "vehicles": true,
+    "barrels": false
   },
   "audio": {
     "bgm": {
@@ -300,6 +301,21 @@
         "dps": 15
       }
     ]
+  },
+  "barrels": {
+    "count": 40,
+    "clusterMax": 3,
+    "r": 0.35,
+    "h": 1.0,
+    "hp": 80,
+    "bulletMul": 0.5,
+    "radius": 6,
+    "damage": 70,
+    "vehicleMul": 1.5,
+    "chainMul": 2,
+    "townWeight": { "industrial": 3, "city": 1, "village": 1 },
+    "ring": [0.4, 1.1],
+    "clearM": 1.5
   },
   "vehicles": {
     "count": 10,

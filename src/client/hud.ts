@@ -182,7 +182,7 @@ export class Hud {
       g.fillRect(P(b.x - b.hw), P(b.z - b.hd), b.hw * 2 * s, b.hd * 2 * s);
     }
     for (const o of map.obstacles) {
-      if (o.type === 'building' || o.shape === 'ramp') continue;
+      if (o.type === 'building' || o.type === 'barrel' || o.shape === 'ramp') continue;
       if (o.shape === 'box') {
         g.fillStyle = '#8a6a3a';
         g.fillRect(P(o.x - o.hw), P(o.z - o.hd), o.hw * 2 * s, o.hd * 2 * s);

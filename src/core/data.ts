@@ -3,6 +3,7 @@
  * 브라우저(Vite)와 서버(Node) 모두 import attributes 로 같은 파일을 읽는다.
  */
 import type { VehiclesConfig } from './vehicle.ts';
+import type { BarrelsConfig } from './gas_barrels.ts';
 import matchJson from '../../data/match.json' with { type: 'json' };
 import itemsJson from '../../data/items.json' with { type: 'json' };
 import botsJson from '../../data/bots.json' with { type: 'json' };
@@ -125,7 +126,9 @@ export interface MatchConfig {
   lagComp?: { maxRewindSec: number; interpSec: number; slackSec: number; historySec: number; interpMaxSec?: number };
   /** 단계별 기능 스위치 (gear_design.md §10.2) — 덜 된 기능은 꺼 둔다 */
   /** 단계별 기능 스위치 (gear_design §10.2). gear = 병맛 장비 B 단계(RC-062: 특성·꾸러미·총 옆 탄약·탄약 자동 줍기) */
-  features?: { postures?: boolean; gear?: boolean; supplyDrop?: boolean; terrain?: boolean; vehicles?: boolean };
+  features?: { postures?: boolean; gear?: boolean; supplyDrop?: boolean; terrain?: boolean; vehicles?: boolean; barrels?: boolean };
+  /** 터지는 가스통 (병맛 업그레이드 S2, 스위치 features.barrels) — 화면도 같은 시드로 배치하므로 재배포 범위 */
+  barrels?: BarrelsConfig;
   /** 병맛 차량 (RC-085, 스위치 features.vehicles) */
   vehicles?: VehiclesConfig;
   /** UFO 보급상자 (RC-072, gear_design §11 — 서버만 읽음, 화면은 ufo 사건의 시각으로 그린다) */
@@ -407,6 +410,13 @@ export function validateData(d: GameData): string[] {
     if (!(pair(ter.mountains) && pair(ter.mountainHeightM) && pair(ter.mountainRadiusM) && ter.mountainRadiusM[0] > 0)) errors.push('match.map.terrain: 산 범위 [최소, 최대]');
     if (!(ter.buildingFlatten >= 0 && ter.buildingFlatten <= 1 && ter.buildingPadM > 0)) errors.push('match.map.terrain: buildingFlatten 0~1, buildingPadM 0 초과');
     if (!(ter.townFlatten >= 0 && ter.townFlatten <= 1 && ter.uphillSlow >= 0 && ter.minUphillMul > 0 && ter.minUphillMul <= 1)) errors.push('match.map.terrain: townFlatten 0~1, uphillSlow ≥ 0, minUphillMul 0~1');
+  }
+  const bc = d.match.barrels;
+  if (bc) {
+    if (!(Number.isInteger(bc.count) && bc.count >= 0 && bc.count <= 300 && Number.isInteger(bc.clusterMax) && bc.clusterMax >= 1 && bc.clusterMax <= 6)) errors.push('match.barrels: count 0~300 정수, clusterMax 1~6 정수');
+    if (!(bc.r > 0 && bc.r <= 1 && bc.h > 0 && bc.h <= 2 && bc.hp > 0 && bc.bulletMul >= 0)) errors.push('match.barrels: r 0~1, h 0~2, hp 0 초과, bulletMul 0 이상');
+    if (!(bc.radius > 0 && bc.radius <= 20 && bc.damage >= 0 && bc.vehicleMul >= 0 && bc.chainMul >= 0)) errors.push('match.barrels: radius 0~20, damage·vehicleMul·chainMul 0 이상');
+    if (!(bc.ring[0] >= 0 && bc.ring[1] >= bc.ring[0] && bc.clearM >= 0)) errors.push('match.barrels.ring: [최소, 최대], clearM 0 이상');
   }
   const vc = d.match.vehicles;
   if (vc) {
