@@ -23,6 +23,9 @@ export interface Body {
   burstCd?: number;
   mvx?: number;
   mvz?: number;
+  /** 폭발에 날아가는 수평 속도(m/s, S3) — 공중에선 그대로, 땅에선 launchFriction 으로 줄고 벽에 막히면 0 */
+  kvx?: number;
+  kvz?: number;
 }
 
 /** 한 번에 이만큼(m)보다 멀리 가면 나눠서 충돌 검사 — 빠른 신발이 얇은 벽을 뚫지 않게 (§5.2) */
@@ -164,12 +167,37 @@ export function stepBody(b: Body, intent: MoveIntent, map: MapData, cfg: MatchCo
     b.mvx = vx;
     b.mvz = vz;
   }
+  // 폭발에 날아감 (S3): 걷는 속도에 더한다
+  const kvx = b.kvx ?? 0;
+  const kvz = b.kvz ?? 0;
+  const launched = kvx !== 0 || kvz !== 0;
+  if (launched) {
+    // 날아가는 동안(공중) 걷는 입력은 조금만 먹는다 — 걷기만 해도 날아가는 거리가 반으로 줄지 않게
+    if ((b.vy ?? 0) !== 0) {
+      const ac = cfg.launchAirControl ?? 0.3;
+      vx *= ac;
+      vz *= ac;
+    }
+    vx += kvx;
+    vz += kvz;
+  }
   const dist = Math.hypot(vx, vz) * dt;
   const n = Math.max(1, Math.ceil(dist / MAX_SUBSTEP_M));
+  const sx = b.x;
+  const sz = b.z;
   for (let i = 0; i < n; i++) {
     const p = resolveCollision(map, b.x + (vx * dt) / n, b.z + (vz * dt) / n, b.alt, dims);
     b.x = p.x;
     b.z = p.z;
+  }
+  if (launched) {
+    // 벽에 막힘: 날아가는 쪽으로 '가려던 곳'보다 절반 넘게 덜 갔으면 멈춤 (걷는 속도와 상관없이 — 벽에 붙어 미끄러지지 않게)
+    const ks = Math.hypot(kvx, kvz);
+    const short = ((sx + vx * dt - b.x) * kvx + (sz + vz * dt - b.z) * kvz) / ks;
+    if (short > ks * dt * 0.5) {
+      b.kvx = 0;
+      b.kvz = 0;
+    }
   }
   let vy = b.vy ?? 0;
   if (vy === 0) {
@@ -177,7 +205,10 @@ export function stepBody(b: Body, intent: MoveIntent, map: MapData, cfg: MatchCo
     const floor = groundHeight(map, b.x, b.z, cfg.radius, b.alt, cfg.stepHeight);
     if (floor >= b.alt - cfg.stepHeight) {
       b.alt = floor;
-      if (!intent.jump || pose !== POSE_STAND) return false;
+      if (!intent.jump || pose !== POSE_STAND) {
+        slowLaunch(b, cfg, dt);
+        return false;
+      }
       // 점프 높이 ×jumpMul (중력 구독 해지 5·날개 2) → 속도는 √배
       vy = cfg.jumpSpeed * Math.sqrt(intent.jumpMul ?? 1);
     }
@@ -198,5 +229,18 @@ export function stepBody(b: Body, intent: MoveIntent, map: MapData, cfg: MatchCo
     } else b.alt = next;
   }
   b.vy = vy;
+  if (vy === 0) slowLaunch(b, cfg, dt);
   return false;
+}
+
+/** 땅에 닿아 있으면 날아가는 속도가 빠르게 줄어든다 (S3) */
+function slowLaunch(b: Body, cfg: MatchConfig['player'], dt: number): void {
+  if ((b.kvx ?? 0) === 0 && (b.kvz ?? 0) === 0) return;
+  const f = Math.exp(-(cfg.launchFriction ?? 8) * dt);
+  b.kvx = (b.kvx ?? 0) * f;
+  b.kvz = (b.kvz ?? 0) * f;
+  if (Math.hypot(b.kvx, b.kvz) < 0.5) {
+    b.kvx = 0;
+    b.kvz = 0;
+  }
 }

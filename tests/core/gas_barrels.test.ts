@@ -80,6 +80,7 @@ describe('터지는 가스통 (S2)', () => {
   it('값은 재배포 범위 (화면도 같은 시드로 배치)', () => {
     expect(scopeOf('match', ['barrels', 'count'])).toBe('deploy');
     expect(scopeOf('match', ['features', 'barrels'])).toBe('deploy');
+    expect(scopeOf('match', ['player', 'launchFriction'])).toBe('deploy'); // 화면 이동 예측도 씀
     expect(validateData(dataWith(true))).toEqual([]);
   });
 
@@ -165,5 +166,66 @@ describe('터지는 가스통 (S2)', () => {
     b.hp = 1;
     shootAt(m, me, 0, 10);
     expect(foe.hp).toBe(100);
+  });
+});
+
+describe('크게 날리기 (S3)', () => {
+  const step = (m: Match, n: number) => { for (let i = 0; i < n; i++) stepMatch(m, dt); };
+
+  it('폭발 가까이 있던 사람은 반대쪽으로 높이 날아가 멀리 떨어진다', () => {
+    const { m, me, foe, put } = setup();
+    const b = put(0, 10);
+    foe.x = 0; foe.z = 11.5; foe.hp = 1000;
+    b.hp = 1;
+    shootAt(m, me, 0, 10);
+    expect(foe.vy).toBeGreaterThan(5);
+    expect(foe.kvz).toBeGreaterThan(5);
+    let top = 0;
+    for (let i = 0; i < 120; i++) { stepMatch(m, dt); top = Math.max(top, foe.alt); }
+    expect(top).toBeGreaterThan(2);
+    expect(foe.z - 11.5).toBeGreaterThan(8);
+    expect(foe.alt).toBe(0);
+    expect(foe.kvx ?? 0).toBe(0);
+    expect(foe.kvz ?? 0).toBe(0);
+  });
+
+  it('통 쪽으로 달리던 사람도 날아간다 (걷는 입력이 날림을 지우지 않음)', () => {
+    const { m, me, foe, put } = setup();
+    const b = put(0, 10);
+    foe.x = 0; foe.z = 11.5; foe.hp = 1000; foe.slot = 2;
+    foe.input = { seq: 1, mx: 0, mz: -1, yaw: Math.PI, pitch: 0, fire: false, sprint: true };
+    b.hp = 1;
+    shootAt(m, me, 0, 10);
+    expect(foe.kvz).toBeGreaterThan(5);
+    let far = 0;
+    for (let i = 0; i < 90; i++) { stepMatch(m, dt); far = Math.max(far, foe.z - 11.5); }
+    expect(far).toBeGreaterThan(10); // 달리는 반대 입력이 있어도 (공중 조작 ×0.3)
+  });
+
+  it('벽을 뚫지 않는다', () => {
+    const { m, me, foe, put } = setup();
+    const b = put(0, 10);
+    foe.x = 0; foe.z = 11.5; foe.hp = 1000;
+    addObstacle(m.map, { type: 'building', shape: 'box', x: 0, z: 14, hw: 5, hd: 0.2, y0: 0, h: 30, style: 0 });
+    b.hp = 1;
+    shootAt(m, me, 0, 10);
+    step(m, 120);
+    expect(foe.z).toBeLessThan(14 - 0.2);
+  });
+
+  it('착지 보호 중이거나 반경 밖이면 안 날아간다', () => {
+    const { m, me, foe, put } = setup();
+    const b = put(0, 10);
+    foe.x = 0; foe.z = 11.5;
+    foe.protectUntil = m.time + 5;
+    b.hp = 1;
+    shootAt(m, me, 0, 10);
+    expect(foe.kvz ?? 0).toBe(0);
+    const s = setup();
+    const b2 = s.put(0, 10);
+    s.foe.x = 0; s.foe.z = 10 + s.m.data.match.barrels!.radius + 1;
+    b2.hp = 1;
+    shootAt(s.m, s.me, 0, 10);
+    expect(s.foe.kvz ?? 0).toBe(0);
   });
 });

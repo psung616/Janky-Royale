@@ -216,6 +216,10 @@ export interface MatchConfig {
     pickupHeight: number;
     /** 착지 보호 시간 (초, RC-125) — 0 이면 끔. 쏘거나 휘두르면 바로 끝 */
     landProtectSec?: number;
+    /** 폭발에 날아간 뒤 땅에서 멈추는 빠르기(초당, S3) — 클수록 덜 미끄러짐 */
+    launchFriction?: number;
+    /** 날아가는 동안 걷는 입력 배율 0~1 (S3) */
+    launchAirControl?: number;
     meleeHeight: number;
   };
   /** firstRevealSec: 경기 시작 후 첫 안전 구역을 알려 주기까지(초). 그 전엔 스냅숏에 목표를 숨긴다 */
@@ -379,6 +383,10 @@ export function validateData(d: GameData): string[] {
   if (ec && !(ec.untilSec >= 0 && ec.viewRangeMul > 0 && ec.viewRangeMul <= 1 && (ec.aimErrorMul ?? 1) >= 1 && (ec.reactionMul ?? 1) >= 1 && (ec.unarmedRangeM ?? 0) >= 0 && (ec.rampSec ?? 0) >= 0 && (ec.retaliateSec ?? 0) >= 0)) errors.push('bots.earlyCalm: untilSec ≥ 0, viewRangeMul 0~1, 배율 ≥ 1, unarmedRangeM ≥ 0, rampSec ≥ 0, retaliateSec ≥ 0');
   const lps = d.match.player.landProtectSec;
   if (lps !== undefined && !(typeof lps === 'number' && lps >= 0 && lps <= 15)) errors.push('match.player.landProtectSec: 0~15');
+  const lf = d.match.player.launchFriction;
+  if (lf !== undefined && !(lf > 0 && lf <= 50)) errors.push('match.player.launchFriction: 0 초과 50 이하');
+  const lac = d.match.player.launchAirControl;
+  if (lac !== undefined && !(lac >= 0 && lac <= 1)) errors.push('match.player.launchAirControl: 0~1');
   const lc = d.match.lagComp;
   if (lc && !(lc.maxRewindSec >= 0 && lc.interpSec >= 0 && lc.slackSec >= 0 && lc.historySec >= lc.maxRewindSec)) errors.push('match.lagComp: 0 이상, historySec ≥ maxRewindSec');
   if (lc?.interpMaxSec !== undefined && !(lc.interpMaxSec >= lc.interpSec && lc.interpMaxSec <= 1)) errors.push('match.lagComp.interpMaxSec: interpSec 이상 1 이하');
@@ -415,7 +423,7 @@ export function validateData(d: GameData): string[] {
   if (bc) {
     if (!(Number.isInteger(bc.count) && bc.count >= 0 && bc.count <= 300 && Number.isInteger(bc.clusterMax) && bc.clusterMax >= 1 && bc.clusterMax <= 6)) errors.push('match.barrels: count 0~300 정수, clusterMax 1~6 정수');
     if (!(bc.r > 0 && bc.r <= 1 && bc.h > 0 && bc.h <= 2 && bc.hp > 0 && bc.bulletMul >= 0)) errors.push('match.barrels: r 0~1, h 0~2, hp 0 초과, bulletMul 0 이상');
-    if (!(bc.radius > 0 && bc.radius <= 20 && bc.damage >= 0 && bc.vehicleMul >= 0 && bc.chainMul >= 0)) errors.push('match.barrels: radius 0~20, damage·vehicleMul·chainMul 0 이상');
+    if (!(bc.radius > 0 && bc.radius <= 20 && bc.damage >= 0 && bc.vehicleMul >= 0 && bc.chainMul >= 0 && bc.launchUp >= 0 && bc.launchUp <= 30 && bc.launchSpeed >= 0 && bc.launchSpeed <= 40)) errors.push('match.barrels: radius 0~20, damage·vehicleMul·chainMul 0 이상, launchUp 0~30, launchSpeed 0~40');
     if (!(bc.ring[0] >= 0 && bc.ring[1] >= bc.ring[0] && bc.clearM >= 0)) errors.push('match.barrels.ring: [최소, 최대], clearM 0 이상');
   }
   const vc = d.match.vehicles;

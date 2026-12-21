@@ -256,6 +256,8 @@
     "fallSpeed": 14,
     "pickupHeight": 1.2,
     "landProtectSec": 5,
+    "launchFriction": 8,
+    "launchAirControl": 0.3,
     "meleeHeight": 1.2,
     "jumpSpeed": 6.2,
     "gravity": 20
@@ -313,6 +315,8 @@
     "damage": 70,
     "vehicleMul": 1.5,
     "chainMul": 2,
+    "launchUp": 6,
+    "launchSpeed": 15,
     "townWeight": { "industrial": 3, "city": 1, "village": 1 },
     "ring": [0.4, 1.1],
     "clearM": 1.5

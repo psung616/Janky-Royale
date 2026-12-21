@@ -1284,6 +1284,7 @@ function handleSnap(s: Snapshot): void {
       // 신발 상태 (RC-065): 폭주 남은 시간·재충전·미끄러지는 속도도 서버 값에서 다시 예측
       if (s.me.burst) [body.burstLeft, body.burstCd] = s.me.burst;
       if (s.me.mv) [body.mvx, body.mvz] = s.me.mv;
+      if (s.me.kv) [body.kvx, body.kvz] = s.me.kv; // 폭발에 날아가는 중 (S3)
       g.pending = g.pending.filter((p) => p.seq > s.me!.ack);
       // 자세 보정 (RC-054): 확인 안 된 입력이 없으면 서버 자세, 있으면 그 마지막 예측 자세
       myPose = g.pending.at(-1)?.pose ?? s.me.pose ?? 0;

@@ -153,6 +153,9 @@ export interface Player {
   /** 미끄러지는 신발의 실제 속도 (stepBody 가 씀, 없으면 바로 멈춤) */
   mvx?: number;
   mvz?: number;
+  /** 폭발에 날아가는 수평 속도 (S3, stepBody 가 씀) */
+  kvx?: number;
+  kvz?: number;
   /** 지금 자세 (RC-054): 0 서기 · 1 앉기 · 2 엎드리기 */
   pose: Pose;
   /** 지금 사격 방식 (RC-103, 땅에서 걸어 다닐 때만 — 차·공중이면 0) */
@@ -1509,6 +1512,8 @@ function teleportSafe(m: Match, p: Player): void {
     p.z = zz;
     p.alt = groundHeight(m.map, x, zz, 0.2, terrainAt(m.map, x, zz), r);
     p.vy = 0;
+    p.kvx = 0; // 날아가던 속도도 (S3)
+    p.kvz = 0;
     m.events.push({ e: 'gearFx', id: p.id, fx: 'teleport' });
     return;
   }
@@ -1949,6 +1954,8 @@ function tryEnterVehicle(m: Match, p: Player): boolean {
   p.vehicle = best.id;
   p.seat = seat;
   p.vy = 0;
+  p.kvx = 0; // 날아가던 속도도 (S3)
+  p.kvz = 0;
   p.pickLeft = 0;
   p.pickItem = -1;
   if (seat === 0) {
@@ -1969,6 +1976,8 @@ function leaveVehicle(m: Match, p: Player, place: boolean): void {
   p.seat = 0;
   p.pose = POSE_STAND;
   p.vy = 0;
+  p.kvx = 0; // 날아가던 속도도 (S3)
+  p.kvz = 0;
   if (!v) return;
   if (v.seats[seat] === p.id) v.seats[seat] = null;
   m.events.push({ e: 'vehExit', id: p.id, veh: v.id });
@@ -2003,6 +2012,8 @@ function placeRider(m: Match, v: Vehicle, k: VehicleKindConfig, p: Player): void
   p.z = q.z;
   p.alt = q.alt;
   p.vy = 0;
+  p.kvx = 0; // 날아가던 속도도 (S3)
+  p.kvz = 0;
 }
 
 /** 이 자리에서 이 총을 쏠 수 있는가: 운전자 못 쏨, 동승자는 passengerGuns 만 */
@@ -2060,6 +2071,25 @@ function explodeVehicle(m: Match, v: Vehicle): void {
   }
 }
 
+/**
+ * 크게 날리기 (S3, 사용자 선택): 땅 위 살아 있는 사람을 폭발 반대쪽으로 띄워 날린다 (세기 k = 1 − 거리/반경).
+ * 높이 launchUp·수평 launchSpeed 에 비례, 벽은 stepBody 가 막음, 떨어지는 피해 없음. 차에 탄 사람·착지 보호 중(사람이 일으킨 폭발)은 안 날아감
+ */
+function launch(m: Match, o: Player, cx: number, cz: number, k: number, by: Player | null): void {
+  const bc = m.data.match.barrels!;
+  if (o.life !== 'ground' || o.vehicle !== null || k <= 0) return;
+  if (by && isProtected(m, o)) return;
+  if (bc.launchUp <= 0 && bc.launchSpeed <= 0) return;
+  const d = Math.hypot(o.x - cx, o.z - cz);
+  // 바로 위에 있으면 방향이 없으니 몸이 보는 반대쪽
+  const ux = d > 0.05 ? (o.x - cx) / d : -Math.sin(o.yaw);
+  const uz = d > 0.05 ? (o.z - cz) / d : -Math.cos(o.yaw);
+  const g = m.data.match.player.gravity;
+  o.vy = Math.max(o.vy ?? 0, Math.sqrt(2 * g * bc.launchUp * k));
+  o.kvx = (o.kvx ?? 0) + ux * bc.launchSpeed * k;
+  o.kvz = (o.kvz ?? 0) + uz * bc.launchSpeed * k;
+}
+
 /** 가스통에 피해 (S2). 체력이 다하면 폭발 — 쏜 사람이 처치자 */
 function damageBarrel(m: Match, b: Barrel, dmg: number, by: Player | null): void {
   if (!b.alive || b.hp <= 0 || dmg <= 0) return;
@@ -2085,7 +2115,9 @@ function explodeBarrels(m: Match, first: Barrel, by: Player | null): void {
       const d = Math.hypot(o.x - b.x, o.z - b.z, o.alt + 0.9 - cy);
       if (d >= bc.radius) continue;
       if (!hasLineOfSight(m.map, b.x, cy, b.z, o.x, o.alt + 0.9, o.z)) continue;
-      applyDamage(m, o, bc.damage * (1 - d / bc.radius), by, 'barrel', false);
+      const k = 1 - d / bc.radius;
+      applyDamage(m, o, bc.damage * k, by, 'barrel', false);
+      launch(m, o, b.x, b.z, k, by);
     }
     for (const v of [...m.vehicles]) {
       const d = Math.hypot(v.x - b.x, v.z - b.z, v.y - cy);

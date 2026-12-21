@@ -23,6 +23,9 @@ export interface BarrelsConfig {
   chainMul: number;
   /** 마을 종류별 뽑힐 무게 */
   townWeight: Partial<Record<TownKind, number>>;
+  /** 폭발 한가운데에서 날아가는 높이(m)·수평 속도(m/s) — 멀수록 줄어듦 (S3 크게 날리기, 0 이면 안 날림) */
+  launchUp: number;
+  launchSpeed: number;
   /** 마을 가운데에서 반지름 × [최소, 최대] */
   ring: [number, number];
   /** 건물·문 앞·바닥 아이템에서 이만큼(m) 떨어진 곳에만 (실내·출입구를 막지 않게) */

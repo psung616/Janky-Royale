@@ -113,6 +113,8 @@ export interface SelfState {
   shoeRoll?: number;
   burst?: [number, number];
   mv?: [number, number];
+  /** 폭발에 날아가는 수평 속도 (S3) — 있을 때만 */
+  kv?: [number, number];
   slot: number;
   ammo: Record<AmmoType, number>;
   /** 회복 아이템 개수 — 키는 items.heals id 또는 병맛 회복 특성 id (E 단계) */
@@ -316,6 +318,7 @@ export function selfState(p: Player, ack: number, m?: Match): SelfState {
     pick: r2(Math.max(0, p.pickLeft)),
     kills: p.kills,
     vy: r2(p.vy),
+    ...((p.kvx ?? 0) !== 0 || (p.kvz ?? 0) !== 0 ? { kv: [r2(p.kvx ?? 0), r2(p.kvz ?? 0)] as [number, number] } : {}),
     pose: p.pose,
   };
 }
