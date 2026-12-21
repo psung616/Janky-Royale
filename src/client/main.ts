@@ -831,6 +831,7 @@ function renderLobby(): void {
 
 function showDeath(): void {
   if (!game) return;
+  leaveConfirmOpen = false; // 메뉴를 연 채 탈락하면 메뉴는 탈락 화면으로 바뀜
   const placement = (game.snaps.at(-1)?.alive ?? 0) + 1;
   overlay.hidden = false;
   overlay.innerHTML = `
@@ -987,6 +988,7 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
   useSplash(false);
   screen = 'game';
   prevMyLife = undefined;
+  leaveConfirmOpen = false; // 메뉴를 연 채 연결이 끊겼다 다시 들어와도 Esc 메뉴·나가기 버튼·조준 보조가 막히지 않게 (RC-122)
   // 셰이더 미리 컴파일 (RC-119): 첫 그리기에서 한꺼번에 하면 몇 초 멈춤. 끝나면(최대 4초) 준비 화면을 걷는다
   const g = game;
   const warmDone = () => {
@@ -1385,6 +1387,11 @@ input.onKey((code) => {
     bag.setOpen(false);
     return;
   }
+  // 메뉴가 열려 있으면 Esc 는 '계속하기' (RC-122)
+  if (code === 'Escape' && leaveConfirmOpen) {
+    document.getElementById('leave-no')?.click();
+    return;
+  }
   if (code === 'Escape') openLeaveConfirm();
   if (code === 'KeyM') hud.toggleBigMap();
   if (world && (code === cameraSettings.shoulderKey || code === cameraSettings.shoulderRightKey || code === SHOULDER_TOGGLE)) {
@@ -1438,18 +1445,19 @@ function exitToMenu(): void {
 function openLeaveConfirm(): void {
   const g = game;
   if (!g || g.ended || leaveConfirmOpen) return;
+  // 메뉴 (RC-122): 살아 있든 관전 중(탈락·관전자)이든 같은 메뉴 — 예전엔 관전 중 Esc 가 바로 대기실로 나갔다.
+  // 온라인 경기라 멈추지 않는다는 것을 알린다
   const alive = g.you !== null && g.body?.life !== 'dead';
-  if (!alive) return leaveGame();
   leaveConfirmOpen = true;
   if (document.pointerLockElement) document.exitPointerLock();
   overlay.hidden = false;
   overlay.innerHTML = `
-    <div class="panel">
-      <h2>게임에서 나갈까요?</h2>
-      <p class="sub">지금 나가면 탈락 처리되고 대기실로 돌아갑니다.<br />플레이어가 모두 나가거나 탈락하면 경기가 끝납니다.</p>
+    <div class="panel game-menu">
+      <h2>${alive ? '메뉴' : '메뉴 · 관전 중'}</h2>
+      <p class="sub">${alive ? '경기는 멈추지 않고 계속 진행됩니다 · 나가면 탈락 처리되고 대기실로 돌아갑니다' : '경기는 계속 진행됩니다 · 나가면 대기실로 돌아갑니다'}</p>
       <div class="row">
-        <button id="leave-yes" class="primary danger">나가기</button>
-        <button id="leave-no" class="primary">계속하기</button>
+        <button id="leave-no" class="primary">${alive ? '계속하기' : '계속 관전'}</button>
+        <button id="leave-yes" class="primary danger">${alive ? '나가기' : '대기실로 나가기'}</button>
       </div>
       <div class="settings-box">${settingsTabsHtml({ sensKind: isTouch ? 'touch' : 'mouse', cards: false })}</div>
     </div>`;
@@ -1457,7 +1465,8 @@ function openLeaveConfirm(): void {
   $('leave-yes').onclick = () => leaveGame();
   $('leave-no').onclick = () => {
     leaveConfirmOpen = false;
-    if (game && !game.ended && !game.deathShown) {
+    if (game && !game.ended && game.deathShown) showDeath(); // 탈락 화면으로 돌아감
+    else if (game && !game.ended) {
       // 아직 준비 중(RC-119)이면 준비 화면으로 돌아감 — 그리지 않는 동안 멈춘 화면이 보이지 않게
       overlay.hidden = game.warming === false;
       overlay.innerHTML = game.warming === false ? '' : MATCH_LOADING_HTML;
