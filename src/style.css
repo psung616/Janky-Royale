@@ -1056,3 +1056,15 @@ body:not(.gear-on) #touch .t-bag { display: none; }
 
 /* 준비 버튼 누른 직후 (RC-121) */
 .panel.lobby #ready.pending { opacity: .8; cursor: progress; }
+
+/* ---- RC-123 두 번째 플레이 리뷰: 피격·자기장 표시, 안전 구역 화살표, 배너 축소, 결과 내 줄 ---- */
+#hitdir i { border-width: 10px; border-top-color: rgba(255,60,40,.95); filter: drop-shadow(0 0 10px rgba(255,0,0,.75)); }
+#zone-hurt { position: absolute; inset: 0; pointer-events: none; opacity: 0; }
+#zone-hurt.on { animation: zone-hurt 1s ease-out; }
+#zone-hurt b { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); font-size: 14px; font-weight: 800; color: #e3c6ff; text-shadow: 0 1px 3px #000; }
+@keyframes zone-hurt { 0% { opacity: 1; box-shadow: inset 0 0 90px 24px rgba(150,70,255,.55); } 100% { opacity: 0; box-shadow: inset 0 0 90px 24px rgba(150,70,255,0); } }
+#outside-warn { display: flex; align-items: center; gap: 8px; font-size: 14px; padding: 4px 12px; animation: none; background: rgba(40,110,255,.62); }
+#outside-warn[hidden] { display: none; }
+#outside-warn .zarrow { font-style: normal; font-size: 20px; line-height: 1; display: inline-block; }
+body.in-game .toast { top: 96px; font-size: 13px; padding: 6px 12px; border-radius: 9px; max-width: min(80vw, 460px); text-align: center; }
+.panel.results tr.gap td { color: rgba(255,255,255,.4); padding: 0; line-height: 1; }

@@ -312,6 +312,9 @@ let screen: 'title' | 'lobby' | 'loading' | 'game' = 'title';
 let startSeq = 0;
 /** 지난 프레임의 내 상태 (RC-119: 수송기 → 낙하로 바뀌는 순간 탑승 안내를 지움) */
 let prevMyLife: string | undefined;
+/** 피해 원인 구분 (RC-123): 마지막으로 총·근접에 맞은 시각, 지난 프레임 내 체력 */
+let lastShotHurtAt = 0;
+let prevHpSeen: number | null = null;
 let lastFrame = performance.now();
 let viewMode: ViewMode = localStorage.getItem(VIEW_KEY) === 'first' ? 'first' : 'third';
 let myMoveSpeed = 0;
@@ -859,6 +862,11 @@ function showResults(winner: number | null, rows: ResultRow[], reason: EndReason
   const won = mine && winner === mine.id;
   if (won) sound.play('win');
   const winnerName = winner ? (game.roster.get(winner)?.name ?? '?') : '없음';
+  // 표는 10위까지 + 내가 그 밖이면 '…' 뒤에 내 줄 (RC-123 — 47위면 내 줄이 안 보였음)
+  const top = rows.slice(0, 10);
+  const mineBelow = !!mine && !top.includes(mine);
+  const rowHtml = (r: ResultRow) =>
+    `<tr class="${r.id === game!.you ? 'me' : ''}">${humansOut && r.placement === 1 ? '<td class="survived">생존</td>' : `<td>#${r.placement}</td>`}<td>${r.bot ? '' : deviceIcon(game!.roster.get(r.id)?.client)}${escapeHtml(r.name)}${r.bot ? '' : ' <small>플레이어</small>'}</td><td>${r.kills}</td><td>${r.damage}</td></tr>`;
   overlay.hidden = false;
   overlay.innerHTML = `
     <div class="panel results${won ? ' won' : ''}">
@@ -867,15 +875,19 @@ function showResults(winner: number | null, rows: ResultRow[], reason: EndReason
       ${won && mine ? `<div class="win-cards"><div><b>#1</b><span>순위 / ${rows.length}</span></div><div><b>${mine.kills}</b><span>처치</span></div><div><b>${mine.damage}</b><span>피해량</span></div></div>` : ''}
       <table>
         <tr><th>순위</th><th>이름</th><th>처치</th><th>피해량</th></tr>
-        ${rows
-          .slice(0, 10)
-          .map((r) => `<tr class="${r.id === game!.you ? 'me' : ''}">${humansOut && r.placement === 1 ? '<td class="survived">생존</td>' : `<td>#${r.placement}</td>`}<td>${r.bot ? '' : deviceIcon(game!.roster.get(r.id)?.client)}${escapeHtml(r.name)}${r.bot ? '' : ' <small>플레이어</small>'}</td><td>${r.kills}</td><td>${r.damage}</td></tr>`)
-          .join('')}
+        ${top.map(rowHtml).join('')}
+        ${mineBelow ? `<tr class="gap"><td colspan="4">…</td></tr>${rowHtml(mine!)}` : ''}
       </table>
       <p class="sub">${DATA.match.postMatchSec}초 뒤 대기실로 돌아갑니다</p>
-      <div class="row"><button id="res-exit" class="primary">나가기</button></div>
+      <div class="row"><button id="res-again" class="primary">다시 하기</button><button id="res-exit" class="primary ghost">${authProfile() ? '메인으로' : '첫 화면으로'}</button></div>
     </div>`;
   $('res-exit').onclick = () => exitToMenu();
+  // 다시 하기 (RC-123): 결과를 기다리지 않고 바로 대기실 + 준비 — 같은 방에서 다음 판
+  $('res-again').onclick = () => {
+    const friend = !!lobby?.friend;
+    leaveGame();
+    if (!friend) sendReady(true); // 친구 방은 방장이 시작 — 준비 없이 대기실로
+  };
   if (document.pointerLockElement) document.exitPointerLock();
 }
 
@@ -988,6 +1000,7 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
   useSplash(false);
   screen = 'game';
   prevMyLife = undefined;
+  prevHpSeen = null;
   leaveConfirmOpen = false; // 메뉴를 연 채 연결이 끊겼다 다시 들어와도 Esc 메뉴·나가기 버튼·조준 보조가 막히지 않게 (RC-122)
   // 셰이더 미리 컴파일 (RC-119): 첫 그리기에서 한꺼번에 하면 몇 초 멈춤. 끝나면(최대 4초) 준비 화면을 걷는다
   const g = game;
@@ -1120,6 +1133,7 @@ function handleSnap(s: Snapshot): void {
           if (fxSettings.dmgNumbers && victim) hud.addDamage(victim.x, victim.alt + 2.05, victim.z, e.dmg, head);
         }
         if (e.id === g.you) {
+          lastShotHurtAt = performance.now(); // 총·근접에 맞음 — 자기장 피해와 구분 (RC-123)
           // 맞은 방향: 공격한 사람 위치 → 화면 가장자리 붉은 호
           const atk = g.snaps.at(-1)?.players.get(e.by);
           const me = viewTarget();
@@ -1368,8 +1382,9 @@ function showToast(text: string): void {
   el.className = 'toast';
   el.textContent = text;
   document.body.appendChild(el);
-  setTimeout(() => el.classList.add('out'), 4000);
-  setTimeout(() => el.remove(), 4600);
+  const life = screen === 'game' ? 2600 : 4000; // 경기 중엔 짧게 (RC-123 — 화면 위를 오래 가림)
+  setTimeout(() => el.classList.add('out'), life);
+  setTimeout(() => el.remove(), life + 600);
 }
 net.onClose = () => {
   game = null;
@@ -1799,10 +1814,8 @@ function frame(now: number): void {
   lastFrame = now;
   const g = game;
   const w = world;
-  if (touch) {
-    touch.setVisible(screen === 'game' && !!g && overlay.hidden === true);
-    document.body.classList.toggle('in-game', screen === 'game');
-  }
+  if (touch) touch.setVisible(screen === 'game' && !!g && overlay.hidden === true);
+  document.body.classList.toggle('in-game', screen === 'game'); // PC 도 (RC-123 경기 중 토스트 작게)
   if (screen !== 'game' || !g || !w) {
     sound.setLoop('engine', 0);
     sound.setLoop('wind', 0);
@@ -2003,13 +2016,18 @@ function frame(now: number): void {
   document.body.classList.toggle('heal-tint', !!me?.healRef && me.heal > 0 && effectsOf(DATA.gear, me.healRef).tintScreen);
   const myHp = g.you !== null ? (lastInterp.get(g.you)?.hp ?? latest?.players.get(g.you)?.hp ?? 0) : 0;
   const outside = !!view && myLife !== 'dead' && myLife !== 'plane' && g.you !== null && (view.x - zone.x) ** 2 + (view.z - zone.z) ** 2 > zone.r * zone.r;
+  // 자기장 피해 (RC-123): 밖에 있고 체력이 줄었는데 최근 총·근접에 맞지 않았으면 자기장 탓 — 서버가 따로 알려 주지 않음
+  if (outside && prevHpSeen !== null && myHp < prevHpSeen - 0.01 && performance.now() - lastShotHurtAt > 700) hud.zoneHurt();
+  prevHpSeen = g.you !== null ? myHp : null;
+  // 안전 구역 방향 (RC-123): 자기장 밖이면 화살표 — 현재 원의 중심 쪽
+  const zoneDir = outside && view ? { angle: hitAngle(view.x, view.z, input.yaw, zone.x, zone.z), dist: Math.hypot(view.x - zone.x, view.z - zone.z) - zone.r } : null;
   let centerMsg = '';
   if (myLife === 'plane') centerMsg = isTouch ? '점프 버튼을 눌러 뛰어내리기' : 'Space 를 눌러 뛰어내리기';
   else if (g.you === null || myLife === 'dead') centerMsg = '';
   let aliveHumans = 0;
   if (latest) for (const p of latest.players.values()) if (p.life !== 3 && !g.roster.get(p.id)?.bot) aliveHumans++;
   hud.update(
-    { hp: myHp, me, alive: latest?.alive ?? 0, aliveHumans, zoneStage: zone.stage, zoneTimer: zone.timer, outside, centerMsg, prompt, progress },
+    { hp: myHp, me, alive: latest?.alive ?? 0, aliveHumans, zoneStage: zone.stage, zoneTimer: zone.timer, outside, zoneDir, centerMsg, prompt, progress },
     dt,
   );
   // 이름표는 안내 줄을 그린 뒤에 (겹침 판단이 이번 프레임 안내 줄 기준)
@@ -2141,7 +2159,7 @@ const TAG_MAX = isTouch ? 6 : 8;
 const TAG_LOS_CHECKS = 16;
 
 function nearTags(g: GameState, view: { x: number; z: number; alt: number }, pick: Item | null): Parameters<Hud['setItemTags']>[0] {
-  const tagOf = (it: Item, isPick: boolean) => ({ id: it.id, name: itemName(it), color: itemColor(it), pick: isPick, p: world!.project(it.x, it.y + 0.75, it.z) });
+  const tagOf = (it: Item, isPick: boolean) => ({ id: it.id, name: itemName(it), color: itemColor(it), kind: it.kind, pick: isPick, p: world!.project(it.x, it.y + 0.75, it.z) });
   const out = pick ? [tagOf(pick, true)] : [];
   const cand: { it: Item; d: number }[] = [];
   const r2 = TAG_RANGE_M * TAG_RANGE_M;

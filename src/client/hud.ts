@@ -7,10 +7,16 @@ import type { Item } from '../core/match.ts';
 import { terrainAt, type MapData } from '../core/map.ts';
 import type { ClientInfo, SelfState } from '../core/protocol.ts';
 import { weaponIcon } from './hud_icons.ts';
+import { KIND_COLOR } from './item_colors.ts';
+import type { ItemKind } from '../core/match.ts';
 
 /** 킬로그 (RC-030): 최대 줄 수 · 보이는 시간 · 사라지는 시간(초) */
-export const FEED_MAX = 4;
-export const FEED_LIFE = 5;
+export const FEED_MAX = 3;
+export const FEED_LIFE = 6;
+/** 킬로그 새 줄 사이 최소 간격 (RC-123 — 쉴 새 없이 흘러 읽기 어려움). 내 처치·죽음은 바로 */
+export const FEED_GAP = 0.8;
+/** 기다리는 줄이 이보다 많으면 오래된 것부터 버림 (밀려서 한참 뒤에 뜨지 않게) */
+const FEED_QUEUE_MAX = 4;
 export const FEED_FADE = 0.6;
 /** 가운데 안내 한 줄이 보이는 시간(초) */
 export const NOTICE_LIFE = 2;
@@ -65,6 +71,8 @@ export interface HudView {
   zoneStage: number;
   zoneTimer: number;
   outside: boolean;
+  /** 자기장 밖일 때 안전 구역 방향(0 = 앞, +π/2 = 오른쪽)과 경계까지 거리 m (RC-123) */
+  zoneDir?: { angle: number; dist: number } | null;
   centerMsg: string;
   prompt: string;
   /** 0~1, 진행 중이 아니면 null */
@@ -149,6 +157,8 @@ export class Hud {
     this.map = map;
     for (const el of this.feedItems) el.el.remove();
     this.feedItems.length = 0;
+    this.feedQueue.length = 0;
+    this.feedWait = 0;
     const res = 640;
     const cv = document.createElement('canvas');
     cv.width = cv.height = res;
@@ -194,7 +204,16 @@ export class Hud {
     const zt = $('zone-info');
     zt.textContent = v.zoneStage === 0 ? `자기장 축소까지 ${fmtTime(v.zoneTimer)}` : v.zoneStage === 1 ? `자기장 축소 중 ${fmtTime(v.zoneTimer)}` : '';
     zt.classList.toggle('shrinking', v.zoneStage === 1);
-    $('outside-warn').hidden = !v.outside;
+    const ow = $('outside-warn');
+    ow.hidden = !v.outside;
+    if (v.outside && v.zoneDir) {
+      // 안전 구역 방향 화살표 (RC-123)
+      const arrow = ow.querySelector<HTMLElement>('.zarrow');
+      const txt = ow.querySelector<HTMLElement>('.ztext');
+      if (arrow) arrow.style.transform = `rotate(${v.zoneDir.angle}rad)`;
+      const t = `자기장 밖 · 안전 구역까지 ${Math.max(1, Math.round(v.zoneDir.dist))}m`;
+      if (txt && txt.textContent !== t) txt.textContent = t;
+    }
     $('center-msg').textContent = v.centerMsg;
     // 안내 줄 (RC-099): 맨 앞 '[F]' 는 키 모양 칸으로
     const pr = $('prompt');
@@ -282,6 +301,11 @@ export class Hud {
       this.notice.style.opacity = String(Math.max(0, Math.min(1, this.noticeLife / 0.4)));
       if (this.noticeLife <= 0) this.notice.hidden = true;
     }
+    this.feedWait -= dt;
+    if (this.feedWait <= 0 && this.feedQueue.length) {
+      const q = this.feedQueue.shift()!;
+      this.pushFeed(q.html, q.mine);
+    }
     for (let i = this.feedItems.length - 1; i >= 0; i--) {
       const f = this.feedItems[i]!;
       f.life -= dt;
@@ -324,8 +348,21 @@ export class Hud {
     const el = document.createElement('i');
     el.style.transform = `rotate(${angle}rad)`;
     this.hitDir.appendChild(el);
-    this.dirArcs.push({ el, life: 1.2 });
+    this.dirArcs.push({ el, life: 2 }); // RC-123: 1.2 → 2초, 굵게(CSS)
     while (this.dirArcs.length > 4) this.dirArcs.shift()!.el.remove();
+  }
+
+  /** 자기장 피해 (RC-123): 화면 테두리 보라 + '자기장 피해' 글 (총에 맞은 것과 구분). 1초에 한 번까지 */
+  private zoneHurtAt = 0;
+  zoneHurt(): void {
+    const now = performance.now();
+    if (now - this.zoneHurtAt < 1000) return;
+    this.zoneHurtAt = now;
+    const z = $('zone-hurt');
+    z.hidden = false;
+    z.classList.remove('on');
+    void z.offsetWidth; // 애니메이션 다시
+    z.classList.add('on');
   }
 
   /** 맞힌 사람 머리 위 데미지 숫자 (설정에서 켰을 때만, 최대 8개) */
@@ -350,7 +387,7 @@ export class Hud {
    * 안내 줄 아래로 쌓고, 그래도 안 되면 숨긴다.
    * tags 는 줍기 대상 → 가까운 순서로
    */
-  setItemTags(tags: { id: number; name: string; color: string | null; pick: boolean; p: { x: number; y: number; on: boolean } }[]): void {
+  setItemTags(tags: { id: number; name: string; color: string | null; kind?: ItemKind; pick: boolean; p: { x: number; y: number; on: boolean } }[]): void {
     const box = $('item-tags');
     const pr = $('prompt');
     let pb: { top: number; w: number; h: number } | null = null;
@@ -391,6 +428,7 @@ export class Hud {
       }
       rec.el.style.color = tg.color ?? '';
       rec.el.style.borderColor = tg.pick ? '' : (tg.color ?? '');
+      rec.el.style.borderLeft = tg.kind ? `4px solid ${KIND_COLOR[tg.kind]}` : ''; // 종류 색 띠 (RC-123)
       // 겹침 피하기: 겹친 것 바로 위로 (최대 4번). 조준점 칸에 닿으면 숨김 (조준점을 가리지 않게)
       let y = tg.p.y;
       const l = tg.p.x - rec.w / 2;
@@ -495,7 +533,21 @@ export class Hud {
     this.addFeed(k.killer ? `${k.killer} ${icon}${headMark} ${k.victim}` : `${icon} ${k.victim}`, k.mine);
   }
 
+  private readonly feedQueue: { html: string; mine: 'kill' | 'death' | null }[] = [];
+  private feedWait = 0;
+
+  /** 킬로그 한 줄 (RC-123): 내 것은 바로, 남의 것은 FEED_GAP 간격으로 줄 세워 */
   addFeed(html: string, mine: 'kill' | 'death' | null = null): void {
+    if (mine || (this.feedWait <= 0 && this.feedQueue.length === 0)) {
+      this.pushFeed(html, mine);
+      return;
+    }
+    this.feedQueue.push({ html, mine });
+    while (this.feedQueue.length > FEED_QUEUE_MAX) this.feedQueue.shift();
+  }
+
+  private pushFeed(html: string, mine: 'kill' | 'death' | null): void {
+    this.feedWait = FEED_GAP;
     const el = document.createElement('div');
     el.innerHTML = html;
     if (mine) el.classList.add(mine === 'kill' ? 'mine-kill' : 'mine-death');

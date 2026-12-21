@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { FEED_FADE, FEED_LIFE, FEED_MAX, nearTowns } from '../../src/client/hud.ts';
+import { FEED_FADE, FEED_GAP, FEED_LIFE, FEED_MAX, nearTowns } from '../../src/client/hud.ts';
 import { iconKind, weaponIcon } from '../../src/client/hud_icons.ts';
 import { LEAVE_WEAPON } from '../../src/core/match.ts';
 import { DATA } from '../../src/core/data.ts';
 
 describe('HUD 정리 (RC-030)', () => {
-  it('킬로그는 최대 4줄, 5초 보이고 0.6초에 걸쳐 사라진다', () => {
-    expect(FEED_MAX).toBe(4);
-    expect(FEED_LIFE).toBe(5);
+  it('킬로그는 최대 3줄, 6초 보이고 0.6초에 걸쳐 사라진다 (RC-123: 4줄·5초 → 3줄·6초, 0.8초 간격)', () => {
+    expect(FEED_MAX).toBe(3);
+    expect(FEED_LIFE).toBe(6);
     expect(FEED_FADE).toBeLessThan(FEED_LIFE);
+    expect(FEED_GAP).toBeGreaterThan(0);
   });
 
   it('모든 총·근접 무기·나감·자기장에 아이콘이 있다', () => {

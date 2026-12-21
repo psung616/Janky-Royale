@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import type { GameData } from '../core/data.ts';
 import type { Item, ItemKind } from '../core/match.ts';
+import { KIND_COLOR } from './item_colors.ts';
 
 /** 가까운 것만 그린다 (멀리 있는 건 어차피 안 보임) */
 const DRAW_DIST2 = 120 * 120;
@@ -49,6 +50,7 @@ export class ItemView {
   private readonly ringRot = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
   private readonly up = new THREE.Vector3(0, 1, 0);
   /** 종류별 이번 프레임 개수 (프레임마다 새로 만들지 않게) */
+  private readonly kindColor = Object.fromEntries(KINDS.map((k) => [k, new THREE.Color(KIND_COLOR[k])])) as Record<ItemKind, THREE.Color>;
   private readonly used = new Int32Array(KINDS.length);
 
   private readonly data: GameData;
@@ -85,7 +87,8 @@ export class ItemView {
     }
     const ringGeo = new THREE.RingGeometry(0.45, 0.6, 20);
     const ring = (color: number, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide });
-    this.rings = new THREE.InstancedMesh(ringGeo, ring(0xffffff, 0.35), CAP_RINGS);
+    // 고리 색 = 아이템 종류 색 (RC-123) — 칸마다 setColorAt
+    this.rings = new THREE.InstancedMesh(ringGeo, ring(0xffffff, 0.6), CAP_RINGS);
     /** UFO 보급품 바닥 표시 (초록 테두리, RC-072) */
     this.supplyRings = new THREE.InstancedMesh(ringGeo, ring(0x5dff8a, 0.85), CAP_RINGS);
     for (const r of [this.rings, this.supplyRings]) {
@@ -171,7 +174,10 @@ export class ItemView {
       this.m.compose(this.p, this.ringRot, this.s);
       if (r.supply) {
         if (ns < CAP_RINGS) this.supplyRings.setMatrixAt(ns++, this.m);
-      } else if (nr < CAP_RINGS) this.rings.setMatrixAt(nr++, this.m);
+      } else if (nr < CAP_RINGS) {
+        this.rings.setColorAt(nr, this.kindColor[r.kind]);
+        this.rings.setMatrixAt(nr++, this.m);
+      }
     }
     KINDS.forEach((kind, k) => {
       const im = this.bodies.get(kind)!;
@@ -182,6 +188,7 @@ export class ItemView {
     this.rings.count = nr;
     this.supplyRings.count = ns;
     upload(this.rings.instanceMatrix, nr, 16);
+    upload(this.rings.instanceColor, nr, 3);
     upload(this.supplyRings.instanceMatrix, ns, 16);
   }
 }
