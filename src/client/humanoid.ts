@@ -551,6 +551,7 @@ export class Humanoid {
     }
     this.hips.position.y = this.prevHipsY + (this.hips.position.y - this.prevHipsY) * k;
     this.wobble(dt, pose);
+    this.newBody?.setHands({ held: this.held, pose, speed: this.speed, fighting: this.attackT > 0 || this.guardHold > 0, handlebar: !!this.grip }, dt);
     this.newBody?.update();
   }
 

@@ -12,6 +12,7 @@ import { lambert } from './toon.ts';
 import { hullGeometry, skinnedHullGeometry } from './outline.ts';
 import type { SkinDef } from '../core/data.ts';
 import { clothedGeometry, clothedMaterial, hasClothes } from './clothes.ts';
+import { Hands, handShapes, type HandState } from './hands.ts';
 import { faceIndex, FACES, headGeometry, headMaterial, underFace, type FaceLook } from './faces.ts';
 
 /** 새 몸을 쓰는가 — 화질 탭 '캐릭터 모델'(기본 예전) 또는 주소 `?newbody`. settings.ts 가 페이지를 열 때 정한다(G2a) */
@@ -266,6 +267,7 @@ export class SkinnedBody {
   /** 그리는 메시: 몸(옷 포함) + 얼굴·머리카락(faces.ts) */
   readonly meshes: THREE.Mesh[] = [];
   private body!: THREE.SkinnedMesh;
+  private readonly hands: Hands;
   private readonly head: THREE.Mesh;
   private readonly look: FaceLook;
   private eyes: THREE.BufferGeometry | null = null;
@@ -309,6 +311,7 @@ export class SkinnedBody {
       this.body = o;
     });
     for (const o of extra) o.removeFromParent();
+    this.hands = new Hands(this.body.skeleton);
     // 상세도 셋을 미리 만든다(같은 옷·머리 모양은 처음 한 번) — 경기 중 가까이 온 사람 때문에 멈칫하지 않게, 경기 시작 준비 화면 뒤에서
     for (const l of [0, 1, 2]) { this.bodyGeometry(l); this.headGeometry(l); }
     this.head = new THREE.Mesh(this.headGeometry(0), headMaterial(this.look, colors.skin));
@@ -450,6 +453,11 @@ export class SkinnedBody {
     restore();
     local.decompose(mesh.position, mesh.quaternion, mesh.scale);
     head.add(mesh);
+  }
+
+  /** 매 프레임: 상황에 맞는 손 모양 (hands.ts) */
+  setHands(s: HandState, dt: number): void {
+    this.hands.set(handShapes(s), dt, this.lod === 2);
   }
 
   /** 매 프레임 (Humanoid.animate 끝): 관절 → 뼈 */
