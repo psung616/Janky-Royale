@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { landCrouch } from './drop.ts';
 import { FOREARM, reach, UPPER_ARM } from './ik.ts';
+import { newFightPose, PunchCombo } from './punch.ts';
 import { DATA, type SkinDef } from '../core/data.ts';
 import { applySurfaces, buildBareHead, buildOutfit, fabricTexture, OLD_SKULL, type Bone, type Lod, type OutfitColors } from './outfit.ts';
 import { lambert, standard } from './toon.ts';
@@ -23,20 +24,6 @@ const GUARD_HOLD = 1.5;
 const POSE_BLEND = 18;
 /** 주먹 내지르는 동안은 관절 따라가기를 빠르게 (부드럽게 하면 빠른 잽이 무뎌짐, RC-055) */
 const PUNCH_BLEND = 70;
-/** 주먹 한 번 시간(초): 앞 22% 에 쭉 뻗고 나머지에 돌아온다. 다시 누르면 바로 반대 손으로 새로 시작(캔슬) */
-const PUNCH_TIME = 0.2;
-const PUNCH_OUT = 0.22;
-
-/** 주먹 진행(0~1) → 뻗은 정도(0~1): 빠르게 나가고 천천히 돌아온다 */
-export function punchCurve(t: number): number {
-  if (t <= 0 || t >= 1) return 0;
-  if (t < PUNCH_OUT) {
-    const u = t / PUNCH_OUT;
-    return 1 - (1 - u) * (1 - u);
-  }
-  const u = (t - PUNCH_OUT) / (1 - PUNCH_OUT);
-  return 1 - u * u * (3 - 2 * u);
-}
 /** 쓰러질 때: 주저앉는 시간 · 전체 시간(초) */
 export const DEATH_KNEEL = 0.3;
 export const DEATH_TIME = 0.8;
@@ -112,6 +99,12 @@ const POLE = new THREE.Vector3(0, 0.25, 1);
 const CARRY_POLE_L = new THREE.Vector3(-0.8, 0.7, 0.45);
 const CARRY_POLE_R = new THREE.Vector3(0.8, 0.7, 0.45);
 const _pole = new THREE.Vector3();
+const _fight = newFightPose();
+const _fq = new THREE.Quaternion();
+const _fe = new THREE.Euler();
+const _aq = new THREE.Quaternion();
+const _bl = new THREE.Quaternion();
+const _br = new THREE.Quaternion();
 /** 총에서 손이 갈 곳 (총 좌표): 오른손 = 손잡이, 왼손 = 총열 아래 */
 export const GRIP = new THREE.Vector3(0, -0.1, -0.06);
 /** 앞에총: 총 자리(몸통 좌표)·방향 — 총구가 왼쪽 위로 비스듬히 (사용자가 고른 시안 RC-167) */
@@ -226,7 +219,8 @@ export class Humanoid {
   /** 맨손: 때린 뒤 가드를 올리고 있는 시간 · 가드 정도(0 내림 ~ 1 올림) */
   private guardHold = 0;
   private guard = 0;
-  private punchRight = true;
+  /** 맨손 연타: 잽 → 잽 → 훅 (punch.ts, RC-168) */
+  private readonly combo = new PunchCombo();
   private phase = 0;
   private speed = 0;
   private breath = 0;
@@ -520,10 +514,9 @@ export class Humanoid {
 
   /** 주먹·근접 공격 동작 시작 */
   attack(): void {
-    this.attackDur = this.held === 'fists' ? PUNCH_TIME : ATTACK_TIME;
-    this.attackT = this.attackDur;
+    if (this.held === 'fists') this.combo.start();
+    else this.attackT = this.attackDur = ATTACK_TIME;
     this.guardHold = GUARD_HOLD;
-    this.punchRight = !this.punchRight;
   }
 
   /** 착지한 뒤 지난 시간(초) — world 가 정한다. LAND_TIME 동안 무릎을 굽혔다 편다 (RC-034) */
@@ -544,6 +537,8 @@ export class Humanoid {
   flail = 0;
   private readonly blendJoints: THREE.Object3D[] = [];
   private readonly prevRot: number[] = [];
+  private readonly prevArmL = new THREE.Quaternion();
+  private readonly prevArmR = new THREE.Quaternion();
   private prevHipsY = HIPS_Y;
   /** 흐물 (RC-145 캐릭터 C3): 관절마다 [x 각, x 속도, z 각, z 속도] — 기본 자세 위에 더하는 덜렁임(다음 프레임 전에 뺀다) */
   private readonly wob: number[] = [];
@@ -572,15 +567,22 @@ export class Humanoid {
       this.prevRot[i * 3 + 2] = r.z;
     }
     this.prevHipsY = this.hips.position.y;
+    this.prevArmL.copy(this.armL.quaternion);
+    this.prevArmR.copy(this.armR.quaternion);
     this.targetPose(dt, movedDist, pose, aimPitch);
-    const k = 1 - Math.exp(-(this.held === 'fists' && this.attackT > 0 ? PUNCH_BLEND : POSE_BLEND) * dt);
+    _bl.copy(this.armL.quaternion);
+    _br.copy(this.armR.quaternion);
+    const k = 1 - Math.exp(-(this.held === 'fists' && this.combo.active ? PUNCH_BLEND : POSE_BLEND) * dt);
     for (let i = 0; i < J.length; i++) {
       const r = J[i]!.rotation;
       r.set(this.prevRot[i * 3]! + (r.x - this.prevRot[i * 3]!) * k, this.prevRot[i * 3 + 1]! + (r.y - this.prevRot[i * 3 + 1]!) * k, this.prevRot[i * 3 + 2]! + (r.z - this.prevRot[i * 3 + 2]!) * k);
     }
+    // 위팔은 회전 전체를 한 번에 — 축마다 따로 섞으면 크게 돌 때(훅) 팔이 엉뚱한 데로 꺾인다 (RC-168)
+    this.armL.quaternion.copy(this.prevArmL.slerp(_bl, k));
+    this.armR.quaternion.copy(this.prevArmR.slerp(_br, k));
     this.hips.position.y = this.prevHipsY + (this.hips.position.y - this.prevHipsY) * k;
     this.wobble(dt, pose);
-    this.newBody?.setHands({ held: this.held, pose, speed: this.speed, gunUp: this.gunUpW > 0.3 || this.stance === 2, fighting: this.attackT > 0 || this.guardHold > 0, handlebar: !!this.grip }, dt);
+    this.newBody?.setHands({ held: this.held, pose, speed: this.speed, gunUp: this.gunUpW > 0.3 || this.stance === 2, fighting: this.combo.active || this.attackT > 0 || this.guardHold > 0, handlebar: !!this.grip }, dt);
     this.newBody?.update();
   }
 
@@ -895,6 +897,41 @@ export class Humanoid {
     }
   }
 
+  /** 싸우는 자세 (punch.ts): w = 정도, still = 서 있는 정도(걸으면 다리는 걸음 그대로) */
+  private fightPose(w: number, still: number): void {
+    const p = this.combo.pose(_fight);
+    this.torso.rotation.x += p.lean * w;
+    this.torso.rotation.y += (p.turn - p.hips) * w;
+    this.hips.rotation.y += p.hips * w;
+    // 얼굴은 늘 상대 쪽
+    this.head.rotation.y -= p.turn * 0.95 * w;
+    this.head.rotation.x -= p.lean * 0.6 * w;
+    // 다리: 왼발을 앞에 붙이고 오른발은 뒤꿈치를 듦. 앉거나 엎드리면 applyStance 의 다리 그대로
+    const legs = w * still * (1 - this.crouchW) * (1 - this.proneW);
+    const front = 0.42 + p.bend;
+    this.legL.rotation.x += (-front - this.legL.rotation.x) * legs;
+    this.legR.rotation.x += (0.12 - this.legR.rotation.x) * legs;
+    this.legL.rotation.z += (0.08 - this.legL.rotation.z) * legs;
+    this.legR.rotation.z += (-0.14 - this.legR.rotation.z) * legs;
+    this.kneeL.rotation.x += (front + 0.05 - this.kneeL.rotation.x) * legs;
+    this.kneeR.rotation.x += (0.8 + p.bend - this.kneeR.rotation.x) * legs;
+    // 앞다리를 굽힌 만큼만 낮춘다 (더 낮추면 발이 땅에 묻힘 — RC-168 검증)
+    this.hips.position.y -= 0.46 * PROP.leg * (1 - Math.cos(front)) * legs;
+    // 손 자리는 '몸 앞' 기준이라, 돌아간 몸통 좌표로 바꿔 IK. 팔꿈치는 아래, 훅은 옆으로 듦
+    _fq.setFromEuler(_fe.set(p.lean, p.turn, 0)).invert();
+    for (const [arm, elbow, to, side] of [[this.armL, this.elbowL, p.l, -1], [this.armR, this.elbowR, p.r, 1]] as const) {
+      const flare = side > 0 ? p.flare : 0;
+      _pole.set(side * (0.25 + flare * 0.6), 0.8 - flare * 0.8, 0.5).applyQuaternion(_fq);
+      _aq.copy(arm.quaternion);
+      const bend = elbow.rotation.x;
+      reach(arm, elbow, _t.copy(to).applyQuaternion(_fq), _pole, ARM_A, ARM_B);
+      if (w < 0.99) {
+        arm.quaternion.copy(_aq.slerp(arm.quaternion, w));
+        elbow.rotation.x = bend + (elbow.rotation.x - bend) * w;
+      }
+    }
+  }
+
   /** 땅 위 자세 (걷기·달리기·무기별 팔) */
   private groundPose(dt: number): void {
     const armed = this.held === 'gun';
@@ -929,28 +966,22 @@ export class Humanoid {
 
     // 공격 진행도: 0 → 1 (앞으로 뻗음) → 0
     const prog = this.attackT > 0 ? 1 - this.attackT / this.attackDur : 0;
-    const atk = this.attackT <= 0 ? 0 : this.held === 'fists' ? punchCurve(prog) : Math.sin(prog * Math.PI);
+    const atk = this.attackT <= 0 ? 0 : Math.sin(prog * Math.PI);
+    this.combo.step(dt);
     if (this.held === 'fists') {
       // 평소엔 팔을 자연스럽게 내리고(손만 가볍게 쥠) 걸음에 맞춰 흔든다.
-      // 때리면 가드를 올리고 한 손을 뻗었다가, 잠시(GUARD_HOLD) 뒤 다시 내린다 (RC-029)
-      const up = atk > 0 || (this.guardHold > 0 && run < 0.5) ? 1 : 0;
+      // 때리면 왼발을 앞에 딛고 두 주먹을 올려 잽·잽·훅, 잠시(GUARD_HOLD) 뒤 다시 내린다 (RC-168)
+      const up = this.combo.active || (this.guardHold > 0 && run < 0.5) ? 1 : 0;
       this.guard += (up - this.guard) * (1 - Math.exp(-(up ? 22 : 6) * dt));
       const gw = this.guard;
-      const lerp = (a: number, b: number) => a + (b - a) * gw;
-      AL.x = lerp(s * amp * 0.9, -1.1);
-      AR.x = lerp(-s * amp * 0.9, -1.1);
-      AL.z = lerp(0.1, -0.25);
-      AR.z = lerp(-0.1, 0.25);
-      this.elbowL.rotation.x = lerp(-0.35 - run * 1.1, -1.7);
-      this.elbowR.rotation.x = lerp(-0.35 - run * 1.1, -1.7);
+      AL.x = s * amp * 0.9;
+      AR.x = -s * amp * 0.9;
+      AL.z = 0.1;
+      AR.z = -0.1;
+      this.elbowL.rotation.x = -0.35 - run * 1.1;
+      this.elbowR.rotation.x = -0.35 - run * 1.1;
       this.aiming = gw > 0.5;
-      if (atk > 0) {
-        const [arm, elbow] = this.punchRight ? [AR, this.elbowR.rotation] : [AL, this.elbowL.rotation];
-        arm.x += (-1.55 - arm.x) * atk;
-        arm.z *= 1 - atk;
-        elbow.x += (-0.1 - elbow.x) * atk;
-        this.torso.rotation.y += (this.punchRight ? 1 : -1) * atk * 0.35;
-      }
+      if (gw > 0.01) this.fightPose(gw, Math.max(0, 1 - sp / 1.5));
       return;
     }
     if (this.held === 'melee' && (run < 0.5 || atk > 0)) {

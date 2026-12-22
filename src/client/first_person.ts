@@ -6,7 +6,8 @@
  * 좌표: rig 는 카메라 자식이고 y 축으로 180° 돌려 humanoid 와 같은 약속(앞 = +z, 오른쪽 = −x, 위 = +y)을 쓴다.
  */
 import * as THREE from 'three';
-import { FOREGRIP, GRIP, makeGun, makeMeleeModels, punchCurve, type Humanoid } from './humanoid.ts';
+import { FOREGRIP, GRIP, makeGun, makeMeleeModels, type Humanoid } from './humanoid.ts';
+import { newFightView, PunchCombo } from './punch.ts';
 import { reach } from './ik.ts';
 import { applySurfaces } from './outfit.ts';
 import { standard } from './toon.ts';
@@ -22,9 +23,6 @@ export const FP = {
   /** 조준(ADS, RC-103) 때 총 자리: 가운데·눈 바로 아래 */
   adsPos: new THREE.Vector3(-0.02, -0.12, 0.34),
   gunScale: 0.7,
-  /** 주먹 대기 자세 손 위치 (오른손 기준, 왼손은 x 반대) · 펀치로 뻗는 곳 */
-  guard: new THREE.Vector3(-0.13, -0.14, 0.36),
-  punch: new THREE.Vector3(-0.03, -0.08, 0.58),
   /** 근접 무기 쥔 오른손 위치 */
   meleeHand: new THREE.Vector3(-0.17, -0.15, 0.36),
   /** 걷기 흔들림 크기 (좌우·위아래) */
@@ -34,10 +32,8 @@ export const FP = {
   swayGain: 0.35,
   swayMax: 0.09,
   swayReturn: 9,
-  /** 펀치·휘두르기 시간(초) */
+  /** 근접 무기 휘두르기 시간(초) */
   swingTime: 0.32,
-  /** 주먹 한 번 (RC-055 — 빠르게 뻗고 돌아옴, humanoid.punchCurve) */
-  punchTime: 0.2,
 } as const;
 
 /** 팔꿈치가 아래·바깥을 향하게: 손이 굽는 쪽 = 위·안쪽·앞 */
@@ -89,7 +85,9 @@ export class FirstPersonRig {
   private phase = 0;
   private breath = 0;
   private swing = 0;
-  private punchRight = true;
+  /** 맨손 연타: 잽 → 잽 → 훅 (3인칭과 같은 punch.ts, RC-168) */
+  private readonly combo = new PunchCombo();
+  private readonly fight = newFightView();
   private recoil = 0;
   private sprintBlend = 0;
   /** 조준(ADS) 전환 0~1 (RC-103) */
@@ -161,11 +159,16 @@ export class FirstPersonRig {
 
   attack(): void {
     this.swing = 1; // 진행 중이어도 처음부터 다시 (캔슬 연타, RC-055)
-    this.punchRight = !this.punchRight;
+    if (this.held?.kind === 'fists') this.combo.start();
   }
 
   kick(): void {
     this.recoil = Math.min(1, this.recoil + 0.6);
+  }
+
+  /** 3인칭일 때도 매 프레임 (world) — 그때 친 주먹이 시점을 바꾸는 순간 다시 나가지 않게 */
+  tick(dt: number): void {
+    this.combo.step(dt);
   }
 
   update(dt: number, yaw: number, pitch: number, moveSpeed: number, sprinting: boolean, ads = false): void {
@@ -183,9 +186,8 @@ export class FirstPersonRig {
     this.sprintBlend += ((sprinting && moveSpeed > 5 ? 1 : 0) - this.sprintBlend) * (1 - Math.exp(-10 * dt));
     this.adsBlend += ((ads ? 1 : 0) - this.adsBlend) * (1 - Math.exp(-14 * dt));
     this.recoil = Math.max(0, this.recoil - dt * 6);
-    const fists = this.held?.kind === 'fists';
-    this.swing = Math.max(0, this.swing - dt / (fists ? FP.punchTime : FP.swingTime));
-    const atk = this.swing <= 0 ? 0 : fists ? punchCurve(1 - this.swing) : Math.sin((1 - this.swing) * Math.PI);
+    this.swing = Math.max(0, this.swing - dt / FP.swingTime);
+    const atk = this.swing <= 0 ? 0 : Math.sin((1 - this.swing) * Math.PI);
 
     // 흔들림은 rig 전체에: 돌리는 반대쪽으로 살짝 늦게, 위치도 조금
     this.rig.rotation.set(this.sway.pitch * 0.6, Math.PI + this.sway.yaw, this.sway.yaw * 0.4);
@@ -206,17 +208,13 @@ export class FirstPersonRig {
       reach(this.armL, this.elbowL, _t.copy(FOREGRIP).applyMatrix4(this.gun.matrix), POLE_L);
     } else if (held?.kind === 'fists') {
       const low = this.sprintBlend * 0.07;
-      // 오른손
-      _t.copy(FP.guard);
-      _t.y -= low;
-      if (this.punchRight) _t.lerp(FP.punch, atk);
+      const v = this.combo.view(this.fight);
+      _t.copy(v.r).y -= low;
       reach(this.armR, this.elbowR, _t, POLE_R);
-      // 왼손 (x 반대)
-      _t.set(-FP.guard.x, FP.guard.y - low, FP.guard.z);
-      if (!this.punchRight) _t.lerp(new THREE.Vector3(-FP.punch.x, FP.punch.y, FP.punch.z), atk);
+      _t.copy(v.l).y -= low;
       reach(this.armL, this.elbowL, _t, POLE_L);
-      // 펀치할 때 몸이 살짝 돈다
-      this.rig.rotation.y += (this.punchRight ? 1 : -1) * atk * 0.08;
+      // 칠 때 몸이 같이 돈다
+      this.rig.rotation.y += v.turn;
     } else if (held?.kind === 'melee') {
       // 평소엔 비스듬히 세워 들고, 휘두르면 앞·아래로 내리친다
       _t.copy(FP.meleeHand);
