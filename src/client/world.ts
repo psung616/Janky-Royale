@@ -39,6 +39,7 @@ import { ItemView } from './item_view.ts';
 import { decayShake, SHAKE_BY_WEAPON } from './feedback.ts';
 import { blend, cameraPosition, clampVerticalFov, forward, solveShoulder, type RayFn } from './camera_rig.ts';
 import { lambert } from './toon.ts';
+import { newBodyOn } from './skinned_body.ts';
 import { outlineMode, type OutlineMode } from './outline.ts';
 
 export interface RenderPlayer {
@@ -424,7 +425,8 @@ export class World {
     const group = new THREE.Group();
     // 봇이 기본 캐릭터면 티셔츠 색을 판마다 다르게 (100명이 모두 흰 티가 되지 않게, RC-029)
     const basic = DATA.economy.skins[DATA.economy.defaultSkin]!;
-    const look = bot && (!outfit || outfit === basic) ? { ...basic, topColor: null } : outfit;
+    // 새 몸은 남녀도 섞는다 (번호 홀수 = 여, G3a)
+    const look: SkinDef | undefined = bot && (!outfit || outfit === basic) ? { ...basic, topColor: null, ...(newBodyOn() && id % 2 ? { body: 'female' as const } : {}) } : outfit;
     const human = new Humanoid(id, color, look);
     // 낙하산: 사람 색 칸 + 줄 (펼 때 커지는 동작은 updatePlayers)
     const chute = new THREE.Mesh(chuteGeometry(color), chuteMaterial());
@@ -486,6 +488,51 @@ export class World {
   knock(id: number, dx: number, dz: number, kind: 'gun' | 'melee' | 'boom', power: number): void {
     const pm = this.players.get(id);
     if (pm) pm.knock = { dx, dz, kind, power, at: this.time };
+  }
+
+  /**
+   * 준비 화면 뒤에서 그려 볼 사람 모형 (G3a): 이때는 모두 수송기 안이라 사람이 안 보여, 몸·외곽선·그림자 셰이더가
+   * 첫 사람이 보이는 순간 만들어지며 멈칫했다. 카메라 앞에 세워 몇 프레임 진짜로 그려 두고, 준비가 끝나면 치운다
+   */
+  private warm: THREE.Group | null = null;
+  warmUp(on: boolean): void {
+    const canvas = this.renderer.domElement;
+    if (this.warm) this.scene.remove(this.warm);
+    const had = this.warm !== null;
+    this.warm = null;
+    if (!on) {
+      // 모형이 없는 장면을 한 번 그린 뒤에 보인다 (안 그러면 모형이 번쩍 보임)
+      if (had) this.render();
+      canvas.style.opacity = '';
+      return;
+    }
+    canvas.style.opacity = '0'; // 준비 화면 배경이 반투명이라 모형이 비침 — 그리기는 그대로 됨
+    const g = new THREE.Group();
+    const basic = DATA.economy.skins[DATA.economy.defaultSkin]!;
+    // 남·여 + 반투명(카메라가 가까울 때) 한 명
+    [basic, { ...basic, body: 'female' as const }, basic].forEach((s, i) => {
+      const h = new Humanoid(i, 0x888888, s);
+      h.setLod(0);
+      h.setHeld('gun', null, '#888888');
+      h.setArmor(true);
+      h.setHelmet(null);
+      h.setOutline(this.olMode !== 'off');
+      if (i === 2) h.setOpacity(0.5);
+      h.root.position.set(i - 1, -1, 0);
+      h.animate(0.016, 0, 'ground');
+      g.add(h.root);
+    });
+    const chute = new THREE.Mesh(chuteGeometry(0x888888), chuteMaterial());
+    g.add(chute);
+    // 양면 인스턴스(소품·풀)의 그림자 — 수송기가 그 위를 지날 때 처음 만들어지던 것
+    const leaf = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.05, 0.05, 0.1, 5), lambert({ color: 0x888888, side: THREE.DoubleSide }), 1);
+    leaf.setMatrixAt(0, new THREE.Matrix4());
+    leaf.castShadow = true;
+    g.add(leaf);
+    // 수송기 높이는 그림자 범위 밖이라, 걸러지지 않게 해야 그림자 셰이더까지 만들어진다
+    g.traverse((o) => (o.frustumCulled = false));
+    this.warm = g;
+    this.scene.add(g);
   }
 
   /** 헬멧을 쓴 사람이 처치됨 — 쓰러지는 순간 헬멧이 튕겨 나간다 (G2c-2b) */
@@ -982,6 +1029,10 @@ export class World {
   }
 
   render(): void {
+    if (this.warm) {
+      this.warm.quaternion.copy(this.camera.quaternion);
+      this.warm.position.set(0, 0, -4).applyQuaternion(this.camera.quaternion).add(this.camera.position);
+    }
     // 보조 조명: 카메라 뒤 위쪽에서 카메라가 보는 쪽으로
     this.camera.getWorldDirection(this.fillDir);
     this.fill.position.copy(this.camera.position).addScaledVector(this.fillDir, -4).add(FILL_UP);

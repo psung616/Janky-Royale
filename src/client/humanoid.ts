@@ -313,8 +313,8 @@ export class Humanoid {
 
     this.hips.add(this.torso);
     this.root.add(this.hips);
-    // 새 몸 시험(G1, `?newbody`): 모델이 오면 관절 메시를 숨기고 뼈 몸을 단다 (짝수 번호 남, 홀수 여)
-    if (newBodyOn()) withBody(id % 2 ? 'female' : 'male', (t) => this.attachNewBody(t));
+    // 새 몸 시험(G1, `?newbody`): 모델이 오면 관절 메시를 숨기고 뼈 몸을 단다. 남녀는 스킨을 따른다(G3a — 상점에서 본 그대로)
+    if (newBodyOn()) withBody(def.body, (t) => this.attachNewBody(t));
     // 외곽선 껍데기는 처음 켤 때 만든다 (끈 화질·예전 그림·상점 미리보기는 계산하지 않음 — RC-140 검증)
   }
 

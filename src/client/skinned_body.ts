@@ -21,7 +21,8 @@ export function newBodyOn(): boolean {
 }
 
 export type BodyKind = 'male' | 'female';
-const FILES: Record<BodyKind, string> = { male: '/models/body_male.glb', female: '/models/body_female.glb' };
+/** 서버가 일주일 캐시하므로 모델 파일을 바꾸면 v 를 올릴 것 */
+const FILES: Record<BodyKind, string> = { male: '/models/body_male.glb?v=1', female: '/models/body_female.glb?v=1' };
 
 /** 머리 뼈 배율 (대두 — 사용자 선택 '×1.2 중간', 2026-12-22) */
 export const NEW_HEAD_SCALE = 1.2;
@@ -39,6 +40,11 @@ export function withBody(kind: BodyKind, cb: (t: Template) => void): void {
   const list = waiting.get(kind);
   if (list) return void list.push(cb);
   waiting.set(kind, [cb]);
+  const fail = (e: unknown) => {
+    console.warn('[newbody] 모델을 못 불러옴', FILES[kind], e);
+    waiting.delete(kind); // 다음 요청 때 다시 시도
+    settle(kind);
+  };
   // 로더는 쓸 때만 불러온다 (기본 번들에 넣지 않음 — RC-153 검증)
   void Promise.all([import('three/examples/jsm/loaders/GLTFLoader.js'), import('three/examples/jsm/utils/SkeletonUtils.js')]).then(([{ GLTFLoader }, SU]) => new GLTFLoader().load(FILES[kind], (g) => {
     let pelvisY = 0.95;
@@ -58,11 +64,33 @@ export function withBody(kind: BodyKind, cb: (t: Template) => void): void {
       templates.set(kind, tpl);
       for (const f of waiting.get(kind) ?? []) f(tpl);
       waiting.delete(kind);
-    });
-  }, undefined, (e) => {
-    console.warn('[newbody] 모델을 못 불러옴', FILES[kind], e);
-    waiting.delete(kind); // 다음 요청 때 다시 시도
-  }));
+      settle(kind);
+    }).catch(fail);
+  }, undefined, fail)).catch(fail);
+}
+
+/** 성공·실패가 정해질 때 부를 것들 (preloadBodies) */
+const settlers = new Map<BodyKind, (() => void)[]>();
+function settle(kind: BodyKind): void {
+  const l = settlers.get(kind) ?? [];
+  settlers.delete(kind);
+  for (const f of l) f();
+}
+
+/** 남·여 모델이 다 준비됐나 */
+export function bodiesReady(): boolean {
+  return templates.has('male') && templates.has('female');
+}
+
+/** 남·여 모델을 미리 불러온다 (G3a) — 새 몸을 안 쓰면 바로 끝. 실패해도 끝난다(그땐 예전 몸으로 보임) */
+export function preloadBodies(): Promise<void> {
+  if (!newBody || bodiesReady()) return Promise.resolve();
+  const one = (kind: BodyKind) => new Promise<void>((done) => {
+    if (templates.has(kind)) return done();
+    settlers.set(kind, [...(settlers.get(kind) ?? []), done]);
+    withBody(kind, () => {});
+  });
+  return Promise.all([one('male'), one('female')]).then(() => undefined);
 }
 
 /** Humanoid 가 넘겨주는 관절 */

@@ -14,6 +14,7 @@ import { applyQuality, qualityProfile, setupRenderer, studioLights } from './lig
 import { isTouch } from './platform.ts';
 import { canvasMsaa, gfxSettings } from './settings.ts';
 import { presetSettings } from './gfx_presets.ts';
+import { bodiesReady, newBodyOn, preloadBodies } from './skinned_body.ts';
 
 const ECO = DATA.economy;
 const RARITY: Record<SkinRarity, string> = { common: '일반', rare: '희귀', epic: '영웅', legendary: '전설' };
@@ -189,7 +190,17 @@ export function mountShop(root: HTMLElement): () => void {
     $('shop-msg').classList.toggle('ok', ok);
   };
 
-  const pics = skinThumbs();
+  // 새 몸이면 모델이 온 뒤에 찍는다 (G3a) — 먼저 찍으면 카드가 예전 몸으로 남는다
+  let mounted = true;
+  const wait = newBodyOn() && !bodiesReady();
+  let pics: ReadonlyMap<string, string> = wait ? new Map<string, string>() : skinThumbs();
+  if (wait)
+    void Promise.race([preloadBodies(), new Promise((r) => setTimeout(r, 8000))]).then(() => {
+      if (!mounted) return;
+      pics = new Map(skinThumbs());
+      if (!bodiesReady()) thumbs.clear(); // 못 받아 예전 몸으로 찍은 것은 남기지 않음 — 다음에 열 때 다시
+      render(profile!);
+    });
   const owned0 = (p: AccountProfile) => p.skins.includes(selected);
   const render = (p: AccountProfile) => {
     $('shop-wallet').innerHTML = `${coinText(p.coins)} <small>${ECO.currency.name}</small>`;
@@ -259,6 +270,7 @@ export function mountShop(root: HTMLElement): () => void {
   render(profile);
 
   return () => {
+    mounted = false;
     preview?.dispose();
     preview = null;
   };

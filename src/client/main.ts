@@ -38,6 +38,8 @@ import { aimAssistStep, cleanAimAssist, pickAimTarget, type AimAssistConfig, typ
 import { Splash } from './splash.ts';
 import { authProfile, authToken, patchProfile, refreshProfile, showAuthScreen, type AuthMode } from './auth.ts';
 import { coinText } from './shop.ts';
+import { HeldMsgs } from './held_msgs.ts';
+import { bodiesReady, newBodyOn, preloadBodies } from './skinned_body.ts';
 import { showHome } from './home.ts';
 import { Net } from './net.ts';
 import { BENCH, Bench, LocalNet } from './bench.ts';
@@ -399,6 +401,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** 로딩 화면(index.html 에 있음)을 닫고 전장 인트로를 보여 준 뒤 이름 입력 화면으로 */
 async function boot(): Promise<void> {
   installHelpTips(); // ? 도움말 말풍선 (RC-117)
+  void preloadBodies(); // 새 몸을 쓰면 첫 화면·대기실에 있는 동안 모델을 받아 둔다 (G3a)
   const loading = document.getElementById('loading');
   const text = document.getElementById('loading-text');
   if (BENCH) {
@@ -924,6 +927,10 @@ function parseSnap(s: Snapshot): ParsedSnap {
   };
 }
 
+/** 경기 준비 화면에서 새 몸 모델을 기다리는 최대 시간 */
+const BODY_WAIT_MS = 4000;
+/** 준비 화면 동안 온 경기 소식 (경기를 만든 직후 처리) */
+const held = new HeldMsgs();
 const MATCH_LOADING_HTML = '<div class="panel match-loading"><i class="ml-spin"></i><h2>전장 준비 중…</h2><p class="sub">섬과 건물을 만드는 중입니다</p></div>';
 
 /**
@@ -934,6 +941,7 @@ function queueStart(msg: Extract<ServerMsg, { t: 'start' }>): void {
   if (screen === 'game') return startGame(msg); // 경기 화면에서 다시 오는 시작(관전 → 다음 판 등)은 바로
   const my = ++startSeq;
   screen = 'loading';
+  held.clear();
   readyWant = null;
   bag?.setOpen(false);
   overlay.hidden = false;
@@ -942,11 +950,18 @@ function queueStart(msg: Extract<ServerMsg, { t: 'start' }>): void {
   const go = () => {
     if (done) return;
     done = true;
-    if (my === startSeq && screen === 'loading') startGame(msg);
+    if (my !== startSeq || screen !== 'loading') return;
+    startGame(msg);
+    for (const m of held.drain()) net.onMessage(m);
   };
   // 그려진 뒤에 만들기. 창이 뒤에 있으면 rAF 가 멈추므로 시간 제한도 같이
-  requestAnimationFrame(() => setTimeout(go, 0));
-  setTimeout(go, 200);
+  const start = () => {
+    requestAnimationFrame(() => setTimeout(go, 0));
+    setTimeout(go, 200);
+  };
+  // 새 몸 모델이 아직이면 준비 화면에서 조금 기다린다 — 경기 중에 몸이 바뀌며 멈칫하지 않게 (G3a). 못 받아도 시작은 한다
+  if (!newBodyOn() || bodiesReady()) return start();
+  void Promise.race([preloadBodies(), sleep(BODY_WAIT_MS)]).then(start);
 }
 
 /** 준비 화면 뒤에서 그릴 첫 프레임 수 — 첫 그리기(지형·건물 GPU 업로드, 그림자 셰이더)가 가장 오래 멈춘다 */
@@ -954,8 +969,10 @@ const WARM_FRAMES = 4;
 
 /** 준비 화면을 걷는다 (다른 화면 — 나가기 확인 등 — 으로 바뀌었으면 그대로 둠) */
 function endWarm(g: GameState): void {
+  if (!game) world?.warmUp(false); // 준비 중에 나갔음 — 모형만 치움
   if (game !== g || g.warming === false) return;
   g.warming = false;
+  world?.warmUp(false);
   if (overlay.querySelector('.match-loading')) {
     overlay.hidden = true;
     overlay.innerHTML = '';
@@ -1032,6 +1049,7 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
   const warmDone = () => {
     if (game === g && g.warming === 'compile') g.warming = WARM_FRAMES;
   };
+  w.warmUp(true);
   w.renderer.compileAsync(w.scene, w.camera).then(warmDone, warmDone);
   setTimeout(warmDone, 4000);
   setTimeout(() => endWarm(g), 15000); // 창이 뒤에 있어 그리지 못해도 결국 걷음
@@ -1397,6 +1415,7 @@ function handleSnap(s: Snapshot): void {
 }
 
 net.onMessage = (msg) => {
+  if (screen === 'loading' && held.take(msg)) return;
   switch (msg.t) {
     case 'welcome':
       myClientId = msg.id;

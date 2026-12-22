@@ -56,7 +56,7 @@ const TYPES: Record<string, string> = {
   '.ico': 'image/x-icon',
   '.glb': 'model/gltf-binary',
 };
-const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.webmanifest', '.svg']);
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.webmanifest', '.svg', '.glb']);
 
 /** 정적 파일 캐시: 빌드 결과는 서버가 떠 있는 동안 바뀌지 않으므로 압축본을 메모리에 둔다 */
 const cache = new Map<string, { raw: Buffer; gz: Buffer | null }>();
@@ -93,8 +93,8 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse): Promise<v
   const { raw, gz } = await loadFile(file);
   const headers: Record<string, string> = {
     'content-type': TYPES[extname(file)] ?? 'application/octet-stream',
-    // 해시가 붙은 assets/ 는 영구 캐시, index.html 은 항상 새로 받는다
-    'cache-control': urlPath.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+    // 해시가 붙은 assets/ 는 영구 캐시, index.html 은 항상 새로 받는다. 캐릭터 모델(약 1MB)은 일주일 — 모델을 바꾸면 주소의 ?v= 를 올린다(skinned_body.ts FILES)
+    'cache-control': urlPath.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : urlPath.startsWith('/models/') ? 'public, max-age=604800' : 'no-cache',
     vary: 'accept-encoding',
   };
   if (gz && /\bgzip\b/.test(String(req.headers['accept-encoding'] ?? ''))) {
