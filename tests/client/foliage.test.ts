@@ -54,9 +54,9 @@ describe('나무 (RC-180)', () => {
     parts().forEach((m, i) => expect(m.geometry.getAttribute('position').array).toEqual(before[i]));
   });
 
-  it('나무 한 그루는 160삼각형 이하', () => {
-    const trees = new Trees(list, map.half);
-    const tris = trees.root.children.reduce((s, m) => s + (m as THREE.Mesh).geometry.getAttribute('position').count / 3, 0);
-    expect(tris / list.length).toBeLessThanOrEqual(160);
+  it('나무 한 그루는 평균 160삼각형 이하, 낮음은 65 이하', () => {
+    const avg = (t: Trees) => t.root.children.reduce((s, m) => s + (m as THREE.Mesh).geometry.getAttribute('position').count / 3, 0) / list.length;
+    expect(avg(new Trees(list, map.half))).toBeLessThanOrEqual(160);
+    expect(avg(new Trees(list, map.half, 3, true))).toBeLessThanOrEqual(65);
   });
 });

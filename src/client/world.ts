@@ -372,7 +372,7 @@ export class World {
     const trees = obstacles.filter((o) => o.type === 'tree');
     const sides = this.profile.shadows ? CHUNKS_PER_SIDE : CHUNKS_LOW;
     // 나무 4종·칸별 묶음·잎 반투명 (RC-032: trees.ts)
-    this.trees = new Trees(trees as Extract<(typeof trees)[number], { shape: 'circle' }>[], map.half, sides);
+    this.trees = new Trees(trees as Extract<(typeof trees)[number], { shape: 'circle' }>[], map.half, sides, !this.profile.shadows);
     this.root.add(this.trees.root);
 
     // 건물·바위·상자·장식 소품: 칸마다 한 메시 → 화면 밖·그림자 범위 밖 칸은 그리지 않는다 (RC-180: chunks.ts)
@@ -1044,7 +1044,7 @@ export class World {
     const dt = Math.min(0.25, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
     this.sky.update(dt, this.camera.position);
-    this.foliage?.update(this.camera.position.x, this.camera.position.z);
+    this.foliage?.update(this.camera.position.x, this.camera.position.z, this.camera.position.y);
     setPostTag(!!this.post?.opts.outline);
     this.renderer.info.reset();
     if (this.post) this.post.render();

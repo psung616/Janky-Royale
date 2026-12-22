@@ -109,7 +109,7 @@ function grassMaterial(): THREE.Material {
       `#include <begin_vertex>
   {
     vec3 root = (modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz;
-    transformed *= 1.0 - smoothstep(${GRASS_FADE[0].toFixed(1)}, ${GRASS_FADE[1].toFixed(1)}, distance(root.xz, cameraPosition.xz));
+    transformed *= 1.0 - smoothstep(${GRASS_FADE[0].toFixed(1)}, ${GRASS_FADE[1].toFixed(1)}, distance(root, cameraPosition));
     // 큰 물결(바람이 지나감) + 포기마다 잔떨림. 월드 방향으로 밀기 위해 인스턴스 회전을 되돌린다
     float gust = sin(root.x * 0.11 + root.z * 0.07 - uWind * 1.6);
     float sway = (0.35 + 0.65 * gust) * 0.06 + sin(uWind * 5.0 + root.x * 3.1 + root.z * 2.3) * 0.012;
@@ -227,7 +227,10 @@ export class Foliage {
   }
 
   /** 카메라(또는 내 캐릭터) 위치 — REFILL_DIST 넘게 움직였으면 다시 채운다. 처음과 멀리 건너뛴 때(순간이동·관전)는 바로 */
-  update(x: number, z: number): void {
+  update(x: number, z: number, y = 0): void {
+    // 수송기·낙하처럼 높이 있으면 풀은 다 사라진 크기 → 그리지 않는다
+    const low = y - this.mask.heightAt(x, z) < GRASS_FADE[1];
+    this.layers[0]!.mesh.visible = this.layers[1]!.mesh.visible = low;
     wind.value = ((performance.now() - this.clock0) / 1000) % 3600;
     const c = this.center;
     const d2 = c ? (x - c.x) ** 2 + (z - c.z) ** 2 : Infinity;

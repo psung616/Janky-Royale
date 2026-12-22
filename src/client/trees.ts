@@ -57,8 +57,7 @@ function lumpy(geo: THREE.BufferGeometry, amount: number): THREE.BufferGeometry 
 }
 
 /** 층진 침엽수 한 층: 끝이 들쭉날쭉한 치마 모양 원뿔 + 안쪽으로 오목한 밑면 */
-function tier(out: number[], bottom: number, top: number, r: number, seed: number): void {
-  const N = 9;
+function tier(out: number[], bottom: number, top: number, r: number, seed: number, N: number): void {
   const ring: [number, number, number][] = [];
   for (let i = 0; i < N; i++) {
     const a = ((i + (seed % 3) / 3) / N) * Math.PI * 2;
@@ -81,8 +80,10 @@ interface Shape {
   lum: Float32Array;
 }
 
-function leafPositions(kind: number): number[] {
+/** lite = 낮음(휴대폰): 층·덩어리를 줄여 한 그루 50~75삼각형 (수송기에서는 1,500그루가 한꺼번에 보인다) */
+function leafPositions(kind: number, lite: boolean): number[] {
   const out: number[] = [];
+  const N = lite ? 6 : 9;
   const ball = (r: number, x: number, y: number, z: number, detail: number) => {
     const g = lumpy(new THREE.IcosahedronGeometry(r, detail), 0.1).translate(x, y, z);
     const p = (g.index ? g.toNonIndexed() : g).getAttribute('position');
@@ -90,26 +91,33 @@ function leafPositions(kind: number): number[] {
   };
   switch (kind) {
     case 0:
-      tier(out, 0.24, 0.56, 0.28, 0);
-      tier(out, 0.41, 0.71, 0.23, 1);
-      tier(out, 0.57, 0.85, 0.175, 2);
-      tier(out, 0.72, 0.995, 0.12, 0);
+      if (lite) {
+        tier(out, 0.24, 0.64, 0.28, 0, N);
+        tier(out, 0.47, 0.83, 0.21, 1, N);
+        tier(out, 0.69, 0.995, 0.135, 2, N);
+        break;
+      }
+      tier(out, 0.24, 0.56, 0.28, 0, N);
+      tier(out, 0.41, 0.71, 0.23, 1, N);
+      tier(out, 0.57, 0.85, 0.175, 2, N);
+      tier(out, 0.72, 0.995, 0.12, 0, N);
       break;
     case 1:
-      tier(out, 0.24, 0.64, 0.3, 1);
-      tier(out, 0.48, 0.82, 0.235, 2);
-      tier(out, 0.69, 0.96, 0.16, 0);
+      tier(out, 0.24, 0.64, 0.3, 1, N);
+      tier(out, 0.48, 0.82, 0.235, 2, N);
+      tier(out, 0.69, 0.96, 0.16, 0, N);
       break;
     case 2:
-      ball(0.235, 0, 0.62, 0, 1);
+      ball(lite ? 0.25 : 0.235, 0, 0.62, 0, lite ? 0 : 1);
       ball(0.14, 0.15, 0.7, 0.06, 0);
       ball(0.13, -0.13, 0.74, 0.07, 0);
-      ball(0.12, 0.01, 0.8, -0.09, 0);
+      if (!lite) ball(0.12, 0.01, 0.8, -0.09, 0);
       break;
     default:
       ball(0.18, 0.02, 0.58, 0.02, 0);
       ball(0.15, 0.15, 0.68, 0.05, 0);
       ball(0.145, -0.13, 0.7, -0.06, 0);
+      if (lite) break;
       ball(0.14, 0.02, 0.8, 0.03, 0);
       ball(0.1, -0.05, 0.6, 0.17, 0);
   }
@@ -150,12 +158,13 @@ function shapeOf(pos: number[], kind: number): Shape {
 }
 
 /** 줄기: 밑동이 벌어진 6각 기둥. 활엽수는 가지 하나 */
-function trunkShape(kind: number): Shape {
+function trunkShape(kind: number, lite: boolean): Shape {
   const t = TRUNK[kind]!;
   const parts: THREE.BufferGeometry[] = [];
   const cyl = (r0: number, r1: number, y0: number, y1: number) => new THREE.CylinderGeometry(r1, r0, y1 - y0, 6, 1, true).translate(0, (y0 + y1) / 2, 0);
-  parts.push(cyl(0.062 * t.w, 0.042 * t.w, -0.02, 0.07), cyl(0.042 * t.w, 0.032 * t.w, 0.07, t.h));
-  if (kind >= 2) parts.push(new THREE.CylinderGeometry(0.014, 0.02, 0.2, 4, 1, true).translate(0, 0.1, 0).rotateZ(-0.85).translate(0.015, 0.3, 0));
+  if (lite) parts.push(cyl(0.052 * t.w, 0.032 * t.w, -0.02, t.h));
+  else parts.push(cyl(0.062 * t.w, 0.042 * t.w, -0.02, 0.07), cyl(0.042 * t.w, 0.032 * t.w, 0.07, t.h));
+  if (kind >= 2 && !lite) parts.push(new THREE.CylinderGeometry(0.014, 0.02, 0.2, 4, 1, true).translate(0, 0.1, 0).rotateZ(-0.85).translate(0.015, 0.3, 0));
   const g = mergeGeometries(parts)!.toNonIndexed();
   const p = g.getAttribute('position');
   const lum = new Float32Array(p.count);
@@ -189,11 +198,12 @@ export class Trees {
   private faded = new Set<number>();
   private readonly ghosts: THREE.Mesh[] = [];
   private readonly ghostMat = keepPostKind(lambert({ color: 0x4d8f3f, transparent: true, opacity: 0.28, depthWrite: false }));
-  private readonly leaves = Array.from({ length: TREE_KINDS }, (_, k) => shapeOf(leafPositions(k), k));
+  private readonly leaves: Shape[];
   private readonly ghostGeo: THREE.BufferGeometry[] = [];
 
-  constructor(trees: Extract<Obstacle, { shape: 'circle' }>[], half: number, sides = CHUNKS_PER_SIDE) {
-    const trunks = Array.from({ length: TREE_KINDS }, (_, k) => trunkShape(k));
+  constructor(trees: Extract<Obstacle, { shape: 'circle' }>[], half: number, sides = CHUNKS_PER_SIDE, lite = false) {
+    this.leaves = Array.from({ length: TREE_KINDS }, (_, k) => shapeOf(leafPositions(k, lite), k));
+    const trunks = Array.from({ length: TREE_KINDS }, (_, k) => trunkShape(k, lite));
     const mat = lambert({ vertexColors: true });
     // 칸별로 나눈다: 줄기·잎·네 종류가 한 메시 → 칸 하나 = 그리기 한 번 (RC-180)
     const size = (half * 2) / sides;
