@@ -41,10 +41,12 @@ const OutlineShader = {
     // 상대 차이: 앞 물체까지 거리의 4~8% 넘게 벌어지면 선 (비스듬한 같은 면은 안 걸림). 먼 물체는 옅게
     float gap(float n, float f) { return smoothstep(0.04, 0.08, (f - n) / max(n, 0.001)) * (1.0 - smoothstep(fadeNear, fadeFar, n)); }
     ivec2 top;
-    // p 에서 dir 만큼 떨어진 칸에 behind 보다 앞선 물체가 있으면 선의 진하기. far = 그 칸까지의 거리(땅·하늘이라도)
-    float look(ivec2 p, ivec2 dir, float behind, inout float far) {
+    // p 에서 dir 만큼 떨어진 칸에 behind 보다 앞선 물체가 있으면 선의 진하기. far = 그 칸까지의 거리(땅·하늘이라도) — 쓸 때(needFar)만
+    // 화면 대부분은 옆에 물체가 없는 땅·하늘이라, 깊이는 물체가 있을 때만 읽는다 (RC-179 성능)
+    float look(ivec2 p, ivec2 dir, float behind, bool needFar, inout float far) {
       ivec2 q = clamp(p + dir, ivec2(0), top);
       float f = cover(q);
+      if (f < 0.05 && !needFar) return 0.0;
       float n = dist(q);
       far = max(far, n);
       if (f < 0.05) return 0.0;
@@ -70,6 +72,13 @@ const OutlineShader = {
       ivec2 q = clamp(p + dir, ivec2(0), top);
       return cover(q) < 0.95 ? 0.0 : gap(here, dist(q));
     }
+    // look 과 inner 가 같은 칸을 볼 때(물체 위, 바깥 폭 1칸) 한 번만 읽는다 — 결과는 둘을 따로 부른 것과 같다
+    float both(ivec2 p, ivec2 dir, float here) {
+      ivec2 q = clamp(p + dir, ivec2(0), top);
+      if (cover(q) >= 0.95) { float n = dist(q); return max(gap(n, here), gap(here, n)); }
+      float far = 0.0;
+      return look(p, dir, here, false, far);
+    }
     void main() {
       ivec2 p = ivec2(gl_FragCoord.xy);
       top = textureSize(tDiffuse, 0) - 1;
@@ -82,16 +91,23 @@ const OutlineShader = {
       float line = 0.0; float far = 0.0;
       // 물체 위에서는 바깥쪽 한 칸을 줄인다 (안쪽 한 칸을 더 그리므로 굵기는 같다)
       int w = f >= 0.95 ? width - 1 : width;
-      if (w > 0) {
+      bool nf = own > 0.0;
+      if (f >= 0.95 && w == 1) {
+        line = max(max(both(p, ivec2(1, 0), here), both(p, ivec2(-1, 0), here)), max(both(p, ivec2(0, 1), here), both(p, ivec2(0, -1), here)));
+        line = max(line, look(p, ivec2(1, 1), here, nf, far)); line = max(line, look(p, ivec2(-1, -1), here, nf, far));
+        line = max(line, look(p, ivec2(1, -1), here, nf, far)); line = max(line, look(p, ivec2(-1, 1), here, nf, far));
+      } else if (w > 0) {
         int k = max(1, (w * 7 + 5) / 10);
-        line = max(line, look(p, ivec2(w, 0), here, far)); line = max(line, look(p, ivec2(-w, 0), here, far));
-        line = max(line, look(p, ivec2(0, w), here, far)); line = max(line, look(p, ivec2(0, -w), here, far));
-        line = max(line, look(p, ivec2(k, k), here, far)); line = max(line, look(p, ivec2(-k, -k), here, far));
-        line = max(line, look(p, ivec2(k, -k), here, far)); line = max(line, look(p, ivec2(-k, k), here, far));
+        line = max(line, look(p, ivec2(w, 0), here, nf, far)); line = max(line, look(p, ivec2(-w, 0), here, nf, far));
+        line = max(line, look(p, ivec2(0, w), here, nf, far)); line = max(line, look(p, ivec2(0, -w), here, nf, far));
+        line = max(line, look(p, ivec2(k, k), here, nf, far)); line = max(line, look(p, ivec2(-k, -k), here, nf, far));
+        line = max(line, look(p, ivec2(k, -k), here, nf, far)); line = max(line, look(p, ivec2(-k, k), here, nf, far));
       }
       if (f >= 0.95) {
-        line = max(line, max(inner(p, ivec2(1, 0), here), inner(p, ivec2(-1, 0), here)));
-        line = max(line, max(inner(p, ivec2(0, 1), here), inner(p, ivec2(0, -1), here)));
+        if (w != 1) {
+          line = max(line, max(inner(p, ivec2(1, 0), here), inner(p, ivec2(-1, 0), here)));
+          line = max(line, max(inner(p, ivec2(0, 1), here), inner(p, ivec2(0, -1), here)));
+        }
       } else if (own > 0.0) {
         // 땅·하늘과 섞인 물체 가장자리: 물체가 덮고 남은 만큼만 선 (물체와 선 사이에 배경색이 비치지 않게)
         line = max(line, (1.0 - f) * gap(own, far));

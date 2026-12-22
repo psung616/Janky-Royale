@@ -21,7 +21,7 @@ import { BarrelView } from './barrel_view.ts';
 import { HelmetPops } from './helmet_pop.ts';
 import { startRagdoll, stepRagdoll, RAGDOLL, type Ragdoll } from './ragdoll.ts';
 import { Humanoid, makeGun, makeMeleeModels, type HeldKind, type Pose, DEATH_KNEEL, DEATH_TIME } from './humanoid.ts';
-import { applyQuality, qualityProfile, refreshMaterials, setupRenderer, skyEnvironment, SUN_DIR, tuneShadow, type QualityProfile } from './lighting.ts';
+import { applyQuality, fogStart, lightRig, qualityProfile, refreshMaterials, setupRenderer, skyEnvironment, SUN_DIR, tuneShadow, type QualityProfile } from './lighting.ts';
 import { cameraSettings, canvasMsaa, fxSettings, gfxSettings, onGfxChange, toonStyle } from './settings.ts';
 import type { GfxSettings } from './gfx_presets.ts';
 import { HORIZON, Sky } from './sky.ts';
@@ -196,13 +196,14 @@ export class World {
     // 환경맵은 Standard 재질(캐릭터·총)만 받는다. 땅·건물(Lambert)은 반구광이 밝기를 맡는다
     this.scene.environmentIntensity = 1.0;
     // 그늘이 살아나게: 반구광·보조광은 낮추고 해를 올린다. 반구광 땅 색 = 풀빛 → 그늘에도 초록이 비친다
-    this.scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x6f7f4a, 0.9));
-    this.sun = new THREE.DirectionalLight(0xfff1d6, 3.0);
+    const rig = lightRig();
+    this.scene.add(new THREE.HemisphereLight(rig.hemi.sky, rig.hemi.ground, rig.hemi.power));
+    this.sun = new THREE.DirectionalLight(rig.sun.color, rig.sun.power);
     this.sun.castShadow = true;
     tuneShadow(this.sun);
     // 팔뚝처럼 둥글고 가는 곳이 제 그림자에 닿아 빗금이 생기지 않게 조금 더 띄운다 (RC-178)
     if (toonStyle()) this.sun.shadow.normalBias = 0.06;
-    this.fill = new THREE.DirectionalLight(0xc4d6ff, 0.35);
+    this.fill = new THREE.DirectionalLight(rig.fill.color, rig.fill.power);
     this.scene.add(this.fill, this.fill.target);
     const sc = this.sun.shadow.camera;
     sc.near = 1;
@@ -244,7 +245,8 @@ export class World {
     const fog = this.scene.fog as THREE.Fog;
     fog.far = p.viewDistance;
     // 안개 시작 0.28 → 0.4 (RC-096): 중간 거리 땅·건물이 하얗게 번져 보였음. 끝(far)은 그대로라 먼 곳은 여전히 하늘로 사라진다
-    fog.near = p.viewDistance * 0.4;
+    // 툰은 0.28·최소 140m (RC-179): 멀수록 층이 지게. 값은 lighting.ts TOON_LIGHT
+    fog.near = fogStart(lightRig(), p.viewDistance);
     this.sky.setCloudCount(p.clouds);
     this.foliage?.setDensity(p.foliage);
     // 툰 재질은 환경맵을 받지 않는다 (RC-139) → 굽지 않음

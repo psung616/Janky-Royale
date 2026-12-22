@@ -45,6 +45,37 @@ export function refreshMaterials(scene: THREE.Object3D): void {
 /** 해 방향 (정규화). 메인 조명도 이 방향에서 비춘다 */
 export const SUN_DIR = new THREE.Vector3(40, 90, 25).normalize();
 
+/** 경기 화면의 빛 한 벌. 색은 sRGB hex, 세기는 three 단위 */
+export interface LightRig {
+  sun: { color: number; power: number };
+  /** 하늘빛(위·아래) — 그늘의 색을 정한다 */
+  hemi: { sky: number; ground: number; power: number };
+  /** 해 반대쪽 약한 빛 */
+  fill: { color: number; power: number };
+  /** 안개가 시작하는 거리 = 시야 거리 × 이 값, 단 fogMin(m) 보다 가까이 오지 않는다 */
+  fogNear: number;
+  fogMin: number;
+}
+/** 안개가 시작하는 거리(m) */
+export const fogStart = (rig: LightRig, viewDistance: number): number => Math.max(rig.fogMin, viewDistance * rig.fogNear);
+/** 툰 (RC-179, 수치의 뜻은 docs/design/visual_contract.md): 해는 노랗게, 땅 그림자는 푸르게(하늘빛만), 벽 그늘은 땅에서 되비친 따뜻한 빛으로 탁하지 않게, 안개는 전(0.4)보다 일찍 옅게 시작해 가까움·중간·멂이 층으로 보인다(140m 아래로 당기면 수송기에서 섬이 뿌옇다 — 낮음은 예전 거리 그대로) */
+export const TOON_LIGHT: LightRig = {
+  sun: { color: 0xffe8c2, power: 3.2 },
+  hemi: { sky: 0xbfe0ff, ground: 0xc0b08c, power: 0.9 },
+  fill: { color: 0xa9d0ff, power: 0.4 },
+  fogNear: 0.28,
+  fogMin: 140,
+};
+/** 예전 그림(?style=classic) — RC-096 값 그대로 */
+export const CLASSIC_LIGHT: LightRig = {
+  sun: { color: 0xfff1d6, power: 3 },
+  hemi: { sky: 0xcfe6ff, ground: 0x6f7f4a, power: 0.9 },
+  fill: { color: 0xc4d6ff, power: 0.35 },
+  fogNear: 0.4,
+  fogMin: 0,
+};
+export const lightRig = (): LightRig => (toonStyle() ? TOON_LIGHT : CLASSIC_LIGHT);
+
 /**
  * 하늘 환경맵을 만든다: 큰 구 안쪽에 세로 그라데이션(정점 색) + 해 원반 + 옅은 구름 띠를 그리고 PMREM 으로 굽는다.
  * 같은 렌더러에서 한 번만 만들어 재사용한다.

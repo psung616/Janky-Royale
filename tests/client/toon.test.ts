@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { SUN_DIR } from '../../src/client/lighting.ts';
+import { CLASSIC_LIGHT, fogStart, SUN_DIR, TOON_LIGHT } from '../../src/client/lighting.ts';
 import { lambert, patchToonShadow, setToonStyle, softShade, standard, toonGradient, TOON_SHADE, TOON_STEPS, TOON_TEXELS } from '../../src/client/toon.ts';
-import { parseGfx } from '../../src/client/gfx_presets.ts';
+import { parseGfx, presetSettings, qualityProfile } from '../../src/client/gfx_presets.ts';
 
 describe('툰 재질 (RC-139)', () => {
   it('툰이면 MeshToonMaterial(거칠기·금속감 버림, 명암표), 예전이면 원래 재질', () => {
@@ -46,6 +46,19 @@ describe('툰 재질 (RC-139)', () => {
     // 옷·얼굴은 셰이더 고침을 통째로 갈아 끼워도 옅은 그늘 표시가 남는다 (재질 정의라서)
     const m = softShade(lambert({ color: 0xffffff }));
     expect((m as THREE.MeshToonMaterial).defines).toMatchObject({ TOON: '', JR_SOFT_SHADE: '' });
+  });
+
+  it('시각 계약(RC-179): 안개는 툰에서 일찍 시작하되 140m 보다 가깝지 않고, 예전 그림은 그대로 0.4배', () => {
+    const near = (p: 'low' | 'medium' | 'high', rig = TOON_LIGHT) => Math.round(fogStart(rig, presetSettings(p).viewDistance));
+    expect([near('low'), near('medium'), near('high')]).toEqual([140, 140, 182]);
+    expect([near('low', CLASSIC_LIGHT), near('medium', CLASSIC_LIGHT), near('high', CLASSIC_LIGHT)]).toEqual([140, 200, 260]);
+  });
+
+  it('시각 계약(RC-178): 높음의 그림자 한 칸이 중간보다 거칠지 않다 (PC·휴대폰)', () => {
+    for (const touch of [false, true]) {
+      const cell = (p: 'medium' | 'high') => { const q = qualityProfile(presetSettings(p), touch); return (2 * q.shadowRange) / q.shadowSize; };
+      expect(cell('high')).toBeLessThanOrEqual(cell('medium'));
+    }
   });
 
   it('저장값: style 없음·이상한 값 → 툰, classic 은 유지', () => {

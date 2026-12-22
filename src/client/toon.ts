@@ -26,9 +26,9 @@ export type LitMaterial = THREE.MeshToonMaterial | THREE.MeshLambertMaterial | T
  * 0.16 아래는 그늘: 해를 비스듬히 스치는 면은 그림자 지도 한 칸 안에서 높이가 크게 달라 자기 그림자로 빗금이 생긴다.
  */
 export const TOON_STEPS: readonly { from: number; color: readonly [number, number, number] }[] = [
-  { from: -1, color: [0.15, 0.155, 0.2] },
-  { from: -0.32, color: [0.25, 0.26, 0.31] },
-  { from: 0.16, color: [0.82, 0.81, 0.8] },
+  { from: -1, color: [0.17, 0.19, 0.22] },
+  { from: -0.32, color: [0.25, 0.275, 0.31] },
+  { from: 0.16, color: [0.82, 0.82, 0.81] },
   { from: 0.32, color: [1, 1, 1] },
 ];
 /** 드리운 그림자의 색 = 해와 직각인(N·L 0) 면의 색 */
