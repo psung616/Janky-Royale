@@ -50,6 +50,9 @@ const POT = 0xb4694a;
 const LEAF = 0x5a9a3f;
 export const AWNING_COLORS = [0xd9534f, 0x2f7fbf, 0x3fa34d, 0xe8a33d, 0x8e5bb5, 0x2aa198];
 
+/** 문 폭(m) — core/building.ts 와 같다 */
+const DOOR_W: Record<Building['kind'], number> = { house: 1.4, shop: 2.2, warehouse: 5, office: 2.6, apartment: 2.4 };
+
 export function planDecor(b: Building, roofColor: number, wallColor: number): Decor[] {
   const out: Decor[] = [];
   const front = frontFace(b);
@@ -68,8 +71,9 @@ export function planDecor(b: Building, roofColor: number, wallColor: number): De
     out.push({ name, face, u0: u - w / 2, u1: u + w / 2, y0, y1: y0 + h, o0: 0, o1: o, color, ...(tex ? { tex } : {}), ...(drop ? { drop } : {}) });
   };
   const clampU = (u: number, w: number, half: number) => Math.max(-half + w / 2 + 0.15, Math.min(half - w / 2 - 0.15, u));
+  // 문 앞 경사로(반폭 = 문 반폭 + 0.5m)에 걸치지 않게
   const pot = (u: number) => {
-    if (Math.abs(u) > hA - 0.4) return;
+    if (Math.abs(u) > hA - 0.4 || Math.abs(u - door) < DOOR_W[b.kind] / 2 + 0.7) return;
     add('화분', front, u, 0, 0.3, 0.3, 0.28, POT);
     add('화분 잎', front, u, 0.3, 0.38, 0.38, 0.3, LEAF);
   };
@@ -80,8 +84,8 @@ export function planDecor(b: Building, roofColor: number, wallColor: number): De
       add('문 처마', front, clampU(door, 2.2, hA), 2.55, 2.2, 0.32, 0.95, roofColor, undefined, 0.24);
       const m = door + side * 1.15;
       if (Math.abs(m) < hA - 0.3) add('우편함', front, m, 1.05, 0.36, 0.36, 0.2, 0xffffff, { prop: 'mailbox' });
-      pot(door - side * 1.15);
-      if (pick % 2) pot(door + side * 1.75);
+      pot(door - side * 1.45);
+      if (pick % 2) pot(door + side * 1.85);
       add('계량기', ends[pick % 2]!, hB * 0.55, 1.2, 0.4, 0.4, 0.16, 0xffffff, { prop: 'meter' });
       add('홈통', ends[pick % 2]!, -(hB - 0.2), 0, 0.12, b.h - 0.1, 0.12, PIPE);
       aircon(back, hA * 0.45, 0.06);
@@ -132,7 +136,7 @@ export function planDecor(b: Building, roofColor: number, wallColor: number): De
       const w = Math.min(hB * 1.75, 10.5);
       for (const e of ends) add('동 번호', e, 0, b.h - 1.2 - w / 4, w, w / 4, 0.06, wallColor, { dong: pick % 8 });
       for (let k = 0; k < 9; k++) {
-        const f = 1 + ((k * 5 + pick) % (b.floors - 1));
+        const f = 2 + ((k * 5 + pick) % (b.floors - 2)); // 1층 위는 현관 간판 자리
         const u = (((k * 7 + pick) % 5) / 4 - 0.5) * 1.7 * hA;
         aircon(k % 2 ? front : back, u, f * H + 0.06);
       }
@@ -141,4 +145,25 @@ export function planDecor(b: Building, roofColor: number, wallColor: number): De
     }
   }
   return out;
+}
+
+/** 땅에 서 있는 것: 바닥이 이보다 떠 있으면 놓지 않는다(m) */
+const MAX_GAP = 0.15;
+const STANDING = new Set(['자판기', '화분', '화분 잎', '경고 줄']);
+/**
+ * 비탈에 선 건물은 받침대 때문에 1층 바닥이 바깥 땅보다 높다 → 땅에 서야 할 것은 뜨면 빼고, 홈통은 땅까지 늘린다.
+ * ground = 월드 (x, z) 의 땅 높이
+ */
+export function settleDecor(b: Building, list: Decor[], ground: (x: number, z: number) => number): Decor[] {
+  const by = b.base ?? 0;
+  return list.flatMap((d) => {
+    const pipe = d.name === '홈통' && d.y0 < 0.01;
+    if (!pipe && !STANDING.has(d.name)) return [d];
+    const [rx, rz] = faceRight(d.face);
+    const [nx, nz] = faceOut(d.face);
+    const plane = (nx !== 0 ? b.hw : b.hd) + d.o1;
+    const gap = Math.max(...[d.u0, d.u1].map((u) => by - ground(b.x + rx * u + nx * plane, b.z + rz * u + nz * plane)));
+    if (pipe) return [gap > 0 ? { ...d, y0: -gap - 0.05 } : d];
+    return gap > MAX_GAP ? [] : [d];
+  });
 }

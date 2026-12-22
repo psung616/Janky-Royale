@@ -319,6 +319,11 @@ export class Trees {
     }
   }
 
+  dispose(): void {
+    for (const m of this.root.children) (m as THREE.Mesh).geometry.dispose();
+    for (const g of this.ghostGeo) g?.dispose();
+  }
+
   private ghostGeometry(kind: number): THREE.BufferGeometry {
     let g = this.ghostGeo[kind];
     if (!g) {

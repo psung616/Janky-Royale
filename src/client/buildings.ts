@@ -2,11 +2,11 @@
  * 건물 렌더링: core 가 만든 건물 조각(벽·바닥·계단·난간)을 그대로 그린다 + 지붕·간판·차양·실외기 같은 장식(decor.ts).
  * 벽·지붕 무늬는 텍스처 배열의 층(facades.ts), 색은 정점 색. 섬을 칸으로 나눠(chunks.ts) 칸마다 한 메시에 넣는다 (RC-180).
  */
-import type { Building, BuildingKind, MapData, Obstacle } from '../core/map.ts';
+import { terrainAt, type Building, type BuildingKind, type MapData, type Obstacle } from '../core/map.ts';
 import { FLAT_ROOF, roofRise } from '../core/building.ts';
 import * as THREE from 'three';
 import { PLAIN, type BoxFaces, type ChunkSet, type PieceWriter, type Tex } from './chunks.ts';
-import { faceOut, faceRight, frontFace, planDecor, type Decor, type DecorTex } from './decor.ts';
+import { faceOut, faceRight, frontFace, planDecor, settleDecor, type Decor, type DecorTex } from './decor.ts';
 import { COLS, LAYER, propTex, ROWS, signTex, WALL } from './facades.ts';
 
 const WALL_COLORS: Record<BuildingKind, number[]> = {
@@ -194,7 +194,7 @@ function abToWorld(b: Building, a: number, c: number): { x: number; z: number } 
   return b.axis === 'x' ? { x: b.x + a, z: b.z + c } : { x: b.x + c, z: b.z + a };
 }
 
-function extras(b: Building, w: PieceWriter): void {
+function extras(b: Building, w: PieceWriter, ground: (x: number, z: number) => number): void {
   const roofColor = ROOF_COLORS[b.style % ROOF_COLORS.length]!;
   if (b.kind === 'house') {
     gableRoof(w, b, roofRise(b), roofColor, LAYER.roofTile);
@@ -205,7 +205,7 @@ function extras(b: Building, w: PieceWriter): void {
       w.boxAt(p.x, y + 0.82, p.z, 0.76, 0.14, 0.76, 0x5d5049);
     }
   } else if (b.kind === 'warehouse') gableRoof(w, b, roofRise(b), 0x7f8b92, LAYER.roofMetal);
-  for (const d of planDecor(b, roofColor, wallColor(b))) decorPiece(w, b, d);
+  for (const d of settleDecor(b, planDecor(b, roofColor, wallColor(b)), ground)) decorPiece(w, b, d);
 }
 
 /** 모든 건물 조각을 그 건물이 선 칸에 넣는다 */
@@ -236,7 +236,7 @@ export function addBuildings(map: MapData, set: ChunkSet): void {
   }
   map.buildings.forEach((b, i) => {
     const w = set.at(b.x, b.z);
-    extras(b, w);
+    extras(b, w, (x, z) => terrainAt(map, x, z));
     const l = lintels.get(i);
     if (l) entrance(b, l, w);
   });

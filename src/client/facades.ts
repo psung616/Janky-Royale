@@ -508,6 +508,8 @@ export function facadeArray(): THREE.DataArrayTexture {
 /** 섬 조각 재질: 정점 색 × 층 무늬 (aTex = u, v, 층) */
 export function facadeMaterial(): THREE.Material {
   const m = lambert({ vertexColors: true });
+  // 벽·바닥·지붕이 얇은 판이라 뒷면만 그림자를 만들면(기본) 맞닿은 자리로 햇빛이 띠처럼 샌다 → 양면으로 (RC-183)
+  m.shadowSide = THREE.DoubleSide;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uFacade = { value: facadeArray() };
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 aTex;\nvarying vec3 vTexL;').replace('#include <begin_vertex>', '#include <begin_vertex>\n  vTexL = aTex;');

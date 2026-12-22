@@ -205,7 +205,7 @@ function insideAnyBuilding(buildings: readonly Building[], x: number, z: number,
  * - 전봇대: 마을 사이 흙길 옆 40m 간격 (마을 안은 뺀다)
  * - 드럼통·상자: 창고 양 끝벽에 바짝 붙여 몇 개씩
  */
-export function planProps(map: Pick<MapData, 'seed' | 'towns' | 'buildings'> & { obstacles?: MapData['obstacles'] }, roads: Pt[][], density: number): PropPlan {
+export function planProps(map: Pick<MapData, 'seed' | 'towns' | 'buildings'> & { obstacles?: MapData['obstacles']; heights?: MapData['heights'] }, roads: Pt[][], density: number): PropPlan {
   const rng = createRng((map.seed ^ 0x9a0b5) >>> 0);
   const plan: PropPlan = { fences: [], poles: [], barrels: [], boxes: [], stops: [] };
   const bs = map.buildings;
@@ -266,13 +266,14 @@ export function planProps(map: Pick<MapData, 'seed' | 'towns' | 'buildings'> & {
       plan.poles.push({ x, z, rot: Math.atan2(dx, dz) });
     }
   }
-  plan.stops = planStops(map, roads);
+  plan.stops = planStops(map, roads, plan.poles);
   return plan;
 }
 
 const STOP_OFFSET = 6.2;
+const STOP_SLOPE = 0.15;
 /** 버스정류장: 마을 사이 길마다 출발 마을을 막 벗어난 곳 오른쪽에 하나. 건물·장애물(나무·바위·상자)과 겹치면 앞뒤로 옮겨 찾는다 */
-export function planStops(map: Pick<MapData, 'towns' | 'buildings'> & { obstacles?: MapData['obstacles'] }, roads: Pt[][]): PropPlan['stops'] {
+export function planStops(map: Pick<MapData, 'towns' | 'buildings'> & { obstacles?: MapData['obstacles']; heights?: MapData['heights'] }, roads: Pt[][], poles: Pt[] = []): PropPlan['stops'] {
   const out: PropPlan['stops'] = [];
   for (const [i, road] of roads.entries()) {
     const t = map.towns[i];
@@ -290,6 +291,8 @@ export function planStops(map: Pick<MapData, 'towns' | 'buildings'> & { obstacle
       const z = p.z + nz * STOP_OFFSET;
       if (map.towns.some((o) => (x - o.x) ** 2 + (z - o.z) ** 2 < (o.r + 3) ** 2)) continue;
       if (insideAnyBuilding(map.buildings, x, z, 3, null)) continue;
+      if (map.heights && slopeAt(map.heights, x, z) > STOP_SLOPE) continue; // 기둥 밑이 뜨는 비탈
+      if (poles.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < 3.5 ** 2)) continue;
       if (map.obstacles?.some((o) => o.b === undefined && Math.hypot(o.x - x, o.z - z) < 3.2 + (o.shape === 'circle' ? o.r : Math.max(o.hw, o.hd)))) continue;
       if (roads.some((r) => r !== road && r.some((s) => (s.x - x) ** 2 + (s.z - z) ** 2 < 5.5 ** 2))) continue;
       out.push({ x, z, rot: Math.atan2(-nx, -nz) });

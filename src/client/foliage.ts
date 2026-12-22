@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cellItems, type GroundMask } from './environment.ts';
-import { lambert, toonStyle } from './toon.ts';
+import { lambert } from './toon.ts';
 import { setPostKind } from './outline.ts';
 
 interface Layer {
@@ -19,7 +19,7 @@ interface Layer {
   /** 이 비율의 칸에만 (없으면 모든 칸) */
   share?: number;
 }
-export const GRASS: Layer = { cell: 4, radius: 78, cap: 9000, perCell: 8.5, salt: 1 };
+export const GRASS: Layer = { cell: 4, radius: 78, cap: 10200, perCell: 8.5, salt: 1 };
 /** 들꽃은 칸 일곱에 하나꼴로만, 거기에 모여 핀다 */
 export const FLOWER: Layer = { cell: 5, radius: 70, cap: 900, perCell: 11, salt: 3, share: 0.14 };
 export const BUSH: Layer = { cell: 12, radius: 150, cap: 600, perCell: 0.5, salt: 2 };
@@ -117,7 +117,7 @@ function grassMaterial(): THREE.Material {
   }`,
     );
     // 양면을 그리지만 뒷면도 같은(위쪽) 법선 — 뒤집으면 잎 절반이 그늘 색이 된다
-    if (toonStyle()) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize( vNormal );');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize( vNormal );');
   };
   m.customProgramCacheKey = () => 'jr-grass';
   return m;
@@ -245,6 +245,13 @@ export class Foliage {
     const until = jump ? Infinity : t0 + FILL_BUDGET_MS;
     this.busy = !this.layers.every((l) => l.step(this.seed, this.mask, until));
     if (!jump) this.lastFillMs = Math.max(this.lastFillMs, performance.now() - t0);
+  }
+
+  dispose(): void {
+    for (const l of this.layers) {
+      l.mesh.geometry.dispose();
+      l.mesh.dispose();
+    }
   }
 
   get counts(): { grass: number; bush: number; flower: number } {

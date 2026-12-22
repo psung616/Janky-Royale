@@ -35,7 +35,10 @@ server/          Node (ws)
 src/client/      브라우저   (src/core/music_catalog.ts = 배경음악 목록·페이지·검사, 서버·화면·어드민 공용 — RC-051)
   main.ts        화면 전환(로딩 → 인트로 → 타이틀 → 대기실 → 게임 → 결과), 입력 전송, 예측·보정, 보간, 이벤트 처리, 3인칭 조준점 → 조준 각
   world.ts       three.js 장면(지형·플레이어·아이템·자기장·궤적), 3인칭(어깨 너머, 3D 충돌)·1인칭 카메라, 1인칭 손·총
-  buildings.ts   core 건물 조각을 종류별 외벽 텍스처 + 정점색 메시로 합쳐 그림, 박공 지붕·차양·굴뚝 장식
+  chunks.ts      섬 조각을 칸마다 한 메시로 모으는 도구(PieceWriter·ChunkSet)·땅 나누기(splitGrid) (RC-180)
+  facades.ts     벽·지붕·간판·소품 무늬 = 텍스처 배열 한 장(코드로 그림)과 그 재질 (RC-180)
+  decor.ts       건물 벽 장식 배치(간판·차양·자판기…, 순수 함수) (RC-180)
+  buildings.ts   core 건물 조각 + 박공 지붕·벽 장식을 칸 메시에 넣음
   humanoid.ts    관절 사람 모델(뼈대) + 자세 애니메이션, 조준 상하 각(applyAim: 상체 40%·머리 60%·팔과 총)
   first_person.ts 1인칭 손: 스킨 팔 + IK(총·주먹·근접) + bob·sway·반동 (RC-028)
   ik.ts          팔 두 관절 IK (humanoid·1인칭 공용)
@@ -55,10 +58,10 @@ src/client/      브라우저   (src/core/music_catalog.ts = 배경음악 목록
   fx.ts          맞은 곳 조각(InstancedMesh)·총구 화염 (RC-031)
   fx_settings.ts 소리·손맛 설정 값 검사 (RC-031)
   environment.ts 판정 없는 장식 배치(길·풀 금지 격자·소품·나무 모양) — 지도 시드로, 순수 함수 (RC-032)
-  terrain.ts     땅 텍스처(캔버스) (RC-032)
-  trees.ts       나무 4종·칸별 InstancedMesh·잎 반투명 (RC-032)
-  foliage.ts     카메라 주변 풀숲·덤불 (RC-032)
-  props.ts       울타리·전봇대·드럼통·상자 (RC-032)
+  terrain.ts     땅 텍스처(캔버스)·가까운 땅 무늬 셰이더 (RC-032·181)
+  trees.ts       나무 4종을 칸마다 한 메시로 구움·잎 반투명 (RC-032·180)
+  foliage.ts     카메라 주변 풀숲·들꽃·덤불, 바람, 나눠 채우기 (RC-032·181)
+  props.ts       울타리·전봇대·드럼통·상자·버스정류장·바위를 칸 메시에 (RC-032·180)
   aircraft.ts    수송기 모델(둥근 동체·프로펠러 회전·꼬리 화물 문·항법등) (RC-034)
   chute.ts       칸 나뉜 날개형 낙하산 + 줄 (사람당 한 덩어리) (RC-034)
   drop.ts        수송기·낙하 연출 계산(남은 시간·탑승 인원·낙하산 펴짐·착지 자세·엔진/바람 크기, 순수 함수) (RC-034)
@@ -116,4 +119,4 @@ tests/server/    Vitest (auth.test.ts, admin.test.ts — 서버 tsconfig 로 타
 ## 성능 (2026-12-07 측정)
 - 서버 시뮬: 100명(봇) 틱당 약 0.05~0.1ms, 한 판 9~10분
 - 스냅숏 약 4KB(100명) × 15Hz × 접속자 수, 시작 메시지 약 190KB(압축 전)
-- 클라이언트: rAF 콜백 JS 약 9ms (자동화 Chrome, 100명, 건물 약 300채·장애물 약 1만 2천 조각). 건물은 종류별로 합친 메시 몇 개, 먼 아이템(120m)·사람은 그리지 않음
+- 클라이언트: rAF 콜백 JS 약 9ms (자동화 Chrome, 100명, 건물 약 300채·장애물 약 1만 2천 조각). 건물·소품·나무는 칸마다 메시 하나(RC-180), 먼 아이템(120m)·사람은 그리지 않음

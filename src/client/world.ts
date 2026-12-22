@@ -304,8 +304,14 @@ export class World {
     this.post?.setSize(w, h, this.renderer.getPixelRatio());
   }
 
+  /** 이 판의 섬이 잡은 자원(땅·칸 메시·나무·풀·땅 그림). 재질과 공용 무늬는 다음 판에도 쓰니 넣지 않는다 */
+  private readonly island: { dispose(): void }[] = [];
+
   /** 새 매치: 지도·플레이어·아이템을 다시 만든다 */
   build(map: MapData, roster: RosterInfo[], items: Item[]): void {
+    // 지난 판의 섬을 그래픽 메모리에서 내린다 — 장면에서 빼기만 하면 판마다 약 30MB 씩 쌓인다 (RC-183)
+    for (const d of this.island) d.dispose();
+    this.island.length = 0;
     this.root.clear();
     this.ufos.clear();
     this.vehicles.clear();
@@ -352,6 +358,7 @@ export class World {
     // 땅 텍스처·길·풀숲 자리 (RC-032: terrain.ts·environment.ts)
     const roads = roadPaths(map);
     const tex = groundTexture(map, roads, this.profile.groundRes);
+    this.island.push(tex, sea.geometry, sand.geometry);
     this.groundMask = new GroundMask(map, roads);
     this.roads = roads;
     const groundMat = lambert({ map: tex });
@@ -363,6 +370,7 @@ export class World {
       // 눕히면 텍스처 위쪽(캔버스 y=0)이 월드 -z 쪽이 되어 toPx 와 방향이 맞는다
       ground.rotation.x = -Math.PI / 2;
       ground.receiveShadow = true;
+      this.island.push(geo);
       this.root.add(ground);
     }
   }
@@ -380,10 +388,13 @@ export class World {
     addBuildings(map, set);
     addRocksAndCrates(obstacles, set);
     addProps(planProps(map, this.roads, this.profile.props), set, (x, z) => terrainAt(map, x, z));
-    this.root.add(...chunkMeshes(set));
+    const chunks = chunkMeshes(set);
+    this.root.add(...chunks);
+    this.island.push(this.trees, ...chunks.map((c) => c.geometry));
     // 풀숲·덤불(카메라 주변) — RC-032
     this.foliage = new Foliage(map.seed, this.groundMask!, this.profile.foliage);
     this.root.add(this.foliage.root);
+    this.island.push(this.foliage);
   }
 
   /** 이름표: 사람은 ▲ + 자기 색, 봇은 이름([BOT]n) 회색 */

@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { addBuildings } from '../../src/client/buildings.ts';
 import { ChunkSet, PieceWriter, splitGrid } from '../../src/client/chunks.ts';
-import { DECOR_TRIS, faceOut, faceRight, frontFace, MAX_LOW_DEPTH, planDecor, REACH } from '../../src/client/decor.ts';
+import { DECOR_TRIS, faceOut, faceRight, frontFace, MAX_LOW_DEPTH, planDecor, REACH, settleDecor } from '../../src/client/decor.ts';
 import { planStops, roadPaths } from '../../src/client/environment.ts';
 import { DATA } from '../../src/core/data.ts';
-import { generateMap } from '../../src/core/map.ts';
+import { generateMap, terrainAt } from '../../src/core/map.ts';
 
 const maps = [1, 7, 42].map((s) => generateMap(s, DATA.match.map));
 
@@ -85,6 +85,24 @@ describe('벽 장식 배치 (RC-180, 시각 계약 6장)', () => {
         expect(gap, `${b.kind} ${d.name}`).toBeGreaterThanOrEqual(-0.001);
       }
     }
+  });
+
+  it('비탈에 선 건물: 자판기·화분은 뜨면 빠지고 홈통은 땅까지 닿는다', () => {
+    let gone = 0;
+    let feet = 0;
+    for (const m of maps) {
+      // 테스트는 평지가 기본 → 정면 쪽이 2m 낮은 땅을 흉내 낸다
+      for (const b of m.buildings) {
+        const list = planDecor(b, 0, 0);
+        expect(settleDecor(b, list, (x, z) => terrainAt(m, x, z)).length).toBe(list.length);
+        const low = settleDecor(b, list, () => (b.base ?? 0) - 2);
+        gone += list.length - low.length;
+        expect(low.some((d) => ['자판기', '화분', '화분 잎', '경고 줄'].includes(d.name))).toBe(false);
+        for (const d of low) if (d.name === '홈통') { feet++; expect(d.y0).toBeLessThanOrEqual(-2); }
+      }
+    }
+    expect(gone).toBeGreaterThan(50);
+    expect(feet).toBeGreaterThan(50);
   });
 
   it('버스정류장은 건물·장애물과 겹치지 않는다', () => {
