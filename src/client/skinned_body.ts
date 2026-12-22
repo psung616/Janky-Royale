@@ -9,6 +9,7 @@
  */
 import * as THREE from 'three';
 import { lambert } from './toon.ts';
+import { skinnedHullGeometry } from './outline.ts';
 
 /** 새 몸을 쓰는가 — 화질 탭 '캐릭터 모델'(기본 예전) 또는 주소 `?newbody`. settings.ts 가 페이지를 열 때 정한다(G2a) */
 let newBody = false;
@@ -46,9 +47,18 @@ export function withBody(kind: BodyKind, cb: (t: Template) => void): void {
       if (o instanceof THREE.Bone && o.name === 'pelvis') pelvisY = o.getWorldPosition(new THREE.Vector3()).y;
     });
     const tpl = { scene: g.scene, restPelvisY: pelvisY, clone: SU.clone };
-    templates.set(kind, tpl);
-    for (const f of waiting.get(kind) ?? []) f(tpl);
-    waiting.delete(kind);
+    // 줄인 삼각형 목록(G2b — make_body_glb.ts 가 메시 extras.lods 에 넣음)을 지오메트리에 붙여 둔다
+    const jobs: Promise<unknown>[] = [];
+    g.scene.traverse((o) => {
+      const ids = o.userData.lods as number[] | undefined;
+      if (!(o instanceof THREE.Mesh) || !ids) return;
+      jobs.push(Promise.all(ids.map((i) => g.parser.getDependency('accessor', i) as Promise<THREE.BufferAttribute>)).then((a) => (o.geometry.userData.lodIndex = a)));
+    });
+    void Promise.all(jobs).then(() => {
+      templates.set(kind, tpl);
+      for (const f of waiting.get(kind) ?? []) f(tpl);
+      waiting.delete(kind);
+    });
   }, undefined, (e) => {
     console.warn('[newbody] 모델을 못 불러옴', FILES[kind], e);
     waiting.delete(kind); // 다음 요청 때 다시 시도
@@ -169,6 +179,24 @@ function eyeGeometry(mesh: THREE.SkinnedMesh): THREE.BufferGeometry {
   return g;
 }
 
+/** 상세도별 몸 지오메트리 [가까이 원본, 보통, 멀리] — 꼭짓점 속성은 원본과 같이 쓰고 인덱스만 다름 (모든 몸이 같이 씀) */
+let bodySeq = 0;
+const lodCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry[]>();
+function lodGeometries(src: THREE.BufferGeometry): THREE.BufferGeometry[] {
+  let l = lodCache.get(src);
+  if (l) return l;
+  l = [src];
+  for (const idx of (src.userData.lodIndex as THREE.BufferAttribute[] | undefined) ?? []) {
+    const g = new THREE.BufferGeometry();
+    for (const k of Object.keys(src.attributes)) g.setAttribute(k, src.getAttribute(k));
+    g.setIndex(idx);
+    g.boundingSphere = src.boundingSphere;
+    l.push(g);
+  }
+  lodCache.set(src, l);
+  return l;
+}
+
 const _q = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
 const _v = new THREE.Vector3();
@@ -179,19 +207,37 @@ const _t = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _u = new THREE.Vector3();
 
-/** 뼈의 월드 회전을 q 로 (부모는 이미 갱신된 상태) */
+const _dp = new THREE.Vector3();
+const _ds = new THREE.Vector3();
+/**
+ * 이미 계산된 월드 행렬에서 회전·위치를 읽는다 (G2b 성능 — getWorldQuaternion 은 부를 때마다 부모 줄을 다시 계산해
+ * 50명 × 뼈 20개에서 캐릭터 시간이 4배가 됐음). 호출하는 쪽이 부모부터 차례로 갱신한다
+ */
+function wq(o: THREE.Object3D, out: THREE.Quaternion): THREE.Quaternion {
+  o.matrixWorld.decompose(_dp, out, _ds);
+  return out;
+}
+function wp(o: THREE.Object3D, out: THREE.Vector3): THREE.Vector3 {
+  return out.setFromMatrixPosition(o.matrixWorld);
+}
+/** 뼈의 월드 회전을 q 로 (부모 월드 행렬은 이미 최신) */
 function setWorldQuat(b: THREE.Object3D, q: THREE.Quaternion): void {
-  b.parent!.getWorldQuaternion(_q2);
+  wq(b.parent!, _q2);
   b.quaternion.copy(_q2.invert().multiply(q));
   b.updateWorldMatrix(false, false);
 }
-/** 뼈를 월드에서 from 방향 → to 방향으로 돌린다 */
+/** 뼈를 월드에서 from 방향 → to 방향으로 돌린다 (from·to 는 정규화되어 바뀜) */
 function swing(b: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3): void {
   if (from.lengthSq() < 1e-10 || to.lengthSq() < 1e-10) return;
   _q.setFromUnitVectors(from.normalize(), to.normalize());
-  b.getWorldQuaternion(_q2);
+  wq(b, _q2);
   setWorldQuat(b, _q.multiply(_q2));
 }
+const _hq = new THREE.Quaternion();
+const _e1 = new THREE.Vector3();
+const _h1 = new THREE.Vector3();
+const _f = new THREE.Vector3();
+const _g = new THREE.Vector3();
 
 export class SkinnedBody {
   readonly group: THREE.Object3D;
@@ -220,6 +266,7 @@ export class SkinnedBody {
       else if (/Hair/i.test(name)) { o.material = lambert({ color: colors.hair }); o.userData.noHull = true; }
       else {
         ensureArmish(o);
+        o.userData.lod0 = o.geometry;
         o.material = bodyMaterial(pal);
         o.userData.body = true;
       }
@@ -266,39 +313,40 @@ export class SkinnedBody {
   /** 매 프레임 (Humanoid.animate 끝): 관절 → 뼈 */
   update(): void {
     const J = this.j;
+    // 멀리(LOD 2)는 두 프레임에 한 번 (G2b 성능 — 60m 밖이라 30fps 움직임도 티 안 남). 몸마다 홀짝을 엇갈려 프레임 시간을 고르게
+    if (this.lod === 2 && (this.tick++ & 1) === 1) return;
     J.root.updateMatrixWorld(true);
     // 골반 자리: 우리 엉덩이 높이를 모델 다리 길이에 맞게 줄여서
     const pelvis = this.bones.get('pelvis');
     if (pelvis) {
       _p.set(J.hips.position.x, J.hips.position.y * this.scaleY, J.hips.position.z);
       J.root.localToWorld(_p);
-      pelvis.parent!.updateWorldMatrix(true, false);
       pelvis.position.copy(pelvis.parent!.worldToLocal(_p));
       pelvis.updateWorldMatrix(false, false);
     }
     for (const l of this.links) {
-      l.joint.getWorldQuaternion(_q);
+      wq(l.joint, _q);
       setWorldQuat(l.bone, _q.multiply(l.offset));
     }
-    this.reachArm('upperarm_l', 'lowerarm_l', 'hand_l', J.armL, J.elbowL);
-    this.reachArm('upperarm_r', 'lowerarm_r', 'hand_r', J.armR, J.elbowR);
-    this.group.updateMatrixWorld(true);
+    this.reachArm('upperarm_l', 'lowerarm_l', 'hand_l', J.elbowL);
+    this.reachArm('upperarm_r', 'lowerarm_r', 'hand_r', J.elbowR);
+    // 손가락 등 나머지 뼈의 월드 행렬은 그리기 직전 장면 갱신이 맞춘다
   }
 
   /** 팔 두 뼈를 우리 손 자리로 (팔꿈치는 우리 팔꿈치 쪽으로 굽힘). 닿지 않으면 그쪽으로 쭉 뻗음 */
-  private reachArm(un: string, ln: string, hn: string, arm: THREE.Object3D, elbow: THREE.Object3D): void {
+  private reachArm(un: string, ln: string, hn: string, elbow: THREE.Object3D): void {
     const up = this.bones.get(un);
     const lo = this.bones.get(ln);
     const hand = this.bones.get(hn);
     if (!up || !lo || !hand) return;
-    const handQ = hand.getWorldQuaternion(new THREE.Quaternion());
-    const S = up.getWorldPosition(_a);
-    const E0 = lo.getWorldPosition(_b);
-    const H0 = hand.getWorldPosition(_c);
+    const handQ = wq(hand, _hq);
+    const S = wp(up, _a);
+    const E0 = wp(lo, _b);
+    const H0 = wp(hand, _c);
     const a = S.distanceTo(E0);
     const b = E0.distanceTo(H0);
     const T = elbow.localToWorld(_t.set(0, -this.j.forearm, 0));
-    const P = elbow.getWorldPosition(_p);
+    const P = wp(elbow, _p);
     _u.subVectors(T, S);
     const d = Math.min(Math.max(_u.length(), 0.02), a + b - 1e-4);
     _u.normalize();
@@ -309,15 +357,34 @@ export class SkinnedBody {
     if (_v.lengthSq() < 1e-8) _v.set(0, 0, 1);
     _v.normalize();
     const E = _v.multiplyScalar(h).addScaledVector(_u, x).add(S);
-    swing(up, E0.clone().sub(S), E.clone().sub(S));
-    lo.updateWorldMatrix(false, true);
-    const E1 = lo.getWorldPosition(new THREE.Vector3());
-    const H1 = hand.getWorldPosition(new THREE.Vector3());
-    const tgt = S.clone().addScaledVector(_u, d);
-    swing(lo, H1.sub(E1), tgt.sub(E1));
+    swing(up, _f.subVectors(E0, S), _g.subVectors(E, S));
+    lo.updateWorldMatrix(false, false);
+    hand.updateWorldMatrix(false, false);
+    const E1 = wp(lo, _e1);
+    const H1 = wp(hand, _h1);
+    swing(lo, _f.subVectors(H1, E1), _g.copy(S).addScaledVector(_u, d).sub(E1));
     hand.updateWorldMatrix(false, false);
     setWorldQuat(hand, handQ);
-    void arm;
+  }
+
+  /** 지금 상세도 (-1 = 아직 안 정함) */
+  private lod = -1;
+  private tick = bodySeq++ & 1;
+  /**
+   * 상세도 (Humanoid.setLod 와 같이 — 0 가까이 · 1 보통 · 2 멀리, G2b): 몸은 줄인 삼각형 목록으로 바꾸고, 멀리선 눈·눈썹을 숨김.
+   * 외곽선 껍데기도 그 상세도에 맞춘다
+   */
+  setLod(lod: number): void {
+    if (lod === this.lod) return;
+    this.lod = lod;
+    for (const m of this.meshes) {
+      if (m.userData.body) {
+        const ls = lodGeometries(m.userData.lod0 as THREE.BufferGeometry);
+        m.geometry = ls[Math.min(lod, ls.length - 1)]!;
+        const hull = m.userData.hull as THREE.Mesh | undefined;
+        if (hull) hull.geometry = skinnedHullGeometry(m.geometry);
+      } else m.visible = lod < 2;
+    }
   }
 
   /** 몸 재질들 (반투명·죽음 색을 같이) */

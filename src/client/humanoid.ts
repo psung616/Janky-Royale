@@ -326,7 +326,9 @@ export class Humanoid {
       elbowL: this.elbowL, elbowR: this.elbowR, legL: this.legL, legR: this.legR, kneeL: this.kneeL, kneeR: this.kneeR,
       hipsY: HIPS_Y, forearm: ARM_B,
     }, this.colors);
-    for (const m of Object.values(this.meshes)) if (m) m.visible = false;
+    // 예전 관절 메시는 숨기는 대신 장면에서 떼어 낸다 (매 프레임 행렬 갱신을 건너뜀 — G2b 성능). 지오메트리 교체(setLod)는 그대로 됨
+    for (const m of Object.values(this.meshes)) if (m) { m.visible = false; m.removeFromParent(); }
+    this.newBody.setLod(this.lod);
     if (this.hulls) {
       const extra = addHulls(this.newBody.group);
       this.hulls.push(...extra);
@@ -372,6 +374,7 @@ export class Humanoid {
   setLod(lod: Lod): void {
     if (lod === this.lod) return;
     this.lod = lod;
+    this.newBody?.setLod(lod);
     const parts = buildOutfit(this.def, this.colors, lod).parts;
     for (const [bone, m] of Object.entries(this.meshes) as [Bone, THREE.Mesh][]) {
       const g = parts[bone];
