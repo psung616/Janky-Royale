@@ -376,6 +376,9 @@ export class SkinnedBody {
     const J = this.j;
     // 멀리(LOD 2)는 두 프레임에 한 번 (G2b 성능 — 60m 밖이라 30fps 움직임도 티 안 남). 몸마다 홀짝을 엇갈려 프레임 시간을 고르게
     if (this.lod === 2 && (this.tick++ & 1) === 1) return;
+    // 부모(사람 group)의 이번 프레임 방향부터 — 안 그러면 관절은 옛 방향, 뼈 부모는 새 방향으로 계산돼
+    // 몸이 한 프레임 늦게 돌고, 이때 붙인 헬멧은 그 각도만큼 돌아간 채 굳는다 (RC-160 검증)
+    J.root.updateWorldMatrix(true, false);
     J.root.updateMatrixWorld(true);
     // 골반 자리: 우리 엉덩이 높이를 모델 다리 길이에 맞게 줄여서
     const pelvis = this.bones.get('pelvis');

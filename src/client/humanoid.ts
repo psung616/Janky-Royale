@@ -331,21 +331,31 @@ export class Humanoid {
     }, this.colors);
     // 예전 관절 메시는 숨기는 대신 장면에서 떼어 낸다 (매 프레임 행렬 갱신을 건너뜀 — G2b 성능). 지오메트리 교체(setLod)는 그대로 됨
     for (const m of Object.values(this.meshes)) if (m) { m.visible = false; m.removeFromParent(); }
-    if (this.helmet) this.helmet.visible = false; // 새 몸 헬멧은 G2c-2c
     this.newBody.setLod(this.lod);
     // 머리 소품(머리카락·모자·선글라스·마스크)을 새 머리에 (G2c-1) — 예전 몸과 같은 재질이라 반투명·죽음 색이 같이 따라옴
-    const acc = buildHeadAccessories(this.def, this.colors, this.lod);
+    const acc = this.headAcc();
     if (acc) {
       this.headProp = new THREE.Mesh(acc, this.body);
       this.headProp.castShadow = true;
-      this.newBody.attachHeadProp(this.headProp, { ...OLD_SKULL, sx: OLD_SKULL.sx(this.def.body === 'female') });
+      this.fitToNewHead(this.headProp);
     }
+    // 모델이 늦게 왔으면 이미 쓰고 있던 헬멧도 새 머리로 옮긴다 (G2c-2c)
+    if (this.helmet) this.fitToNewHead(this.helmet);
     if (this.hulls) {
       const extra = addHulls(this.newBody.group);
       this.hulls.push(...extra);
       showHulls(extra, this.outlineOn && this.opaque);
     }
     this.newBody.update();
+  }
+
+  /** 새 몸 머리 소품 (헬멧을 쓰는 동안은 스킨 모자를 뺀 것) */
+  private headAcc(): THREE.BufferGeometry | null {
+    return buildHeadAccessories(this.bare ? { ...this.def, hat: 'none' } : this.def, this.colors, this.lod);
+  }
+  /** 예전 머리 좌표로 만든 메시를 새 몸 머리 크기에 맞춰 머리 뼈에 붙인다 */
+  private fitToNewHead(m: THREE.Mesh): void {
+    this.newBody?.attachHeadProp(m, { ...OLD_SKULL, sx: OLD_SKULL.sx(this.def.body === 'female') });
   }
 
   /** 죽은 몸을 회색으로 조금씩 바램 (world 가 매 프레임 — 새 몸 재질도 같이) */
@@ -387,7 +397,7 @@ export class Humanoid {
     this.lod = lod;
     this.newBody?.setLod(lod);
     if (this.headProp) {
-      const g = buildHeadAccessories(this.def, this.colors, lod);
+      const g = this.headAcc();
       if (g) this.headProp.geometry = g;
     }
     const parts = buildOutfit(this.def, this.colors, lod).parts;
@@ -407,7 +417,7 @@ export class Humanoid {
   private helmetTrait: string | null | undefined = undefined;
   /** 스킨 모자를 숨긴 머리인가 */
   private bare = false;
-  /** 새 몸의 헬멧은 G2c-2c 에서 (머리 크기·자리가 달라 따로 맞춤) */
+  /** 헬멧 쓰기·벗기 — 예전 몸은 머리 관절에, 새 몸은 머리 뼈에 크기를 맞춰 (G2c-2c) */
   setHelmet(trait: string | null | undefined): void {
     if (trait === this.helmetTrait) return;
     this.helmetTrait = trait;
@@ -416,7 +426,8 @@ export class Humanoid {
       if (!this.helmet) {
         this.helmet = new THREE.Mesh(g, this.body);
         this.helmet.castShadow = true;
-        this.head.add(this.helmet);
+        if (this.newBody) this.fitToNewHead(this.helmet);
+        else this.head.add(this.helmet);
         if (this.hulls) {
           const h = addHull(this.helmet);
           this.hulls.push(h);
@@ -424,7 +435,7 @@ export class Humanoid {
         }
       } else this.helmet.geometry = g;
     }
-    if (this.helmet) this.helmet.visible = trait !== undefined && !this.newBody;
+    if (this.helmet) this.helmet.visible = trait !== undefined;
     this.setBare(trait !== undefined);
   }
 
@@ -452,6 +463,8 @@ export class Humanoid {
       const m = this.meshes.head;
       const g = want ? buildBareHead(this.def, this.colors, this.lod) : buildOutfit(this.def, this.colors, this.lod).parts.head;
       if (m && g) m.geometry = g;
+      const acc = this.headProp && this.headAcc();
+      if (this.headProp && acc) this.headProp.geometry = acc;
     }
     if (this.outlineOn) this.syncHulls();
   }
