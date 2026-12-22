@@ -26,6 +26,8 @@ const FILES: Record<BodyKind, string> = { male: '/models/body_male.glb?v=1', fem
 
 /** 머리 뼈 배율 (대두 — 사용자 선택 '×1.2 중간', 2026-12-22) */
 export const NEW_HEAD_SCALE = 1.2;
+/** 머리 소품을 뒤로 더 늘리는 여유 (머리카락이 뒤통수를 확실히 덮게) */
+const HAIR_BACK_PAD = 0.05;
 /** 팔 뼈 배율 (1 = 모델 그대로. 키우면 팔이 길고 굵어지고 손도 커진다 — G2 에서 정함) */
 export const NEW_ARM_SCALE = 1.0;
 
@@ -391,6 +393,12 @@ export class SkinnedBody {
     // 앞뒤는 코·턱이 섞여 길게 나오니 가로 기준으로 (예전 달걀의 앞뒤/가로 비율 그대로)
     const sc = new THREE.Vector3(h.x / (skull.r * skull.sx), h.y / (skull.r * skull.sy), h.x / (skull.r * skull.sx));
     const pos = new THREE.Vector3(c.x, c.y - skull.cy * sc.y, this.skull.max.z - skull.r * skull.sz * sc.z - 0.004);
+    // 앞면에 맞추면 뒤통수가 약 2.4cm 모자라 머리카락 사이로 살이 뚫고 나온다(RC-163 사용자 '땜빵') → 이마는 그대로 두고 뒤로만 늘림
+    const front = skull.r * skull.sz;
+    const back = (pos.z - this.skull.min.z) / (front * sc.z); // 1 이면 예전 머리통과 같은 깊이
+    const k = Math.max(1, (1 + back) / 2) + HAIR_BACK_PAD;
+    pos.z += front * sc.z * (1 - k);
+    sc.z *= k;
     // 관절 좌표의 놓임 → 머리 뼈 자식 좌표 (관절 → 뼈 회전은 calibrate 의 offset 과 같음)
     const want = new THREE.Matrix4().compose(pos, new THREE.Quaternion(), sc).premultiply(J.head.matrixWorld);
     const local = head.matrixWorld.clone().invert().multiply(want);

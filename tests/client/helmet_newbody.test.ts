@@ -79,6 +79,27 @@ describe('새 몸 헬멧', () => {
     });
 });
 
+describe('새 몸 머리카락', () => {
+  for (const [who, base] of [['남', skin], ['여', female]] as const)
+    it(`${who} — 뒤통수가 머리카락 밖으로 나오지 않는다 (RC-163 땜빵)`, () => {
+      const h = new Humanoid(0, 1, { ...base, hat: 'none' });
+      h.floppy = 0;
+      h.animate(1 / 60, 0, 'ground', 0);
+      h.root.updateMatrixWorld(true);
+      const hair = new THREE.Box3().setFromObject(inner(h).headProp);
+      let body: THREE.SkinnedMesh | undefined;
+      h.root.traverse((o) => { if (o instanceof THREE.SkinnedMesh && o.userData.body) body = o; });
+      const head = body!.skeleton.bones.findIndex((b) => b.name === 'Head');
+      const si = body!.geometry.getAttribute('skinIndex');
+      const sw = body!.geometry.getAttribute('skinWeight');
+      body!.skeleton.update();
+      const v = new THREE.Vector3();
+      let back = Infinity;
+      for (let i = 0; i < si.count; i++) if (si.getX(i) === head && sw.getX(i) > 0.6) back = Math.min(back, body!.localToWorld(body!.getVertexPosition(i, v)).z);
+      expect(hair.min.z).toBeLessThan(back - 0.005);
+    });
+});
+
 /** 보이는 몸 = 맞는 범위 (G3b, RC-162): 자세·모델·판정 중 하나만 바꾸면 여기서 걸린다 */
 describe('새 몸과 판정 캡슐', () => {
   const PART: [RegExp, Part][] = [[/^Head$/, PART_HEAD], [/^(spine_0[23]|pelvis)$/, PART_TORSO], [/^(upperarm|lowerarm|hand)_/, PART_ARM], [/^(thigh|calf|foot)_/, PART_LEG]];
