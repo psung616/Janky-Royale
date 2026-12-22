@@ -11,6 +11,7 @@ import { DATA, type SkinDef } from '../core/data.ts';
 import { applySurfaces, buildOutfit, fabricTexture, type Bone, type Lod, type OutfitColors } from './outfit.ts';
 import { lambert, standard } from './toon.ts';
 import { addHulls, hullGeometry, showHulls } from './outline.ts';
+import { newBodyOn, SkinnedBody, withBody } from './skinned_body.ts';
 
 const ATTACK_TIME = 0.32;
 /** 맨손: 때린 뒤 가드를 올리고 있는 시간(초) */
@@ -309,7 +310,27 @@ export class Humanoid {
 
     this.hips.add(this.torso);
     this.root.add(this.hips);
+    // 새 몸 시험(G1, `?newbody`): 모델이 오면 관절 메시를 숨기고 뼈 몸을 단다 (짝수 번호 남, 홀수 여)
+    if (newBodyOn()) withBody(id % 2 ? 'female' : 'male', (t) => this.attachNewBody(t));
     // 외곽선 껍데기는 처음 켤 때 만든다 (끈 화질·예전 그림·상점 미리보기는 계산하지 않음 — RC-140 검증)
+  }
+
+  /** 새 몸 (G1 시험) — 있으면 관절 메시 대신 보인다 */
+  private newBody: SkinnedBody | null = null;
+  private attachNewBody(t: Parameters<Parameters<typeof withBody>[1]>[0]): void {
+    if (this.newBody) return;
+    this.newBody = new SkinnedBody(t, {
+      root: this.root, hips: this.hips, torso: this.torso, head: this.head, armL: this.armL, armR: this.armR,
+      elbowL: this.elbowL, elbowR: this.elbowR, legL: this.legL, legR: this.legR, kneeL: this.kneeL, kneeR: this.kneeR,
+      hipsY: HIPS_Y, forearm: ARM_B,
+    }, this.colors);
+    for (const m of Object.values(this.meshes)) if (m) m.visible = false;
+    if (this.hulls) {
+      const extra = addHulls(this.newBody.group);
+      this.hulls.push(...extra);
+      showHulls(extra, this.outlineOn && this.opaque);
+    }
+    this.newBody.update();
   }
 
   /** 외곽선 켜고 끄기 (반투명일 땐 숨김) */
@@ -441,6 +462,7 @@ export class Humanoid {
     }
     this.hips.position.y = this.prevHipsY + (this.hips.position.y - this.prevHipsY) * k;
     this.wobble(dt, pose);
+    this.newBody?.update();
   }
 
   /** 지난 프레임에 더한 덜렁임을 빼서 기본 자세로 되돌린다 (자세 보간이 덜렁임을 먹지 않게) */

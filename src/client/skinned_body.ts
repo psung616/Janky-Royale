@@ -1,0 +1,282 @@
+/**
+ * 새 몸 (G1 — 시험 중, 개발 주소 `?newbody` 일 때만): 외부 로우폴리 근육질 몸(.glb, Quaternius CC0 — `public/models/credits.md`)을
+ * 지금 캐릭터의 관절(Humanoid 의 골반·몸통·머리·팔·다리 그룹)에 맞춰 움직인다. 자세·IK·흐물은 Humanoid 가 그대로 계산하고,
+ * 여기서는 그 결과를 뼈로 옮기기만 한다(리타깃) — 판정(hitbox.ts)·서버와 무관.
+ *
+ * 옮기는 법: 처음 한 번, 모델 팔다리 뼈를 우리 기본 자세(팔다리 아래로)에 맞게 돌려 놓고 '관절 회전 → 뼈 회전' 차이를 적어 둔다.
+ * 매 프레임 뼈 회전 = 관절 월드 회전 × 그 차이. 팔은 길이가 달라서 마지막에 두 관절 IK 로 우리 손 자리를 따라간다(총 잡기).
+ * 옷은 그림 없이 뼈·높이로 칠한다(피부·민소매·반바지·신발 — 사용자 결정).
+ */
+import * as THREE from 'three';
+import { lambert } from './toon.ts';
+
+/** 개발 주소에 `?newbody` 가 있을 때만 (G1 — 상점 미리보기·캡처 시험용) */
+export function newBodyOn(): boolean {
+  return typeof location !== 'undefined' && new URLSearchParams(location.search).has('newbody');
+}
+
+export type BodyKind = 'male' | 'female';
+const FILES: Record<BodyKind, string> = { male: '/models/body_male.glb', female: '/models/body_female.glb' };
+
+/** 머리 뼈 배율 (대두 — 지금 캐릭터 C2 와 비슷한 느낌) */
+export const NEW_HEAD_SCALE = 1.4;
+/** 팔 뼈 배율 (1 = 모델 그대로. 키우면 팔이 길고 굵어지고 손도 커진다 — G2 에서 정함) */
+export const NEW_ARM_SCALE = 1.0;
+
+interface Template { scene: THREE.Object3D; restPelvisY: number; clone: (o: THREE.Object3D) => THREE.Object3D }
+const templates = new Map<BodyKind, Template>();
+const waiting = new Map<BodyKind, ((t: Template) => void)[]>();
+
+/** 모델을 불러온다(한 번). 준비되면 cb — 이미 있으면 바로 */
+export function withBody(kind: BodyKind, cb: (t: Template) => void): void {
+  const t = templates.get(kind);
+  if (t) return cb(t);
+  const list = waiting.get(kind);
+  if (list) return void list.push(cb);
+  waiting.set(kind, [cb]);
+  // 로더는 쓸 때만 불러온다 (기본 번들에 넣지 않음 — RC-153 검증)
+  void Promise.all([import('three/examples/jsm/loaders/GLTFLoader.js'), import('three/examples/jsm/utils/SkeletonUtils.js')]).then(([{ GLTFLoader }, SU]) => new GLTFLoader().load(FILES[kind], (g) => {
+    let pelvisY = 0.95;
+    g.scene.updateMatrixWorld(true);
+    g.scene.traverse((o) => {
+      if (o instanceof THREE.Bone && o.name === 'pelvis') pelvisY = o.getWorldPosition(new THREE.Vector3()).y;
+    });
+    const tpl = { scene: g.scene, restPelvisY: pelvisY, clone: SU.clone };
+    templates.set(kind, tpl);
+    for (const f of waiting.get(kind) ?? []) f(tpl);
+    waiting.delete(kind);
+  }, undefined, (e) => {
+    console.warn('[newbody] 모델을 못 불러옴', FILES[kind], e);
+    waiting.delete(kind); // 다음 요청 때 다시 시도
+  }));
+}
+
+/** Humanoid 가 넘겨주는 관절 */
+export interface BodyJoints {
+  root: THREE.Object3D; hips: THREE.Object3D; torso: THREE.Object3D; head: THREE.Object3D;
+  armL: THREE.Object3D; armR: THREE.Object3D; elbowL: THREE.Object3D; elbowR: THREE.Object3D;
+  legL: THREE.Object3D; legR: THREE.Object3D; kneeL: THREE.Object3D; kneeR: THREE.Object3D;
+  /** 우리 엉덩이 기본 높이 · 아래팔 길이 */
+  hipsY: number; forearm: number;
+}
+export interface BodyColors { skin: string; top: string; bottom: string; hair: string }
+
+type JointKey = 'hips' | 'torso' | 'head' | 'armL' | 'armR' | 'elbowL' | 'elbowR' | 'legL' | 'legR' | 'kneeL' | 'kneeR';
+/** 뼈 → 따라갈 관절. 순서 = 부모 먼저. 손가락은 손을 따라 저절로 */
+const MAP: [string, JointKey][] = [
+  ['pelvis', 'hips'], ['spine_01', 'torso'], ['spine_02', 'torso'], ['spine_03', 'torso'], ['neck_01', 'head'], ['Head', 'head'],
+  ['clavicle_l', 'torso'], ['upperarm_l', 'armL'], ['lowerarm_l', 'elbowL'], ['hand_l', 'elbowL'],
+  ['clavicle_r', 'torso'], ['upperarm_r', 'armR'], ['lowerarm_r', 'elbowR'], ['hand_r', 'elbowR'],
+  ['thigh_l', 'legL'], ['calf_l', 'kneeL'], ['foot_l', 'kneeL'], ['thigh_r', 'legR'], ['calf_r', 'kneeR'], ['foot_r', 'kneeR'],
+];
+/** 기본 자세를 맞출 뼈 → 향할 자식 뼈 (팔다리는 아래로) */
+const AIM_DOWN: [string, string][] = [
+  ['upperarm_l', 'lowerarm_l'], ['lowerarm_l', 'hand_l'], ['upperarm_r', 'lowerarm_r'], ['lowerarm_r', 'hand_r'],
+  ['thigh_l', 'calf_l'], ['calf_l', 'foot_l'], ['thigh_r', 'calf_r'], ['calf_r', 'foot_r'],
+];
+
+// 높이(모델 기본 자세, 키 1.8m 안팎) 기준 옷 구역
+const SHOE_TOP = 0.11;
+const SHORTS_LOW = 0.6;
+const WAIST = 1.03;
+/** 민소매 어깨끈 폭(|x|) — 이 위로는 몸 가운데만 상의 */
+const STRAP_Y = 1.3;
+const STRAP_X = 0.13;
+const SHOE = new THREE.Color('#3a2c22');
+const ARMISH = /arm|hand|thumb|index|middle|ring|pinky|neck|Head/;
+
+/** 몸 메시의 정점 색 (구역마다 색) — 처음 한 번 구역 번호를 계산해 둔다 */
+const regionCache = new WeakMap<THREE.BufferGeometry, Uint8Array>();
+function regions(mesh: THREE.SkinnedMesh): Uint8Array {
+  const g = mesh.geometry;
+  let r = regionCache.get(g);
+  if (r) return r;
+  const pos = g.getAttribute('position');
+  const si = g.getAttribute('skinIndex');
+  const sw = g.getAttribute('skinWeight');
+  const v = new THREE.Vector3();
+  r = new Uint8Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix);
+    // 가장 무거운 뼈
+    let best = 0;
+    let bw = -1;
+    for (let k = 0; k < 4; k++) {
+      const w = sw.getComponent(i, k);
+      if (w > bw) { bw = w; best = si.getComponent(i, k); }
+    }
+    const bone = mesh.skeleton.bones[best]?.name ?? '';
+    let reg = 0; // 피부
+    if (v.y < SHOE_TOP) reg = 3;
+    else if (v.y >= SHORTS_LOW && v.y < WAIST && !ARMISH.test(bone)) reg = 2;
+    else if (v.y >= WAIST && !ARMISH.test(bone) && (v.y < STRAP_Y || Math.abs(v.x) < STRAP_X)) reg = 1;
+    r[i] = reg;
+  }
+  regionCache.set(g, r);
+  return r;
+}
+
+const _q = new THREE.Quaternion();
+const _q2 = new THREE.Quaternion();
+const _v = new THREE.Vector3();
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
+const _c = new THREE.Vector3();
+const _t = new THREE.Vector3();
+const _p = new THREE.Vector3();
+const _u = new THREE.Vector3();
+
+/** 뼈의 월드 회전을 q 로 (부모는 이미 갱신된 상태) */
+function setWorldQuat(b: THREE.Object3D, q: THREE.Quaternion): void {
+  b.parent!.getWorldQuaternion(_q2);
+  b.quaternion.copy(_q2.invert().multiply(q));
+  b.updateWorldMatrix(false, false);
+}
+/** 뼈를 월드에서 from 방향 → to 방향으로 돌린다 */
+function swing(b: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3): void {
+  if (from.lengthSq() < 1e-10 || to.lengthSq() < 1e-10) return;
+  _q.setFromUnitVectors(from.normalize(), to.normalize());
+  b.getWorldQuaternion(_q2);
+  setWorldQuat(b, _q.multiply(_q2));
+}
+
+export class SkinnedBody {
+  readonly group: THREE.Object3D;
+  readonly meshes: THREE.SkinnedMesh[] = [];
+  private readonly bones = new Map<string, THREE.Bone>();
+  private readonly links: { bone: THREE.Bone; joint: THREE.Object3D; offset: THREE.Quaternion }[] = [];
+  private readonly scaleY: number;
+  private readonly j: BodyJoints;
+
+  constructor(tpl: Template, j: BodyJoints, colors: BodyColors) {
+    this.j = j;
+    this.group = tpl.clone(tpl.scene);
+    this.group.name = 'newbody';
+    this.scaleY = tpl.restPelvisY / j.hipsY;
+    const skin = new THREE.Color(colors.skin);
+    const pal = [skin, new THREE.Color(colors.top), new THREE.Color(colors.bottom), SHOE];
+    this.group.traverse((o) => {
+      if (o instanceof THREE.Bone) this.bones.set(o.name, o);
+      if (!(o instanceof THREE.SkinnedMesh)) return;
+      o.castShadow = true;
+      o.receiveShadow = true;
+      o.frustumCulled = false; // 뼈로 움직여 경계 구가 맞지 않음
+      const name = (o.material as THREE.Material).name;
+      // 눈·눈썹은 작아서 외곽선을 달면 얼굴이 뭉개진다 (G0 테스트 컷)
+      if (/Eye/i.test(name)) { o.material = lambert({ color: 0x1d1a1a }); o.userData.noHull = true; }
+      else if (/Hair/i.test(name)) { o.material = lambert({ color: colors.hair }); o.userData.noHull = true; }
+      else {
+        const reg = regions(o);
+        const col = new Float32Array(reg.length * 3);
+        for (let i = 0; i < reg.length; i++) pal[reg[i]!]!.toArray(col, i * 3);
+        const g = new THREE.BufferGeometry();
+        for (const k of Object.keys(o.geometry.attributes)) g.setAttribute(k, o.geometry.getAttribute(k));
+        g.setIndex(o.geometry.index);
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        g.boundingSphere = o.geometry.boundingSphere;
+        g.userData.hullKey = o.geometry; // 외곽선 껍데기는 원본 지오메트리 하나로 같이 씀(캐시)
+        o.geometry = g;
+        o.material = lambert({ vertexColors: true });
+        o.userData.body = true;
+      }
+      this.meshes.push(o);
+    });
+    this.bones.get('Head')?.scale.setScalar(NEW_HEAD_SCALE);
+    for (const n of ['upperarm_l', 'upperarm_r']) this.bones.get(n)?.scale.setScalar(NEW_ARM_SCALE);
+    j.root.add(this.group);
+    this.calibrate();
+  }
+
+  /** 우리 관절이 기본 자세(회전 0)일 때 한 번: 모델 팔다리를 아래로 내리고 관절 → 뼈 회전 차이를 기록 */
+  private calibrate(): void {
+    const J = this.j;
+    const saved: [THREE.Object3D, THREE.Quaternion, number][] = [];
+    for (const k of ['hips', 'torso', 'head', 'armL', 'armR', 'elbowL', 'elbowR', 'legL', 'legR', 'kneeL', 'kneeR'] as JointKey[]) {
+      saved.push([J[k], J[k].quaternion.clone(), J[k].position.y]);
+      J[k].quaternion.identity();
+    }
+    J.root.updateMatrixWorld(true);
+    const down = new THREE.Vector3();
+    J.root.getWorldQuaternion(_q);
+    down.set(0, -1, 0).applyQuaternion(_q);
+    for (const [bn, cn] of AIM_DOWN) {
+      const b = this.bones.get(bn);
+      const c = this.bones.get(cn);
+      if (!b || !c) continue;
+      b.updateWorldMatrix(true, true);
+      swing(b, c.getWorldPosition(_a).sub(b.getWorldPosition(_b)), _c.copy(down));
+      b.updateWorldMatrix(false, true);
+    }
+    for (const [bn, jk] of MAP) {
+      const bone = this.bones.get(bn);
+      if (!bone) continue;
+      const joint = J[jk];
+      const jq = joint.getWorldQuaternion(new THREE.Quaternion());
+      const bq = bone.getWorldQuaternion(new THREE.Quaternion());
+      this.links.push({ bone, joint, offset: jq.invert().multiply(bq) });
+    }
+    for (const [o, q, y] of saved) { o.quaternion.copy(q); o.position.y = y; }
+    J.root.updateMatrixWorld(true);
+  }
+
+  /** 매 프레임 (Humanoid.animate 끝): 관절 → 뼈 */
+  update(): void {
+    const J = this.j;
+    J.root.updateMatrixWorld(true);
+    // 골반 자리: 우리 엉덩이 높이를 모델 다리 길이에 맞게 줄여서
+    const pelvis = this.bones.get('pelvis');
+    if (pelvis) {
+      _p.set(J.hips.position.x, J.hips.position.y * this.scaleY, J.hips.position.z);
+      J.root.localToWorld(_p);
+      pelvis.parent!.updateWorldMatrix(true, false);
+      pelvis.position.copy(pelvis.parent!.worldToLocal(_p));
+      pelvis.updateWorldMatrix(false, false);
+    }
+    for (const l of this.links) {
+      l.joint.getWorldQuaternion(_q);
+      setWorldQuat(l.bone, _q.multiply(l.offset));
+    }
+    this.reachArm('upperarm_l', 'lowerarm_l', 'hand_l', J.armL, J.elbowL);
+    this.reachArm('upperarm_r', 'lowerarm_r', 'hand_r', J.armR, J.elbowR);
+    this.group.updateMatrixWorld(true);
+  }
+
+  /** 팔 두 뼈를 우리 손 자리로 (팔꿈치는 우리 팔꿈치 쪽으로 굽힘). 닿지 않으면 그쪽으로 쭉 뻗음 */
+  private reachArm(un: string, ln: string, hn: string, arm: THREE.Object3D, elbow: THREE.Object3D): void {
+    const up = this.bones.get(un);
+    const lo = this.bones.get(ln);
+    const hand = this.bones.get(hn);
+    if (!up || !lo || !hand) return;
+    const handQ = hand.getWorldQuaternion(new THREE.Quaternion());
+    const S = up.getWorldPosition(_a);
+    const E0 = lo.getWorldPosition(_b);
+    const H0 = hand.getWorldPosition(_c);
+    const a = S.distanceTo(E0);
+    const b = E0.distanceTo(H0);
+    const T = elbow.localToWorld(_t.set(0, -this.j.forearm, 0));
+    const P = elbow.getWorldPosition(_p);
+    _u.subVectors(T, S);
+    const d = Math.min(Math.max(_u.length(), 0.02), a + b - 1e-4);
+    _u.normalize();
+    const x = (a * a - b * b + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(a * a - x * x, 0));
+    _v.subVectors(P, S);
+    _v.addScaledVector(_u, -_v.dot(_u));
+    if (_v.lengthSq() < 1e-8) _v.set(0, 0, 1);
+    _v.normalize();
+    const E = _v.multiplyScalar(h).addScaledVector(_u, x).add(S);
+    swing(up, E0.clone().sub(S), E.clone().sub(S));
+    lo.updateWorldMatrix(false, true);
+    const E1 = lo.getWorldPosition(new THREE.Vector3());
+    const H1 = hand.getWorldPosition(new THREE.Vector3());
+    const tgt = S.clone().addScaledVector(_u, d);
+    swing(lo, H1.sub(E1), tgt.sub(E1));
+    hand.updateWorldMatrix(false, false);
+    setWorldQuat(hand, handQ);
+    void arm;
+  }
+
+  setVisible(on: boolean): void {
+    this.group.visible = on;
+  }
+}

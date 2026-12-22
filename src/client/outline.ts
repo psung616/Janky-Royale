@@ -95,11 +95,33 @@ export function hullGeometry(src: THREE.BufferGeometry): THREE.BufferGeometry {
   return g;
 }
 
+/** 뼈로 움직이는 메시의 껍데기 지오메트리: 위치·뼈 번호·뼈 무게가 같은 꼭짓점을 합쳐 법선 평균 (캐시) */
+export function skinnedHullGeometry(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  // 같은 원본을 공유하는 몸(색만 다른 복제)은 userData.hullKey 로 같은 껍데기를 쓴다
+  const src = (geo.userData.hullKey as THREE.BufferGeometry | undefined) ?? geo;
+  let g = smooth.get(src);
+  if (g) return g;
+  const only = new THREE.BufferGeometry();
+  for (const a of ['position', 'skinIndex', 'skinWeight']) only.setAttribute(a, src.getAttribute(a));
+  if (src.index) only.setIndex(src.index);
+  g = mergeVertices(only, 1e-4);
+  g.computeVertexNormals();
+  smooth.set(src, g);
+  return g;
+}
+
 /** 메시 하나에 껍데기를 단다 (자식으로 — 같은 움직임). 이미 있으면 그것 */
 export function addHull(mesh: THREE.Mesh): THREE.Mesh {
   const had = mesh.userData.hull as THREE.Mesh | undefined;
   if (had) return had;
-  const hull = mesh instanceof THREE.InstancedMesh ? new THREE.InstancedMesh(hullGeometry(mesh.geometry), outlineMaterial(), mesh.count) : new THREE.Mesh(hullGeometry(mesh.geometry), outlineMaterial());
+  let hull: THREE.Mesh;
+  if (mesh instanceof THREE.SkinnedMesh) {
+    // 뼈로 움직이는 몸(새 몸 G1): 껍데기도 같은 뼈대에 묶는다 (자식이라 같은 자리 — bindMatrix 그대로)
+    const sk = new THREE.SkinnedMesh(skinnedHullGeometry(mesh.geometry), outlineMaterial());
+    sk.bind(mesh.skeleton, mesh.bindMatrix);
+    sk.frustumCulled = false;
+    hull = sk;
+  } else hull = mesh instanceof THREE.InstancedMesh ? new THREE.InstancedMesh(hullGeometry(mesh.geometry), outlineMaterial(), mesh.count) : new THREE.Mesh(hullGeometry(mesh.geometry), outlineMaterial());
   if (hull instanceof THREE.InstancedMesh && mesh instanceof THREE.InstancedMesh) {
     // 위치는 원본 인스턴스 행렬을 그대로 같이 쓴다 (원본이 숨기면 껍데기도 숨음)
     hull.instanceMatrix = mesh.instanceMatrix;
@@ -122,7 +144,7 @@ export function addHulls(root: THREE.Object3D): THREE.Mesh[] {
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh) || o.name === 'hull') return;
     const mat = o.material as THREE.Material;
-    if (mat instanceof THREE.MeshBasicMaterial || mat.transparent) return;
+    if (mat instanceof THREE.MeshBasicMaterial || mat.transparent || o.userData.noHull) return;
     meshes.push(o);
   });
   for (const m of meshes) out.push(addHull(m));
