@@ -516,9 +516,9 @@ export class World {
     if (newBodyOn()) for (const t of allFaceTextures()) this.renderer.initTexture(t);
     const g = new THREE.Group();
     const basic = DATA.economy.skins[DATA.economy.defaultSkin]!;
-    // 옷 입은 몸(남)·칠만 한 몸(여, 옷이 없는 스킨 — clothes.ts) × 불투명·반투명(카메라가 가까울 때) — 반투명은 셰이더가 따로다
-    const plain = { ...basic, body: 'female' as const, top: 'tank' as const };
-    [basic, plain, basic, plain].forEach((s, i) => {
+    // 남·여 × 불투명·반투명(카메라가 가까울 때 — 셰이더가 따로다)
+    const girl = { ...basic, body: 'female' as const };
+    [basic, girl, basic, girl].forEach((s, i) => {
       const h = new Humanoid(i, 0x888888, s);
       h.setLod(0);
       h.setHeld('gun', null, '#888888');

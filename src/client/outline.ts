@@ -101,7 +101,9 @@ export function skinnedHullGeometry(src: THREE.BufferGeometry): THREE.BufferGeom
   if (g) return g;
   const only = new THREE.BufferGeometry();
   for (const a of ['position', 'skinIndex', 'skinWeight']) only.setAttribute(a, src.getAttribute(a));
-  if (src.index) only.setIndex(src.index);
+  // 앞 hullCount 개까지만 외곽선 (그 뒤는 잎처럼 얇은 것 — clothes.ts)
+  const n = src.userData.hullCount as number | undefined;
+  if (src.index) only.setIndex(n === undefined ? src.index : Array.from(src.index.array.slice(0, n)));
   g = mergeVertices(only, 1e-4);
   g.computeVertexNormals();
   smooth.set(src, g);

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { DATA, type SkinDef } from '../../src/core/data.ts';
-import { hasClothes, PAL, split } from '../../src/client/clothes.ts';
+import { lookKey, PAL, split } from '../../src/client/clothes.ts';
 import { Humanoid } from '../../src/client/humanoid.ts';
 import { bodiesReady, preloadBodies, setNewBody } from '../../src/client/skinned_body.ts';
 
@@ -9,7 +9,7 @@ import { bodiesReady, preloadBodies, setNewBody } from '../../src/client/skinned
 const G = globalThis as unknown as Record<string, unknown>;
 const ctx = { createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} };
 const SKINS = DATA.economy.skins;
-const dressed = Object.entries(SKINS).filter(([, s]) => hasClothes(s));
+const dressed = Object.entries(SKINS);
 
 beforeAll(async () => {
   const fsName = 'node:fs';
@@ -33,9 +33,14 @@ function wear(s: SkinDef, lod: 0 | 1 | 2): { h: Humanoid; mesh: THREE.SkinnedMes
 }
 
 describe('새 몸의 옷', () => {
-  it('기본·후드·코트는 옷이 있고, 기본 스킨은 반드시 있다 (봇이 모두 입음)', () => {
-    expect(hasClothes(SKINS[DATA.economy.defaultSkin]!)).toBe(true);
-    expect(dressed.map(([id]) => id)).toEqual(expect.arrayContaining(['basic', 'hoodie', 'coat']));
+  it('스킨 11종이 모두 다른 옷을 입는다 (셔츠와 베레모는 top 이 같아도)', () => {
+    expect(new Set(dressed.map(([, s]) => lookKey(s))).size).toBe(dressed.length);
+    const meshes = new Set(dressed.map(([, s]) => wear(s, 1).mesh.geometry));
+    expect(meshes.size).toBe(dressed.length);
+  });
+
+  it('외곽선은 잎(위장)에만 안 두른다', () => {
+    for (const [id, s] of dressed) expect(wear(s, 0).mesh.geometry.userData.hullCount !== undefined, id).toBe(s.top === 'ghillie');
   });
 
   for (const body of ['male', 'female'] as const)
@@ -44,14 +49,14 @@ describe('새 몸의 옷', () => {
         const { mesh, bare } = wear({ ...s, body }, lod);
         const g = mesh.geometry;
         const tag = `${id} ${lod}`;
-        const max = [bare.index!.count / 3 * 1.35, 7000, 4000][lod]!;
+        const max = [bare.index!.count / 3 * 1.6, 9500, 6500][lod]!;
         expect(g.index!.count / 3, tag).toBeLessThan(max);
         for (const name of ['position', 'normal', 'skinWeight']) expect((g.getAttribute(name).array as Float32Array).every(Number.isFinite), `${tag} ${name}`).toBe(true);
         const w = g.getAttribute('skinWeight');
         const pal = g.getAttribute('pal');
         for (let i = 0; i < w.count; i++) expect(Math.abs(w.getX(i) + w.getY(i) + w.getZ(i) + w.getW(i) - 1), tag).toBeLessThan(0.01);
         const used = new Set(pal.array as Uint8Array);
-        for (const k of ['skin', 'top', 'bottom', 'shoe', 'sole'] as const) expect(used.has(PAL[k]), `${tag} ${k}`).toBe(true);
+        for (const k of ['skin', s.top === 'tank' ? 'under' : 'top', 'bottom', 'shoe', 'sole'] as const) expect(used.has(PAL[k]), `${tag} ${k}`).toBe(true);
         // 얼굴은 살색 (속옷·옷 색이 얼굴까지 올라오지 않게)
         const p = g.getAttribute('position');
         for (let i = 0; i < p.count; i++) if (p.getY(i) > 1.62) {

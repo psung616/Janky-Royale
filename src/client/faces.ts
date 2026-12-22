@@ -41,10 +41,13 @@ export const FACES: Record<BodyKind, readonly FaceLook[]> = {
 };
 /** 산 스킨은 얼굴이 정해져 있다 (상점에서 본 그대로 — 목록 번호). 기본 스킨은 참가 번호마다 다르게 */
 const SKIN_FACE: Partial<Record<SkinDef['top'], number>> = { tank: 1, hoodie: 1, shirt: 4, jacket: 0, track: 0, puffer: 2, tactical: 3, coat: 5, ghillie: 1 };
+/** 용병 캐릭터 (셔츠 캐릭터와 top 이 같아 하네스로 구분) */
+const VANGUARD_FACE = 0;
 
 /** 이 사람의 얼굴 번호 — 번호와 스킨만으로 정해져 누구 화면에서나 같다 */
-export function faceIndex(id: number, def: Pick<SkinDef, 'top' | 'body'>): number {
+export function faceIndex(id: number, def: Pick<SkinDef, 'top' | 'body'> & Partial<Pick<SkinDef, 'harness'>>): number {
   // 봇은 번호 홀짝으로 남녀가 갈리므로(world.ts) 둘로 나눈 몫을 쓴다
+  if (def.top === 'shirt' && def.harness) return VANGUARD_FACE;
   return (SKIN_FACE[def.top] ?? Math.floor(id / 2)) % FACES[def.body].length;
 }
 

@@ -5,15 +5,14 @@
  *
  * 옮기는 법: 처음 한 번, 모델 팔다리 뼈를 우리 기본 자세(팔다리 아래로)에 맞게 돌려 놓고 '관절 회전 → 뼈 회전' 차이를 적어 둔다.
  * 매 프레임 뼈 회전 = 관절 월드 회전 × 그 차이. 팔은 길이가 달라서 마지막에 두 관절 IK 로 우리 손 자리를 따라간다(총 잡기).
- * 옷: clothes.ts 에 있는 스킨은 입체 옷(G3c), 없는 스킨은 뼈·높이로 칠하기만(민소매·반바지·신발).
+ * 옷은 clothes.ts, 얼굴·머리카락은 faces.ts, 손 모양은 hands.ts.
  */
 import * as THREE from 'three';
-import { lambert } from './toon.ts';
 import { hullGeometry, skinnedHullGeometry } from './outline.ts';
 import type { SkinDef } from '../core/data.ts';
-import { clothedGeometry, clothedMaterial, hasClothes } from './clothes.ts';
+import { clothedGeometry, clothedMaterial } from './clothes.ts';
 import { Hands, handShapes, type HandState } from './hands.ts';
-import { faceIndex, FACES, headGeometry, headMaterial, underFace, type FaceLook } from './faces.ts';
+import { faceIndex, FACES, headGeometry, headMaterial, type FaceLook } from './faces.ts';
 
 /** 새 몸을 쓰는가 — 화질 탭 '캐릭터 모델'(기본 예전) 또는 주소 `?newbody`. settings.ts 가 페이지를 열 때 정한다(G2a) */
 let newBody = false;
@@ -123,64 +122,6 @@ const AIM_DOWN: [string, string][] = [
   ['thigh_l', 'calf_l'], ['calf_l', 'foot_l'], ['thigh_r', 'calf_r'], ['calf_r', 'foot_r'],
 ];
 
-// 높이(모델 기본 자세, 키 1.8m 안팎) 기준 옷 구역
-const SHOE_TOP = 0.11;
-const SHORTS_LOW = 0.6;
-const WAIST = 1.03;
-/** 민소매 어깨끈 폭(|x|) — 이 위로는 몸 가운데만 상의 */
-const STRAP_Y = 1.3;
-const STRAP_X = 0.13;
-const SHOE = new THREE.Color('#3a2c22');
-const ARMISH = /arm|hand|thumb|index|middle|ring|pinky|neck|Head/;
-
-/**
- * 옷 칠하기 (사용자 결정: 옷을 얹지 않고 몸에 칠함): 화면 셰이더가 픽셀마다 '모델 기본 자세 높이'로 구역을 고른다 — 경계가 곧은 선.
- * (정점·삼각형마다 칠하면 경계가 번지거나 톱니가 됨 — G1 캡처) 팔·손·목·머리 뼈에 붙은 곳은 피부(armish 속성, 0.5 경계)
- */
-function ensureArmish(mesh: THREE.SkinnedMesh): void {
-  const g = mesh.geometry;
-  if (g.getAttribute('armish')) return;
-  const si = g.getAttribute('skinIndex');
-  const sw = g.getAttribute('skinWeight');
-  const arm = new Float32Array(si.count);
-  for (let i = 0; i < si.count; i++) {
-    let best = 0;
-    let bw = -1;
-    for (let k = 0; k < 4; k++) {
-      const w = sw.getComponent(i, k);
-      if (w > bw) { bw = w; best = si.getComponent(i, k); }
-    }
-    arm[i] = ARMISH.test(mesh.skeleton.bones[best]?.name ?? '') ? 1 : 0;
-  }
-  g.setAttribute('armish', new THREE.BufferAttribute(arm, 1));
-}
-
-/** 몸 재질: 툰/예전 재질에 구역 색을 픽셀마다 곱한다 (사람마다 색만 다름 — 지오메트리는 같이 씀) */
-function bodyMaterial(colors: THREE.Color[]): THREE.Material {
-  const m = lambert({ color: 0xffffff });
-  const u = { uSkin: { value: colors[0] }, uTop: { value: colors[1] }, uBottom: { value: colors[2] }, uShoe: { value: colors[3] } };
-  m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u);
-    sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float armish;\nvarying vec3 vBindPos;\nvarying float vArm;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBindPos = position; vArm = armish;');
-    sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uSkin, uTop, uBottom, uShoe;\nvarying vec3 vBindPos;\nvarying float vArm;')
-      .replace('#include <color_fragment>', `#include <color_fragment>
-      {
-        float y = vBindPos.y;
-        bool body = vArm < 0.5;
-        vec3 c = uSkin;
-        if (y < ${SHOE_TOP.toFixed(3)}) c = uShoe;
-        else if (body && y >= ${SHORTS_LOW.toFixed(3)} && y < ${WAIST.toFixed(3)}) c = uBottom;
-        else if (body && y >= ${WAIST.toFixed(3)} && (y < ${STRAP_Y.toFixed(3)} || abs(vBindPos.x) < ${STRAP_X.toFixed(3)})) c = uTop;
-        diffuseColor.rgb *= c;
-      }`);
-  };
-  m.customProgramCacheKey = () => 'jr-newbody';
-  return m;
-}
-
 /** 상세도별 몸 지오메트리 [가까이 원본, 보통, 멀리] — 꼭짓점 속성은 원본과 같이 쓰고 인덱스만 다름 (모든 몸이 같이 씀) */
 let bodySeq = 0;
 const lodCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry[]>();
@@ -197,27 +138,6 @@ function lodGeometries(src: THREE.BufferGeometry): THREE.BufferGeometry[] {
   }
   lodCache.set(src, l);
   return l;
-}
-
-const facelessCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
-/** 옷이 없는 스킨의 몸: 얼굴 판(faces.ts)이 덮는 얼굴 앞면만 뺀다 */
-function faceless(kind: BodyKind, src: THREE.BufferGeometry): THREE.BufferGeometry {
-  let g = facelessCache.get(src);
-  if (g) return g;
-  const pos = src.getAttribute('position');
-  const hid = (i: number) => underFace(kind, pos.getX(i), pos.getY(i), pos.getZ(i));
-  const idx: number[] = [];
-  const s = src.index!;
-  for (let i = 0; i < s.count; i += 3) {
-    const [a, b, c] = [s.getX(i), s.getX(i + 1), s.getX(i + 2)];
-    if (!(hid(a) && hid(b) && hid(c))) idx.push(a, b, c);
-  }
-  g = new THREE.BufferGeometry();
-  for (const k of Object.keys(src.attributes)) g.setAttribute(k, src.getAttribute(k));
-  g.setIndex(idx);
-  g.boundingSphere = src.boundingSphere;
-  facelessCache.set(src, g);
-  return g;
 }
 
 const _q = new THREE.Quaternion();
@@ -276,20 +196,18 @@ export class SkinnedBody {
   private readonly links: { bone: THREE.Bone; joint: THREE.Object3D; offset: THREE.Quaternion }[] = [];
   private readonly scaleY: number;
   private readonly j: BodyJoints;
-  /** 옷을 입은 스킨 (clothes.ts, G3c) — 없으면 몸에 칠하기만 */
-  private readonly outfit: SkinDef | null;
+  /** 입은 옷 (clothes.ts) */
+  private readonly outfit: SkinDef;
   private readonly kind: BodyKind;
 
   constructor(tpl: Template, j: BodyJoints, colors: BodyColors, def: SkinDef, id: number) {
     this.j = j;
     this.kind = def.body;
     this.look = FACES[def.body][faceIndex(id, def)]!;
-    this.outfit = hasClothes(def) ? def : null;
+    this.outfit = def;
     this.group = tpl.clone(tpl.scene);
     this.group.name = 'newbody';
     this.scaleY = tpl.restPelvisY / j.hipsY;
-    const skin = new THREE.Color(colors.skin);
-    const pal = [skin, new THREE.Color(colors.top), new THREE.Color(colors.bottom), SHOE];
     const extra: THREE.Object3D[] = [];
     this.group.traverse((o) => {
       if (o instanceof THREE.Bone) this.bones.set(o.name, o);
@@ -305,8 +223,7 @@ export class SkinnedBody {
       o.receiveShadow = true;
       o.frustumCulled = false; // 뼈로 움직여 경계 구가 맞지 않음
       o.userData.lod0 = o.geometry;
-      if (this.outfit) o.material = clothedMaterial(this.outfit, colors);
-      else { ensureArmish(o); o.material = bodyMaterial(pal); }
+      o.material = clothedMaterial(def, colors);
       o.userData.body = true;
       this.body = o;
     });
@@ -333,7 +250,7 @@ export class SkinnedBody {
   private bodyGeometry(lod: number): THREE.BufferGeometry {
     const ls = lodGeometries(this.body.userData.lod0 as THREE.BufferGeometry);
     const l = Math.min(lod, ls.length - 1);
-    return this.outfit ? clothedGeometry(this.kind, this.outfit, l, ls[l]!, this.body.skeleton.bones) : faceless(this.kind, ls[l]!);
+    return clothedGeometry(this.kind, this.outfit, l, ls[l]!, this.body.skeleton.bones);
   }
   private headGeometry(lod: number): THREE.BufferGeometry {
     const ls = lodGeometries(this.body.userData.lod0 as THREE.BufferGeometry);
