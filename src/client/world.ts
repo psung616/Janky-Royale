@@ -18,6 +18,7 @@ import { createRng } from '../core/rng.ts';
 import { DATA, type GameData, type SkinDef } from '../core/data.ts';
 import { isTouch } from './platform.ts';
 import { BarrelView } from './barrel_view.ts';
+import { HelmetPops } from './helmet_pop.ts';
 import { startRagdoll, stepRagdoll, RAGDOLL, type Ragdoll } from './ragdoll.ts';
 import { Humanoid, makeGun, makeMeleeModels, type HeldKind, type Pose, DEATH_KNEEL, DEATH_TIME } from './humanoid.ts';
 import { applyQuality, qualityProfile, refreshMaterials, setupRenderer, skyEnvironment, SUN_DIR, tuneShadow, type QualityProfile } from './lighting.ts';
@@ -103,11 +104,15 @@ interface PlayerMesh {
   /** 달릴 때 몸을 움직이는 방향 쪽으로 더 돌리는 각(라디안, 부드럽게) */
   sprintOff?: number;
   seen: boolean;
+  /** 지난 프레임에 몸을 그렸나 */
+  shown?: boolean;
   /** 지난 프레임 상태(0 수송기 · 1 낙하 · 2 땅 · 3 쓰러짐) — 쓰러지는 순간을 알아챈다 */
   prevLife?: number;
   /** 죽을 때 날아가기 (래그돌 S1): 처치 사건이 정한 밀기(쓰러지는 순간 시작) · 진행 중인 몸 */
   knock?: { dx: number; dz: number; kind: 'gun' | 'melee' | 'boom'; power: number; at: number };
   rag?: Ragdoll;
+  /** 헬멧을 쓴 채 처치됨 (G2c-2b): 사건은 바로 오지만 쓰러짐은 보간만큼 늦게 그려지므로, 그때까지 씌워 뒀다가 튕겨 나가게 */
+  pop?: { trait: string | null; at: number };
 }
 
 export type ViewMode = 'first' | 'third';
@@ -292,6 +297,7 @@ export class World {
     this.ufos.clear();
     this.vehicles.clear();
     this.players.clear();
+    this.pops?.clear();
     this.items.clear();
     this.tracers.length = 0;
     this.mapHalf = map.half;
@@ -482,7 +488,16 @@ export class World {
     if (pm) pm.knock = { dx, dz, kind, power, at: this.time };
   }
 
-  updatePlayers(dt: number, list: RenderPlayer[], localId: number | null, held: HeldInfo[], firstPerson: boolean): void {
+  /** 헬멧을 쓴 사람이 처치됨 — 쓰러지는 순간 헬멧이 튕겨 나간다 (G2c-2b) */
+  popHelmet(id: number, trait: string | null): void {
+    const pm = this.players.get(id);
+    if (pm) pm.pop = { trait, at: this.time };
+  }
+  private pops: HelmetPops | null = null;
+
+  /** helmets: 지금 헬멧을 쓴 사람 → 특성 (GameState.helmets) */
+  updatePlayers(dt: number, list: RenderPlayer[], localId: number | null, held: HeldInfo[], firstPerson: boolean, helmets?: ReadonlyMap<number, string | null>): void {
+    this.pops?.update(dt, this.mapRef);
     if (localId !== this.localId && this.localId !== null) this.players.get(this.localId)?.human.setOpacity(1);
     this.localId = localId;
     const chuteAlt = this.data.match.player.parachuteAltitude;
@@ -507,6 +522,14 @@ export class World {
         const sp = k.kind === 'boom' ? RAGDOLL.boomSpeed : k.kind === 'melee' ? RAGDOLL.meleeSpeed : RAGDOLL.gunSpeed[0] + (RAGDOLL.gunSpeed[1] - RAGDOLL.gunSpeed[0]) * k.power;
         pm.rag = startRagdoll(rp.x, rp.alt + RAGDOLL.centerY, rp.z, k.dx, k.dz, sp, k.kind === 'boom' ? RAGDOLL.boomUp : RAGDOLL.gunUp, k.kind === 'boom' ? RAGDOLL.maxBoom : RAGDOLL.maxGun, rp.pose === 2 ? Math.PI / 2 : 0); // 엎드린 몸은 엎드린 채(+π/2) 시작
       }
+      if (pm.pop && this.time - pm.pop.at > 1.5) pm.pop = undefined;
+      if (life === 3 && pm.prevLife === 2 && pm.pop) {
+        // 직전 프레임에 머리 위에 보이던 자리에서 (안 보였으면 — 1인칭 내 몸·멀리 — 튕기지 않음)
+        const from = d2 < 80 * 80 && pm.shown ? pm.human.helmetWorld() : null;
+        if (from) (this.pops ??= new HelmetPops(this.root)).add(pm.pop.trait, from, pm.knock?.dx ?? 0, pm.knock?.dz ?? 0, pm.human.outlined);
+      }
+      if (life === 3) pm.pop = undefined;
+      pm.shown = g.visible;
       if (life !== 3) {
         pm.rag = undefined;
         if (life !== 2) pm.knock = undefined;
@@ -595,6 +618,8 @@ export class World {
       } else pm.chuteT = -1;
       pm.label.visible = rp.id !== localId && life === 2;
       pm.human.setArmor(rp.armor > 0 && life !== 3);
+      if (life === 3) pm.human.loseHelmet();
+      else pm.human.setHelmet(pm.pop ? pm.pop.trait : helmets?.get(rp.id));
       // 운전자는 두 손으로 손잡이를 잡는다 — 든 것을 숨김
       const h = life === 2 && !flying && !flop && rp.ride !== 1 && rp.ride !== 3 ? held[rp.weapon] : undefined;
       pm.human.setHeld((h?.kind ?? null) as HeldKind, h?.id ?? null, h?.color ?? null);

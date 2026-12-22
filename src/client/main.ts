@@ -151,7 +151,7 @@ type UfoSeen = Ufo & { beamPlayed?: boolean; landPlayed?: boolean };
 interface GameState {
   map: MapData;
   ufos: UfoSeen[];
-  /** 지금 헬멧을 쓴 사람 → 헬멧 특성 id(null = 기본) (G2c-2a — 서버 helmet 사건·시작 메시지. 2b 에서 머리 위에 그림) */
+  /** 지금 헬멧을 쓴 사람 → 헬멧 특성 id(null = 기본) (G2c-2a — 서버 helmet 사건·시작 메시지. world 가 머리 위에 그림) */
   helmets: Map<number, string | null>;
   /** 터지는 가스통 (S2) — 서버와 같은 시드로 놓아 몸 충돌 예측이 맞게. 터지면 지도에서 뺀다 */
   barrels: Barrel[];
@@ -1197,6 +1197,8 @@ function handleSnap(s: Snapshot): void {
         break;
       }
       case 'kill': {
+        // 같은 스냅숏에서 뒤이어 오는 helmet 벗기 사건이 지우기 전에 (G2c-2b)
+        if (g.helmets.has(e.victim)) world?.popHelmet(e.victim, g.helmets.get(e.victim) ?? null);
         // 처치 때는 무기 전체 이름 (병맛 장비 특성, RC-064)
         const base = weaponName(e.weapon);
         const weapon = base && e.trait ? traitDisplayName(DATA.gear, e.trait, base) : base;
@@ -2025,7 +2027,7 @@ function frame(now: number): void {
   updatePoseHud(onFoot ? myPose : 0);
   const tp = performance.now();
   w.vehicles.sync(vlist, dt, w.camera.position.x, w.camera.position.z);
-  w.updatePlayers(dt, list, g.you, HELD, firstPerson);
+  w.updatePlayers(dt, list, g.you, HELD, firstPerson, g.helmets);
   playersMs = performance.now() - tp;
   const myHeldIdx = g.you !== null ? latest?.players.get(g.you)?.weapon : undefined;
   w.setViewModel(firstPerson, myHeldIdx !== undefined && myHeldIdx >= 0 ? (HELD[myHeldIdx] ?? null) : null);

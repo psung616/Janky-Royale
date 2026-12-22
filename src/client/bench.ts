@@ -7,7 +7,7 @@
 import type * as THREE from 'three';
 import { DATA } from '../core/data.ts';
 import { isBlocked, buildingAt, terrainAt, type MapData } from '../core/map.ts';
-import { createMatch, drainEvents, drainGearReveals, stepMatch, type Action, type Match, type PlayerInput } from '../core/match.ts';
+import { createMatch, drainEvents, drainGearReveals, stepMatch, wornHelmets, type Action, type Match, type PlayerInput } from '../core/match.ts';
 import { buildSnapshot, PROTOCOL_VERSION, selfState, vehicleList, type ClientMsg, type ServerMsg } from '../core/protocol.ts';
 
 const params = new URLSearchParams(location.search);
@@ -77,6 +77,12 @@ export class LocalNet {
       this.onTick(m);
       drainEvents(m);
       drainGearReveals(m);
+    }
+    // 빨리 감는 동안 버린 헬멧 사건 대신 지금 상태를 한 번에 (머리 위 헬멧도 그리기 부담에 들어가게 — G2c-2b)
+    const worn = new Map(wornHelmets(m));
+    for (const p of m.players) {
+      const t = worn.get(p.id);
+      m.events.push(worn.has(p.id) ? { e: 'helmet', id: p.id, on: true, ...(t ? { t } : {}) } : { e: 'helmet', id: p.id, on: false });
     }
   }
 

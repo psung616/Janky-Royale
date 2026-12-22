@@ -8,9 +8,10 @@ import * as THREE from 'three';
 import { landCrouch } from './drop.ts';
 import { FOREARM, reach, UPPER_ARM } from './ik.ts';
 import { DATA, type SkinDef } from '../core/data.ts';
-import { applySurfaces, buildHeadAccessories, buildOutfit, fabricTexture, OLD_SKULL, type Bone, type Lod, type OutfitColors } from './outfit.ts';
+import { applySurfaces, buildBareHead, buildHeadAccessories, buildOutfit, fabricTexture, OLD_SKULL, type Bone, type Lod, type OutfitColors } from './outfit.ts';
 import { lambert, standard } from './toon.ts';
-import { addHulls, hullGeometry, showHulls } from './outline.ts';
+import { helmetGeometry } from './helmet_models.ts';
+import { addHull, addHulls, hullGeometry, showHulls } from './outline.ts';
 import { newBodyOn, SkinnedBody, withBody } from './skinned_body.ts';
 
 const ATTACK_TIME = 0.32;
@@ -330,6 +331,7 @@ export class Humanoid {
     }, this.colors);
     // 예전 관절 메시는 숨기는 대신 장면에서 떼어 낸다 (매 프레임 행렬 갱신을 건너뜀 — G2b 성능). 지오메트리 교체(setLod)는 그대로 됨
     for (const m of Object.values(this.meshes)) if (m) { m.visible = false; m.removeFromParent(); }
+    if (this.helmet) this.helmet.visible = false; // 새 몸 헬멧은 G2c-2c
     this.newBody.setLod(this.lod);
     // 머리 소품(머리카락·모자·선글라스·마스크)을 새 머리에 (G2c-1) — 예전 몸과 같은 재질이라 반투명·죽음 색이 같이 따라옴
     const acc = buildHeadAccessories(this.def, this.colors, this.lod);
@@ -365,7 +367,7 @@ export class Humanoid {
 
   /** 껍데기 지오메트리를 지금 상세도에 맞춘다 (꺼져 있는 동안 바뀐 LOD 는 켤 때 맞춤) */
   private syncHulls(): void {
-    for (const m of [...Object.values(this.meshes), this.headProp]) {
+    for (const m of [...Object.values(this.meshes), this.headProp, this.helmet]) {
       const hull = m?.userData.hull as THREE.Mesh | undefined;
       if (hull) hull.geometry = hullGeometry(m!.geometry);
     }
@@ -394,6 +396,62 @@ export class Humanoid {
       if (g) {
         m.geometry = g;
       }
+    }
+    if (this.bare && this.meshes.head) this.meshes.head.geometry = buildBareHead(this.def, this.colors, lod);
+    if (this.outlineOn) this.syncHulls();
+  }
+
+  /** 주운 헬멧 (G2c-2b) — 머리 관절의 자식이라 고개·흐물을 따라감. 몸 재질이라 반투명도 같이 */
+  private helmet: THREE.Mesh | null = null;
+  /** 쓰고 있는 헬멧 특성 (undefined = 안 씀, null = 기본 헬멧) */
+  private helmetTrait: string | null | undefined = undefined;
+  /** 스킨 모자를 숨긴 머리인가 */
+  private bare = false;
+  /** 새 몸의 헬멧은 G2c-2c 에서 (머리 크기·자리가 달라 따로 맞춤) */
+  setHelmet(trait: string | null | undefined): void {
+    if (trait === this.helmetTrait) return;
+    this.helmetTrait = trait;
+    if (trait !== undefined) {
+      const g = helmetGeometry(trait);
+      if (!this.helmet) {
+        this.helmet = new THREE.Mesh(g, this.body);
+        this.helmet.castShadow = true;
+        this.head.add(this.helmet);
+        if (this.hulls) {
+          const h = addHull(this.helmet);
+          this.hulls.push(h);
+          h.visible = this.outlineOn && this.opaque;
+        }
+      } else this.helmet.geometry = g;
+    }
+    if (this.helmet) this.helmet.visible = trait !== undefined && !this.newBody;
+    this.setBare(trait !== undefined);
+  }
+
+  /** 죽어서 헬멧이 벗겨짐 — 헬멧만 없애고 스킨 모자는 숨긴 채로 (헬멧 밑에서 모자가 튀어나오지 않게) */
+  loseHelmet(): void {
+    this.helmetTrait = undefined;
+    if (this.helmet) this.helmet.visible = false;
+  }
+
+  /** 머리 위에 보이는 헬멧의 월드 행렬 (안 보이면 null) */
+  helmetWorld(): THREE.Matrix4 | null {
+    if (!this.helmet?.visible) return null;
+    this.helmet.updateWorldMatrix(true, false);
+    return this.helmet.matrixWorld;
+  }
+
+  get outlined(): boolean {
+    return this.outlineOn && this.opaque;
+  }
+
+  private setBare(on: boolean): void {
+    const want = on && this.def.hat !== 'none';
+    if (want !== this.bare) {
+      this.bare = want;
+      const m = this.meshes.head;
+      const g = want ? buildBareHead(this.def, this.colors, this.lod) : buildOutfit(this.def, this.colors, this.lod).parts.head;
+      if (m && g) m.geometry = g;
     }
     if (this.outlineOn) this.syncHulls();
   }

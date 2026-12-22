@@ -506,6 +506,21 @@ export function buildHeadAccessories(s: SkinDef, c: OutfitColors, lod: Lod = 1):
   return g;
 }
 
+const bareCache = new Map<string, THREE.BufferGeometry>();
+/** 스킨 모자를 뺀 예전 몸 머리 — 주운 헬멧을 쓰는 동안 (G2c-2b). 머리만 만들어 몸 전체를 다시 만들지 않는다 */
+export function buildBareHead(s: SkinDef, c: OutfitColors, lod: Lod = 1): THREE.BufferGeometry {
+  const key = JSON.stringify([s, c, lod]);
+  let g = bareCache.get(key);
+  if (g) return g;
+  SEG = LOD_SEG[lod];
+  DETAIL_MIN = LOD_DETAIL_MIN[lod];
+  g = buildHead({ ...s, hat: 'none' }, c).merge()!;
+  SEG = 1;
+  DETAIL_MIN = 0;
+  bareCache.set(key, g);
+  return g;
+}
+
 export function buildOutfit(s: SkinDef, c: OutfitColors, lod: Lod = 1): BuiltOutfit {
   const key = JSON.stringify([s, c, lod]);
   const hit = cache.get(key);
