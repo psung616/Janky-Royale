@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { lambert, setToonStyle, standard, toonGradient, TOON_STEPS } from '../../src/client/toon.ts';
+import { SUN_DIR } from '../../src/client/lighting.ts';
+import { lambert, patchToonShadow, setToonStyle, softShade, standard, toonGradient, TOON_SHADE, TOON_STEPS, TOON_TEXELS } from '../../src/client/toon.ts';
 import { parseGfx } from '../../src/client/gfx_presets.ts';
 
 describe('툰 재질 (RC-139)', () => {
@@ -18,10 +19,33 @@ describe('툰 재질 (RC-139)', () => {
     setToonStyle(true);
   });
 
-  it('명암표는 칸 수만큼, 계단(Nearest)', () => {
+  it('명암표(RC-178): 칸마다 그 색이고, 해를 볼수록 밝아진다. 네 벽(N·L ±0.39·±0.25)은 서로 다른 칸', () => {
     const g = toonGradient();
-    expect(g.image.width).toBe(TOON_STEPS.length);
-    expect(g.magFilter).toBe(THREE.NearestFilter);
+    expect(g.image.width).toBe(TOON_TEXELS);
+    const d = g.image.data as Uint8Array;
+    const at = (nl: number) => { const i = Math.floor(((nl + 1) / 2) * TOON_TEXELS) * 4; return [d[i]!, d[i + 1]!, d[i + 2]!]; };
+    TOON_STEPS.forEach((s, i) => {
+      const next = TOON_STEPS[i + 1]?.from ?? 1;
+      expect(at((s.from + next) / 2)).toEqual(s.color.map((v) => Math.round(v * 255)));
+      if (i > 0) s.color.forEach((v, c) => expect(v).toBeGreaterThan(TOON_STEPS[i - 1]!.color[c]!));
+    });
+    expect(new Set([SUN_DIR.x, -SUN_DIR.x, SUN_DIR.z, -SUN_DIR.z].map((nl) => at(nl).join())).size).toBe(4);
+    // 드리운 그림자의 색 = 해와 직각인 면의 색
+    expect(at(0)).toEqual(TOON_SHADE.map((v) => Math.round(v * 255)));
+  });
+
+  it('그림자는 툰 재질에서만 빛에 곱하지 않고 명암 칸을 고르는 데 쓴다 (RC-178 — 해를 등진 면의 점무늬)', () => {
+    const c = THREE.ShaderChunk;
+    expect(c.gradientmap_pars_fragment).toContain('return mix( min( lit, shade ), lit, smoothstep( 0.25, 0.75, jrShadow ) );');
+    const l = c.lights_fragment_begin;
+    expect(l).toMatch(/#ifdef TOON\s+jrShadow = \( directLight\.visible && receiveShadow \) \? getShadow\( directionalShadowMap[^;]*;\s+#else\s+directLight\.color \*= \( directLight\.visible && receiveShadow \) \? getShadow\( directionalShadowMap[^;]*;\s+#endif/);
+    // 두 번 불러도 겹쳐 고치지 않는다
+    const before = l;
+    patchToonShadow(c as unknown as Record<string, string>);
+    expect(THREE.ShaderChunk.lights_fragment_begin).toBe(before);
+    // 옷·얼굴은 셰이더 고침을 통째로 갈아 끼워도 옅은 그늘 표시가 남는다 (재질 정의라서)
+    const m = softShade(lambert({ color: 0xffffff }));
+    expect((m as THREE.MeshToonMaterial).defines).toMatchObject({ TOON: '', JR_SOFT_SHADE: '' });
   });
 
   it('저장값: style 없음·이상한 값 → 툰, classic 은 유지', () => {

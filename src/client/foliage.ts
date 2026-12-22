@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cellItems, type GroundMask } from './environment.ts';
-import { lambert } from './toon.ts';
+import { lambert, toonStyle } from './toon.ts';
 import { setPostKind } from './outline.ts';
 
 interface Layer {
@@ -40,7 +40,11 @@ function grassGeometry(): THREE.BufferGeometry {
     g.translate(Math.cos(k * 1.7) * 0.06, 0, Math.sin(k * 1.7) * 0.06);
     blades.push(g);
   }
-  return mergeGeometries(blades)!;
+  const geo = mergeGeometries(blades)!;
+  // 잎마다 해를 등진 면이 생기면 풀밭이 거뭇거뭇해진다 → 땅과 같은 빛을 받게 법선을 모두 위로 (RC-178)
+  const n = geo.getAttribute('normal');
+  if (toonStyle()) for (let i = 0; i < n.count; i++) n.setXYZ(i, 0, 1, 0);
+  return geo;
 }
 
 function bushGeometry(): THREE.BufferGeometry {

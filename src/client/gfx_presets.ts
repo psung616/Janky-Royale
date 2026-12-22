@@ -130,7 +130,8 @@ export function qualityProfile(s: GfxSettings, touch: boolean, devicePixelRatio 
     shadows: s.shadows !== 'off',
     // three r187 은 PCFSoftShadowMap 을 없애고 렌더 때 PCF 로 바꾼다 → 'soft' 로 두면 화질을 바꿀 때마다 type 이 달라 보여 재질을 다시 컴파일했음 (RC-096). '높음'은 그림자 해상도·범위로만 구분
     shadowType: THREE.PCFShadowMap,
-    shadowSize: touch ? 1024 : 2048,
+    // 높음은 범위가 넓은 만큼 지도도 크게 → 한 칸이 중간(PC 2.4cm·휴대폰 4.9cm)보다 거칠지 않다 (RC-178)
+    shadowSize: (touch ? 1024 : 2048) * (s.shadows === 'soft' ? 1.5 : 1),
     shadowRange: s.shadows === 'soft' ? 35 : 25,
     environment: !low,
     ao: s.ao,

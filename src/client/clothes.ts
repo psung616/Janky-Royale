@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import type { SkinDef } from '../core/data.ts';
 import type { BodyKind } from './skinned_body.ts';
-import { lambert } from './toon.ts';
+import { lambert, softShade } from './toon.ts';
 import { underFace } from './faces.ts';
 
 /** 색 번호 */
@@ -625,7 +625,7 @@ export function clothedMaterial(def: SkinDef, colors: { skin: string; top: strin
     glove: new THREE.Color('#4b4a48'), belt: new THREE.Color('#5a4632'), gear: new THREE.Color('#4a4d50'), spotA: top.clone(), spotB: top.clone(), spotC: top.clone(),
   };
   const list = (Object.keys(PAL) as PalKey[]).sort((a, b) => PAL[a] - PAL[b]).map((k) => (look[k] ? new THREE.Color(look[k]) : auto[k]));
-  const m = lambert({ color: 0xffffff });
+  const m = softShade(lambert({ color: 0xffffff }));
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uPal = { value: list };
     sh.vertexShader = sh.vertexShader

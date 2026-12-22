@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import type { SkinDef } from '../core/data.ts';
 import type { BodyKind } from './skinned_body.ts';
-import { lambert } from './toon.ts';
+import { lambert, softShade } from './toon.ts';
 
 export type HairStyle = 'bald' | 'swept' | 'spiky' | 'curly' | 'buzz' | 'part' | 'mohawk' | 'bob' | 'pony' | 'long' | 'bun' | 'pixie';
 export type Mouth = 'smile' | 'smirk' | 'flat' | 'frown' | 'grin' | 'open';
@@ -538,7 +538,7 @@ export function headGeometry(kind: BodyKind, style: HairStyle, lod: number, helm
 
 /** 얼굴·머리카락 재질: 머리는 머리색, 얼굴은 살색 위에 그림 */
 export function headMaterial(look: FaceLook, skin: string): THREE.Material {
-  const m = lambert({ color: 0xffffff });
+  const m = softShade(lambert({ color: 0xffffff }));
   const u = { uFace: { value: faceTexture(look) }, uSkin: { value: new THREE.Color(skin) }, uHair: { value: new THREE.Color(look.hairColor) } };
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);

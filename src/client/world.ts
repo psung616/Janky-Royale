@@ -200,6 +200,8 @@ export class World {
     this.sun = new THREE.DirectionalLight(0xfff1d6, 3.0);
     this.sun.castShadow = true;
     tuneShadow(this.sun);
+    // 팔뚝처럼 둥글고 가는 곳이 제 그림자에 닿아 빗금이 생기지 않게 조금 더 띄운다 (RC-178)
+    if (toonStyle()) this.sun.shadow.normalBias = 0.06;
     this.fill = new THREE.DirectionalLight(0xc4d6ff, 0.35);
     this.scene.add(this.fill, this.fill.target);
     const sc = this.sun.shadow.camera;
@@ -226,7 +228,8 @@ export class World {
     this.renderer.toneMappingExposure = p.exposure;
     this.sun.castShadow = p.shadows;
     // 그림자 경계 (RC-096): PCF 는 radius 로 가장자리를 넓게 흐린다 — 표본 수(5)는 같아 비용 그대로, 너무 키우면 점박이가 돼 1.5. three r187 은 PCFSoft 를 없애 '중간'·'높음' 모두 PCF
-    this.sun.shadow.radius = 1.5;
+    // 툰은 흐린 폭의 가운데만 남기므로(toon.ts) 더 넓게 흐려도 경계가 또렷하고, 벽에 비스듬히 지는 그림자의 톱니가 준다 (RC-178)
+    this.sun.shadow.radius = toonStyle() ? 2 : 1.5;
     if (this.sun.shadow.mapSize.x !== p.shadowSize) {
       this.sun.shadow.map?.dispose();
       this.sun.shadow.map = null;
