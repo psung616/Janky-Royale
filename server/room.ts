@@ -12,7 +12,7 @@ import type { WebSocket } from 'ws';
 import { BRAIN_ACTIONS } from '../src/core/bot_brain.ts';
 import { botName, DATA, type GameData } from '../src/core/data.ts';
 import { createBrain } from '../src/core/bots.ts';
-import { addRoster, prepareMatch, drainEvents, drainGearReveals, forfeitPlayer, gearOn, lootReport, queueInv, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
+import { addRoster, prepareMatch, drainEvents, wornHelmets, drainGearReveals, forfeitPlayer, gearOn, lootReport, queueInv, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
 import { equippedSkin, type AuthService } from './auth/service.ts';
 import { matchReward } from '../src/core/economy.ts';
 import { buildSnapshot, parseClientMsg, PROTOCOL_VERSION, results, selfState, vehicleList, type ClientMsg, type LobbyInfo, type ClientInfo, type LobbyState, type RosterInfo, type ServerMsg } from '../src/core/protocol.ts';
@@ -539,6 +539,8 @@ export class Room {
       ...(m.vehicles.length ? { vehicles: vehicleList(m) } : {}),
       // 이미 터진 가스통 (경기 중에 들어온 사람·관전자 — 화면이 같은 시드로 놓은 통에서 뺀다)
       ...(m.barrels.some((b) => !b.alive) ? { barrelsGone: m.barrels.filter((b) => !b.alive).map((b) => b.id) } : {}),
+      // 지금 헬멧을 쓴 사람 (G2c-2a — 쓰는 순간의 helmet 사건을 못 받은 사람용)
+      ...(wornHelmets(m).length ? { helmets: wornHelmets(m) } : {}),
     });
   }
 

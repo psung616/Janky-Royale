@@ -261,6 +261,8 @@ export type GameEvent =
   | { e: 'barrelBoom'; id: number; x: number; y: number; z: number }
   /** 가스통에 총알이 맞음 (S4 — 맞힌 사람 표시·소리) */
   | { e: 'barrelHit'; id: number; by: number }
+  /** 헬멧 쓰기·벗기 (G2c-2a, 모두에게 — 머리 위 모양을 그리려고). on = 쓰고 있음, t = 헬멧 특성 id(없으면 기본) */
+  | { e: 'helmet'; id: number; on: boolean; t?: string }
   | { e: 'end'; winner: number | null; reason: EndReason };
 
 /** last = 최후의 1인, humansOut = 사람이 모두 탈락 */
@@ -712,6 +714,22 @@ function dropAmmo(m: Match, p: Player): void {
   }
 }
 
+/**
+ * 헬멧을 바꾸는 유일한 길 (G2c-2a) — 쓰기·벗기를 모두에게 사건으로 알린다(화면이 머리 위에 그림).
+ * 새 길(다른 방식으로 헬멧을 씌우거나 벗기기)을 만들면 p.helmet 을 직접 바꾸지 말고 이걸 쓸 것
+ */
+function setHelmet(m: Match, p: Player, ref: string | null, trait: string | null): void {
+  if (p.helmet === ref && p.helmetTrait === (ref ? trait : null)) return;
+  p.helmet = ref;
+  p.helmetTrait = ref ? trait : null;
+  m.events.push(ref ? { e: 'helmet', id: p.id, on: true, ...(trait ? { t: trait } : {}) } : { e: 'helmet', id: p.id, on: false });
+}
+
+/** 지금 헬멧을 쓴 사람들 [번호, 특성] — 경기 중에 들어온 사람에게 시작 메시지로 (G2c-2a) */
+export function wornHelmets(m: Match): [number, string | null][] {
+  return m.players.filter((p) => p.helmet && p.life !== 'dead').map((p) => [p.id, p.helmetTrait]);
+}
+
 /** 입을 것(조끼·헬멧·신발)을 떨어뜨린다 — 효과 상태(택배 상자 맞은 횟수·뽁뽁이·즉흥형 속도)도 아이템에 맡겨 둔다 (RC-065) */
 function dropWear(m: Match, p: Player, kind: 'armor' | 'helmet' | 'shoes', ref: string, trait: string | null, reveal: boolean): void {
   const it = dropNear(m, p, kind, ref, 1, trait, reveal);
@@ -821,8 +839,7 @@ function takeItem(m: Match, p: Player, it: Item): void {
     }
     case 'helmet':
       if (p.helmet) dropWear(m, p, 'helmet', p.helmet, p.helmetTrait, false);
-      p.helmet = it.ref;
-      p.helmetTrait = trait ?? null;
+      setHelmet(m, p, it.ref, trait ?? null);
       break;
     case 'shoes':
       if (p.shoes) dropWear(m, p, 'shoes', p.shoes, p.shoesTrait, false);
@@ -1064,8 +1081,7 @@ function applyInv(m: Match, p: Player, r: InvRequest): void {
     if (!ref) return;
     if (s === 'helmet') {
       dropWear(m, p, 'helmet', ref, p.helmetTrait, false);
-      p.helmet = null;
-      p.helmetTrait = null;
+      setHelmet(m, p, null, null);
     } else if (s === 'armor') {
       dropWear(m, p, 'armor', ref, p.armorTrait, false);
       p.armor = null;
@@ -1155,8 +1171,7 @@ function killPlayer(m: Match, victim: Player, killer: Player | null, weapon: str
   victim.teleportAt = 0;
   victim.armor = null;
   victim.armorTrait = null;
-  victim.helmet = null;
-  victim.helmetTrait = null;
+  setHelmet(m, victim, null, null);
   victim.shoes = null;
   victim.shoesTrait = null;
 }

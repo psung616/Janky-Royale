@@ -151,6 +151,8 @@ type UfoSeen = Ufo & { beamPlayed?: boolean; landPlayed?: boolean };
 interface GameState {
   map: MapData;
   ufos: UfoSeen[];
+  /** 지금 헬멧을 쓴 사람 → 헬멧 특성 id(null = 기본) (G2c-2a — 서버 helmet 사건·시작 메시지. 2b 에서 머리 위에 그림) */
+  helmets: Map<number, string | null>;
   /** 터지는 가스통 (S2) — 서버와 같은 시드로 놓아 몸 충돌 예측이 맞게. 터지면 지도에서 뺀다 */
   barrels: Barrel[];
   roster: Map<number, RosterInfo>;
@@ -982,6 +984,7 @@ function startGame(msg: Extract<ServerMsg, { t: 'start' }>): void {
     planePath: msg.plane,
     // 경기 중에 들어왔으면 이미 보낸 UFO 도 (이미 지난 소리는 다시 안 냄)
     ufos: (msg.ufos ?? []).map((u) => ({ ...u, beamPlayed: true, landPlayed: true })),
+    helmets: new Map(msg.helmets ?? []),
     snaps: [],
     lastSnapTime: 0,
     lastSnapAt: performance.now(),
@@ -1235,6 +1238,10 @@ function handleSnap(s: Snapshot): void {
       }
       case 'pickup':
         if (e.id === g.you) sound.play('pickup');
+        break;
+      case 'helmet':
+        if (e.on) g.helmets.set(e.id, e.t ?? null);
+        else g.helmets.delete(e.id);
         break;
       case 'drop':
         if (e.id === g.you) sound.play('drop');

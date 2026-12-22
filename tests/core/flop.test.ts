@@ -125,7 +125,7 @@ describe('스스로 쓰러지기 (RC-146 2a)', () => {
   });
 
   it('통신 (F2): 누운 사람은 스냅숏 연출 비트 32 · 나에게 [남은 초, 다시 쓰기] · 프로토콜 30', () => {
-    expect(PROTOCOL_VERSION).toBe(30); // RC-149: 모양 같음 — 켜며 옛 탭 새로고침 강제
+    expect(PROTOCOL_VERSION).toBeGreaterThanOrEqual(30); // RC-149: 모양 같음 — 켜며 옛 탭 새로고침 강제 (RC-158 부터 31)
     const { m, me } = setup();
     act(m, me, 'flop');
     const snap = buildSnapshot(m, []);

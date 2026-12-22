@@ -9,7 +9,7 @@ import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 import { effectsOf } from './gear.ts';
 
-export const PROTOCOL_VERSION = 30;
+export const PROTOCOL_VERSION = 31;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -179,7 +179,7 @@ export type ServerMsg =
   | { t: 'error'; message: string }
   | ({ t: 'lobby' } & LobbyInfo)
   /** ufos = 이미 보낸 UFO 보급상자 (경기 중에 들어온 사람·관전자용, RC-072) */
-  | { t: 'start'; seed: number; roster: RosterInfo[]; items: Item[]; you: number | null; plane: [number, number, number, number]; ufos?: Ufo[]; vehicles?: number[]; barrelsGone?: number[] }
+  | { t: 'start'; seed: number; roster: RosterInfo[]; items: Item[]; you: number | null; plane: [number, number, number, number]; ufos?: Ufo[]; vehicles?: number[]; barrelsGone?: number[]; helmets?: [number, string | null][] }
   | Snapshot
   | { t: 'end'; winner: number | null; reason: EndReason; results: ResultRow[] }
   /** 경기 보상 (회원에게만, end 바로 뒤): 이번에 받은 코인과 내역, 새 잔액 */
