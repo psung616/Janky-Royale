@@ -8,7 +8,7 @@ import type { MatchRecord } from '../../src/core/account.ts';
 
 const quiet = { log: () => {}, flushMs: 1 };
 
-function newAccount(n: number): Omit<Account, 'id' | 'stats' | 'recent' | 'lastLoginAt' | 'pwResetAt'> {
+function newAccount(n: number): Omit<Account, 'id' | 'character' | 'stats' | 'recent' | 'lastLoginAt' | 'pwResetAt'> {
   return { email: `u${n}@example.com`, loginId: `user${n}x`, nickname: `닉${n}`, passHash: 'scrypt$aa$bb', createdAt: 1000 + n, coins: 10, skins: [], skin: '' };
 }
 const match: MatchRecord = { at: 5000, placement: 1, players: 100, kills: 4, damage: 320, survivedSec: 600, coins: 120 };
@@ -23,6 +23,7 @@ describe('PgAccountStore (RC-041)', () => {
     s1.recordMatch(a.id, match);
     s1.addCoins(a.id, 50);
     s1.openBox(a.id, 'red', 20, 5);
+    s1.setCharacter(a.id, 'f2');
     s1.touchLogin(a.id, 7000);
     s1.addSession({ hash: 'h1', accountId: a.id, expires: Date.now() + 60_000 });
     s1.addSession({ hash: 'h2', accountId: a.id, expires: Date.now() + 60_000 });
@@ -32,7 +33,7 @@ describe('PgAccountStore (RC-041)', () => {
     const s2 = await PgAccountStore.open(db, quiet);
     expect(s2.all()).toHaveLength(2);
     const b = s2.byLoginId('user1x')!;
-    expect(b).toMatchObject({ id: a.id, coins: 40, skins: ['red'], lastLoginAt: 7000, passHash: 'scrypt$aa$bb' });
+    expect(b).toMatchObject({ id: a.id, coins: 40, skins: ['red'], character: 'f2', lastLoginAt: 7000, passHash: 'scrypt$aa$bb' });
     expect(b.stats.games).toBe(1);
     expect(b.stats.wins).toBe(1);
     expect(b.recent).toEqual([match]);

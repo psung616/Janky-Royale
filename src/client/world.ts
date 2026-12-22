@@ -5,7 +5,7 @@
 import { HitboxDebug } from './hitbox_debug.ts';
 import { gunShape, hitboxConfig, type HeldShape } from '../core/hitbox.ts';
 import * as THREE from 'three';
-import { AIM_BIT, FLOP_BIT } from '../core/protocol.ts';
+import { AIM_BIT, FLOP_BIT, type RosterInfo } from '../core/protocol.ts';
 import type { Item } from '../core/match.ts';
 import { groundHeight, raycast, terrainAt, type MapData } from '../core/map.ts';
 import { buildBuildingMeshes } from './buildings.ts';
@@ -15,7 +15,7 @@ import { Trees } from './trees.ts';
 import { Foliage } from './foliage.ts';
 import { buildProps } from './props.ts';
 import { createRng } from '../core/rng.ts';
-import { DATA, type GameData, type SkinDef } from '../core/data.ts';
+import { DATA, type GameData } from '../core/data.ts';
 import { isTouch } from './platform.ts';
 import { BarrelView } from './barrel_view.ts';
 import { HelmetPops } from './helmet_pop.ts';
@@ -39,6 +39,7 @@ import { ItemView } from './item_view.ts';
 import { decayShake, SHAKE_BY_WEAPON } from './feedback.ts';
 import { blend, cameraPosition, clampVerticalFov, forward, solveShoulder, type RayFn } from './camera_rig.ts';
 import { lambert } from './toon.ts';
+import { playerLook } from './player_look.ts';
 import { newBodyOn } from './skinned_body.ts';
 import { allFaceTextures } from './faces.ts';
 import { outlineMode, type OutlineMode } from './outline.ts';
@@ -298,7 +299,7 @@ export class World {
   }
 
   /** 새 매치: 지도·플레이어·아이템을 다시 만든다 */
-  build(map: MapData, roster: { id: number; name: string; color: number; bot: boolean; skin?: string }[], items: Item[]): void {
+  build(map: MapData, roster: RosterInfo[], items: Item[]): void {
     this.root.clear();
     this.ufos.clear();
     this.vehicles.clear();
@@ -313,7 +314,7 @@ export class World {
     this.barrels.clear();
     this.root.add(this.barrels.group);
     this.root.add(this.items.group);
-    for (const r of roster) this.addPlayer(r.id, r.name, r.color, r.bot, r.skin ? DATA.economy.skins[r.skin] : undefined);
+    for (const r of roster) this.addPlayer(r);
     for (const it of items) this.addItem(it);
     this.aircraft = new Aircraft();
     this.plane = this.aircraft.root;
@@ -416,23 +417,21 @@ export class World {
   }
 
   /** 경기 중 참가자가 바뀜 (RC-066: 봇 자리를 사람이 이어받음) — 캐릭터·이름표를 새로 만든다 */
-  replacePlayer(r: { id: number; name: string; color: number; bot: boolean; skin?: string }): void {
+  replacePlayer(r: RosterInfo): void {
     const old = this.players.get(r.id);
     if (old) {
       this.root.remove(old.group);
       if (old.shieldRing) this.root.remove(old.shieldRing);
       this.players.delete(r.id);
     }
-    this.addPlayer(r.id, r.name, r.color, r.bot, r.skin ? DATA.economy.skins[r.skin] : undefined);
+    this.addPlayer(r);
   }
 
-  private addPlayer(id: number, name: string, color: number, bot: boolean, outfit?: SkinDef): void {
+  private addPlayer(r: RosterInfo): void {
+    const { id, name, color, bot } = r;
     const group = new THREE.Group();
-    // 봇이 기본 캐릭터면 티셔츠 색을 판마다 다르게 (100명이 모두 흰 티가 되지 않게, RC-029)
-    const basic = DATA.economy.skins[DATA.economy.defaultSkin]!;
-    // 새 몸은 남녀도 섞는다 (번호 홀수 = 여, G3a)
-    const look: SkinDef | undefined = bot && (!outfit || outfit === basic) ? { ...basic, topColor: null, ...(newBodyOn() && id % 2 ? { body: 'female' as const } : {}) } : outfit;
-    const human = new Humanoid(id, color, look);
+    const look = playerLook(r, newBodyOn());
+    const human = new Humanoid(id, color, look.outfit, look.face);
     // 낙하산: 사람 색 칸 + 줄 (펼 때 커지는 동작은 updatePlayers)
     const chute = new THREE.Mesh(chuteGeometry(color), chuteMaterial());
     chute.visible = false;

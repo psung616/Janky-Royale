@@ -20,6 +20,8 @@ export interface Account {
   coins: number;
   skins: string[];
   skin: string;
+  /** 고른 캐릭터 id ('' = 안 고름, RC-173) */
+  character: string;
   /** 경기 기록 누계 · 최근 경기 (RC-040) */
   stats: AccountStats;
   recent: MatchRecord[];
@@ -88,7 +90,7 @@ export interface AccountStore {
   byLoginId(loginId: string): Account | undefined;
   byNickname(nickname: string): Account | undefined;
   byId(id: number): Account | undefined;
-  create(a: Omit<Account, 'id' | 'stats' | 'recent' | 'lastLoginAt' | 'pwResetAt'>): Account;
+  create(a: Omit<Account, 'id' | 'character' | 'stats' | 'recent' | 'lastLoginAt' | 'pwResetAt'>): Account;
   /** 비밀번호 바꾸기 (관리자 초기화 표시도 지움) */
   setPassword(id: number, passHash: string): void;
   /** 관리자 비밀번호 초기화: 지금 비밀번호로는 로그인 불가 (RC-040) */
@@ -109,6 +111,7 @@ export interface AccountStore {
   /** 랜덤 상자 (RC-171): price 를 내고 skin 을 얻는다. 이미 있으면 refund 를 돌려받는다. 잔액이 모자라면 null */
   openBox(id: number, skin: string, price: number, refund: number): { duplicate: boolean } | null;
   setSkin(id: number, skin: string): void;
+  setCharacter(id: number, character: string): void;
   addSession(s: Session): void;
   session(hash: string): Session | undefined;
   removeSession(hash: string): void;
@@ -135,7 +138,7 @@ export interface StoreData {
 export function normalizeData(d: { accounts?: Partial<Account>[]; sessions?: Session[] } | null | undefined, now = Date.now()): StoreData {
   return {
     // RC-021 전 계정은 재화 필드가, RC-040 전 계정은 기록 필드가 없다
-    accounts: (d?.accounts ?? []).map((a) => ({ ...(a as Account), coins: a.coins ?? 0, skins: a.skins ?? [], skin: a.skin ?? '', stats: { ...emptyStats(), ...(a.stats ?? {}) }, recent: a.recent ?? [], lastLoginAt: a.lastLoginAt ?? 0, pwResetAt: a.pwResetAt ?? 0 })),
+    accounts: (d?.accounts ?? []).map((a) => ({ ...(a as Account), coins: a.coins ?? 0, skins: a.skins ?? [], skin: a.skin ?? '', character: a.character ?? '', stats: { ...emptyStats(), ...(a.stats ?? {}) }, recent: a.recent ?? [], lastLoginAt: a.lastLoginAt ?? 0, pwResetAt: a.pwResetAt ?? 0 })),
     sessions: (d?.sessions ?? []).filter((s) => s.expires > now),
   };
 }
@@ -177,8 +180,8 @@ export abstract class MemoryAccountStore implements AccountStore {
   byId(id: number) {
     return this.data.accounts.find((a) => a.id === id);
   }
-  create(a: Omit<Account, 'id' | 'stats' | 'recent' | 'lastLoginAt' | 'pwResetAt'>): Account {
-    const acc: Account = { ...a, id: this.data.accounts.reduce((m, x) => Math.max(m, x.id), 0) + 1, stats: emptyStats(), recent: [], lastLoginAt: 0, pwResetAt: 0 };
+  create(a: Omit<Account, 'id' | 'character' | 'stats' | 'recent' | 'lastLoginAt' | 'pwResetAt'>): Account {
+    const acc: Account = { ...a, id: this.data.accounts.reduce((m, x) => Math.max(m, x.id), 0) + 1, character: '', stats: emptyStats(), recent: [], lastLoginAt: 0, pwResetAt: 0 };
     this.data.accounts.push(acc);
     this.accountChanged(acc);
     if (acc.coins > 0) this.ledger({ type: 'coin', accountId: acc.id, delta: acc.coins, balanceAfter: acc.coins, reason: 'signup_bonus', at: Date.now() });
@@ -262,6 +265,12 @@ export abstract class MemoryAccountStore implements AccountStore {
     const a = this.byId(id);
     if (!a) return;
     a.skin = skin;
+    this.accountChanged(a);
+  }
+  setCharacter(id: number, character: string): void {
+    const a = this.byId(id);
+    if (!a) return;
+    a.character = character;
     this.accountChanged(a);
   }
   addSession(s: Session): void {

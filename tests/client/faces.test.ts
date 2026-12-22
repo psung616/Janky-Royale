@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { DATA, type SkinDef } from '../../src/core/data.ts';
+import { CHARACTERS } from '../../src/core/characters.ts';
+import { playerLook } from '../../src/client/player_look.ts';
 import { faceIndex, FACES } from '../../src/client/faces.ts';
 import { Humanoid } from '../../src/client/humanoid.ts';
 import { bodiesReady, preloadBodies, setNewBody, type BodyKind } from '../../src/client/skinned_body.ts';
@@ -47,6 +49,28 @@ describe('새 몸 얼굴', () => {
       expect(new Set([0, 1, 7, 42].map((n) => faceIndex(n, s))).size, id).toBe(1);
       expect(FACES[s.body][faceIndex(0, s)], id).toBeDefined();
     }
+  });
+
+  it('캐릭터 목록과 얼굴 목록이 하나씩 짝이 맞는다 (RC-173)', () => {
+    const all = KINDS.flatMap((b) => FACES[b].map((_, i) => `${b}${i}`)).sort();
+    expect(Object.values(CHARACTERS).map((c) => `${c.body}${c.face}`).sort()).toEqual(all);
+  });
+
+  it('고른 캐릭터는 어떤 옷을 입어도 그 몸·그 얼굴, 안 고르면 예전 그대로 (RC-173)', () => {
+    const r = { id: 3, bot: false };
+    for (const [skin, s] of Object.entries(DATA.economy.skins)) {
+      const l = playerLook({ ...r, skin, character: 'f4' }, true);
+      expect(l).toEqual({ outfit: { ...s, body: 'female' }, face: 3 });
+      const h = new Humanoid(3, 1, l.outfit, l.face) as unknown as { newBody: { kind: string; look: unknown } };
+      expect(h.newBody.kind).toBe('female');
+      expect(h.newBody.look, skin).toBe(FACES.female[3]);
+      expect(playerLook({ ...r, skin }, true)).toEqual({ outfit: s });
+    }
+    expect(playerLook({ ...r, character: 'm2' }, true)).toEqual({ outfit: { ...basic, body: 'male' }, face: 1 });
+    expect(playerLook(r, true)).toEqual({});
+    expect(playerLook({ ...r, character: 'nope' }, true)).toEqual({});
+    expect(playerLook({ id: 3, bot: true }, true).outfit).toEqual({ ...basic, topColor: null, body: 'female' });
+    expect(playerLook({ id: 3, bot: true }, false).outfit).toEqual({ ...basic, topColor: null });
   });
 
   for (const body of KINDS)

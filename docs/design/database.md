@@ -193,6 +193,7 @@ erDiagram
 | `password_hash` | `text` | — | `''` | `scrypt$솔트$해시`. `''` = 관리자가 초기화함 |
 | `coins` | `integer` | — | `0` | 잔액(원장의 캐시) `ck_jr_accounts__coins_nonnegative` |
 | `equipped_skin` | `text` | — | `''` | 장착 스킨 id(`data/economy.json`). `''` = 기본 |
+| `character_id` 📐 | `text` | — | `''` | 고른 캐릭터 id(`src/core/characters.ts`). `''` = 자동. **아직 열 없음** — RC-173 은 `data.character` 에만 저장(마이그레이션 없음, 조회할 일이 없어서) |
 | `last_login_at` | `timestamptz` | ⭕ | | |
 | `password_reset_at` | `timestamptz` | ⭕ | | 관리자 초기화 시각 |
 | `reset_token_hash` | `text` | ⭕ | | 재설정 링크 표의 sha256 |
@@ -351,6 +352,7 @@ camelCase ↔ snake_case 로 기계적으로 안 바뀌는 것만 적는다(나�
 | `Account.passHash` | `jr_accounts.password_hash` | 줄임말 금지(`pass`) |
 | `Account.pwResetAt` | `jr_accounts.password_reset_at` | 줄임말 금지(`pw`) |
 | `Account.skin` | `jr_accounts.equipped_skin` | `skin` 하나로는 보유인지 장착인지 모호 |
+| `Account.character` | (열 없음 — `data.character` 에만) → 목표 `jr_accounts.character_id` | 고른 캐릭터(RC-173). 5단계에서 `data` 를 없앨 때 열로 옮긴다 |
 | `Account.skins` | `jr_account_skins` 행들 | 1:N 은 표로(원칙 3) |
 | `Account.resetHash` / `resetExpires` | `reset_token_hash` / `reset_expires_at` | 무엇의 해시인지 · 시각은 `_at` |
 | `Account.stats` | `jr_account_stats` (`season_id = 0`) | 1:1 부속 + 시즌 축 |
@@ -424,3 +426,4 @@ Neon 콘솔 → SQL Editor 에서 읽기 전용으로 돌린다. 이메일이 �
 | 2026-12-08 | RC-045 | 0~1단계 적용(마이그레이션 실행기, `002` — 목표 열·유일 인덱스), 상태 표시 갱신 |
 | 2026-12-09 | RC-063 | 2·3단계 적용(`003`·`004` — 시즌·통산 누계·경기·결과·보유 스킨·코인 원장). 쓰기는 계정 저장(①)과 경기·원장(②) 두 트랜잭션(`pg_store.ts`, pg.Pool 은 연결을 빌려 begin…commit, ②가 6번 연달아 실패하면 버리고 로그). 읽기는 아직 `data`. 스킨 `source` 에 `migration` 추가 |
 | 2026-12-08 | RC-044 | 검토 보완: 줄임말 규칙에 맞게 `pass_hash`→`password_hash`·`pw_reset_at`→`password_reset_at`, 공통 열 예외 표(§1.3), DB 에 두지 않는 것(§3.1), 1단계 유일 인덱스 없음 ⚠️, 코드↔DB 대응표(§4.11), `jr_matches.end_reason`·기간 검사, 시즌 하나만 진행 검사, 순위·잔액 검사, 원장 `migration` 이유, `ix_jr_accounts__last_login_at`, 마이그레이션 동시 실행 잠금·되돌리기 브랜치, 확인 쿼리(§8) |
+| 2026-12-22 | RC-173 | 고른 캐릭터 `data.character`(열·마이그레이션 없음), 목표 열 `character_id` 와 대응표 한 줄 |

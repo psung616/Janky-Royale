@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { WebSocket } from 'ws';
 import { DATA } from '../../src/core/data.ts';
 import { PROTOCOL_VERSION, type ServerMsg } from '../../src/core/protocol.ts';
+import type { AuthService } from '../../server/auth/service.ts';
 import { Room } from '../../server/room.ts';
 import { chooseRoom, RoomManager, type RoomLike } from '../../server/rooms.ts';
 
@@ -153,6 +154,31 @@ describe('방 여러 개 (RC-066)', () => {
     const m = (room as unknown as { match: { players: { bot: boolean; brain: unknown; name: string }[] } }).match;
     expect(m.players[start.you! - 1]).toMatchObject({ bot: false, brain: null, name: '늦게' });
     expect(room.stats().humans).toBe(2);
+  });
+
+  it('고른 캐릭터가 명단에 실린다 — 시작한 사람·수송기에 합류한 사람 모두, 안 고르면 없음 (RC-173)', () => {
+    const accounts: Record<string, { id: number; nickname: string; skins: string[]; skin: string; character: string }> = {
+      a: { id: 1, nickname: '가회원', skins: ['hoodie'], skin: 'hoodie', character: 'f2' },
+      b: { id: 2, nickname: '나회원', skins: [], skin: '', character: 'm6' },
+      c: { id: 3, nickname: '다회원', skins: [], skin: '', character: '' },
+    };
+    const auth = { accountFor: (t: string) => accounts[t], accountById: (id: number) => Object.values(accounts).find((x) => x.id === id) } as unknown as AuthService;
+    const room = new Room(auth, undefined, 8);
+    opened.push(room);
+    const join = (id: number, token: string) => {
+      const w = new FakeWs();
+      room.adopt(asWs(w), id, { t: 'hello', v: PROTOCOL_VERSION, name: 'x', token, client: { kind: 'web', device: 'pc' } });
+      return w;
+    };
+    const a = join(1, 'a');
+    const c = join(2, 'c');
+    (room as unknown as { startMatch(): void }).startMatch();
+    const roster = c.last('start')!.roster;
+    expect(roster[0]).toMatchObject({ name: '가회원', skin: 'hoodie', character: 'f2' });
+    expect(roster[1]!.name).toBe('다회원');
+    expect(roster.slice(1).some((r) => 'character' in r)).toBe(false);
+    const b = join(3, 'b');
+    expect(a.last('roster')?.entry).toMatchObject({ id: b.last('start')!.you, name: '나회원', character: 'm6' });
   });
 
   it('비행이 8초도 안 남았으면 이어 타지 않는다', () => {

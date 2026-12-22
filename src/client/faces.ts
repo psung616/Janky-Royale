@@ -44,9 +44,9 @@ const SKIN_FACE: Partial<Record<SkinDef['top'], number>> = { tank: 1, hoodie: 1,
 /** 용병 캐릭터 (셔츠 캐릭터와 top 이 같아 하네스로 구분) */
 const VANGUARD_FACE = 0;
 
-/** 이 사람의 얼굴 번호 — 번호와 스킨만으로 정해져 누구 화면에서나 같다 */
+/** 이 사람의 얼굴 번호 — 번호와 스킨만으로 정해져 누구 화면에서나 같다. 캐릭터를 고른 사람은 이것 대신 고른 얼굴(player_look.ts, RC-173) */
 export function faceIndex(id: number, def: Pick<SkinDef, 'top' | 'body'> & Partial<Pick<SkinDef, 'harness'>>): number {
-  // 봇은 번호 홀짝으로 남녀가 갈리므로(world.ts) 둘로 나눈 몫을 쓴다
+  // 봇은 번호 홀짝으로 남녀가 갈리므로(player_look.ts) 둘로 나눈 몫을 쓴다
   if (def.top === 'shirt' && def.harness) return VANGUARD_FACE;
   return (SKIN_FACE[def.top] ?? Math.floor(id / 2)) % FACES[def.body].length;
 }

@@ -22,6 +22,7 @@ src/core/        순수 게임 로직 — 서버·클라이언트 공유 (DOM·N
   bot_brain.ts   봇 두뇌 MLP 순수 계산(ReLU·argmax, 난수 없음): 입력·행동 목록, forward/decide, 성격(personaFor), 가중치 검사,
                  손잡이(BrainTuning·applyTuning·decideTuned — 어드민에서 조정, RC-037), 봇 유형(BotType·pickType·combineTuning·TrainGoal, RC-039)
   settings_scope.ts  설정 값의 적용 범위(live=다음 경기 / deploy=재배포)·변경 비교·live 덮어쓰기 — 서버·어드민 화면 공용 (RC-037)
+  characters.ts  고를 수 있는 캐릭터 11명 id → 남녀·얼굴 번호 (서버 검사·화면 공용, RC-173)
   protocol.ts    메시지 타입(v7), 스냅숏 생성(첫 안전 구역 숨김), 클라이언트 메시지 검증
 server/          Node (ws)
   index.ts       HTTP(dist/ 정적 제공, /healthz, /api/status — 첫 화면용: 사람 수·대기실/경기·배경음악 선택, RC-051) + 어드민·회원 API + WebSocket /ws (8KB 넘는 메시지만 압축)
@@ -67,6 +68,7 @@ src/client/      브라우저   (src/core/music_catalog.ts = 배경음악 목록
   settings.ts    감도 설정(마우스·터치 배율, localStorage)과 슬라이더 UI
   auth.ts        회원 화면(전체 화면: 로그인·가입·아이디 찾기·비밀번호 찾기), 토큰·프로필 localStorage, equipSkin·openBox
   home.ts        회원 메인 화면(전체 화면): 왼쪽 사이드바(위아래 끝까지: GAME START·상점·설정·내 계정) + 그 오른쪽 맨 위 가로 막대(왼쪽 게임 이름) + 아래 탭 칸
+  player_look.ts 명단(RosterInfo) → 그릴 옷·몸·얼굴 (고른 캐릭터 + 스킨, RC-173)
   shop.ts        상점 칸(mountShop → 정리 함수): 3D 미리보기(Humanoid + 별도 WebGL, 정리 때 dispose)·캐릭터 카드(skinThumbs: 화면 밖 렌더러로 한 번 찍은 그림)·랜덤 상자 열기(RC-171 — 결과는 서버 `/api/shop/box`, 확률 계산은 `core/economy.ts` boxOdds 를 서버와 같이)·장착, coinText·earnHelp
   platform.ts    접속 환경 판별(웹/앱 = display-mode, PC/모바일 = pointer), 서비스 워커 등록, 모바일 전체 화면
 src/admin/       어드민 화면(admin.html, three.js 없음): main.ts(로그인·탭·저장 막대) · editor.ts(JSON → 입력칸) · schema.ts(이름·범위) ·

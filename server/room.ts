@@ -13,7 +13,7 @@ import { BRAIN_ACTIONS } from '../src/core/bot_brain.ts';
 import { botName, DATA, type GameData } from '../src/core/data.ts';
 import { createBrain } from '../src/core/bots.ts';
 import { addRoster, prepareMatch, drainEvents, wornHelmets, drainGearReveals, forfeitPlayer, gearOn, lootReport, queueInv, stepMatch, type Action, type Match, type PlayerInput } from '../src/core/match.ts';
-import { equippedSkin, type AuthService } from './auth/service.ts';
+import { chosenCharacter, equippedSkin, type AuthService } from './auth/service.ts';
 import { matchReward } from '../src/core/economy.ts';
 import { buildSnapshot, parseClientMsg, PROTOCOL_VERSION, results, selfState, vehicleList, type ClientMsg, type LobbyInfo, type ClientInfo, type LobbyState, type RosterInfo, type ServerMsg } from '../src/core/protocol.ts';
 
@@ -128,6 +128,7 @@ export class Room {
   /** 이번 경기 참가자 번호(1부터) → 회원 계정 번호 · 장착 스킨. 게스트·봇은 null */
   private matchAccounts: (number | null)[] = [];
   private matchSkins: (string | null)[] = [];
+  private matchCharacters: (string | null)[] = [];
   /** 경기 시작 시각 (ms, jr_matches.started_at — RC-063) */
   private matchStartedAt = 0;
   private matchHumans = 0;
@@ -336,6 +337,7 @@ export class Room {
     this.matchClients[p.id - 1] = c.client;
     this.matchAccounts[p.id - 1] = c.accountId;
     this.matchSkins[p.id - 1] = this.skinOf(c.accountId);
+    this.matchCharacters[p.id - 1] = this.characterFor(c.accountId);
     this.matchHumans++;
     c.playerId = p.id;
     c.queue = [];
@@ -548,7 +550,8 @@ export class Room {
     const p = this.match!.players[id - 1]!;
     const ci = this.matchClients[p.id - 1];
     const skin = this.matchSkins[p.id - 1];
-    return { id: p.id, name: p.name, color: p.color, bot: p.bot, ...(ci ? { client: ci } : {}), ...(skin ? { skin } : {}), ...(p.fistTrait ? { fist: p.fistTrait } : {}) };
+    const character = this.matchCharacters[p.id - 1];
+    return { id: p.id, name: p.name, color: p.color, bot: p.bot, ...(ci ? { client: ci } : {}), ...(skin ? { skin } : {}), ...(character ? { character } : {}), ...(p.fistTrait ? { fist: p.fistTrait } : {}) };
   }
 
   /** 회원이 장착한 스킨 (기본 스킨·게스트는 null) */
@@ -556,6 +559,12 @@ export class Room {
     const acc = accountId !== null ? this.auth?.accountById(accountId) : undefined;
     const skin = acc ? equippedSkin(acc) : null;
     return skin && skin !== this.data.economy.defaultSkin ? skin : null;
+  }
+
+  /** 회원이 고른 캐릭터 (안 고름·게스트는 null, RC-173) */
+  private characterFor(accountId: number | null): string | null {
+    const acc = accountId !== null ? this.auth?.accountById(accountId) : undefined;
+    return (acc && chosenCharacter(acc)) || null;
   }
 
   private startMatch(): void {
@@ -579,6 +588,7 @@ export class Room {
     this.matchClients = roster.map((_, i) => humans[i]?.client ?? null);
     this.matchAccounts = roster.map((_, i) => humans[i]?.accountId ?? null);
     this.matchSkins = this.matchAccounts.map((id) => this.skinOf(id));
+    this.matchCharacters = this.matchAccounts.map((id) => this.characterFor(id));
     humans.forEach((c, i) => {
       c.playerId = i + 1;
       c.queue = [];

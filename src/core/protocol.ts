@@ -9,7 +9,7 @@ import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 import { effectsOf } from './gear.ts';
 
-export const PROTOCOL_VERSION = 32;
+export const PROTOCOL_VERSION = 33;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -64,6 +64,8 @@ export interface RosterInfo {
   client?: ClientInfo;
   /** 회원이 장착한 스킨 id (data/economy.json). 게스트·봇·기본 스킨이면 없음 */
   skin?: string;
+  /** 회원이 고른 캐릭터 id (`characters.ts`, RC-173). 게스트·봇·안 고른 사람은 없음 */
+  character?: string;
   /** 주먹 특성 (RC-062, 모두에게 공개 — gear_design §4.5 Q3). 장비 스위치가 꺼져 있으면 없음 */
   fist?: string;
 }

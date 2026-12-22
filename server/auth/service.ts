@@ -21,6 +21,7 @@ import {
   type CodePurpose,
   type MatchRecord,
 } from '../../src/core/account.ts';
+import { characterOf } from '../../src/core/characters.ts';
 import { DATA, type EconomyConfig } from '../../src/core/data.ts';
 import { boxOdds, boxRefund, drawBox } from '../../src/core/economy.ts';
 import type { Mailer } from './mailer.ts';
@@ -115,7 +116,10 @@ export function equippedSkin(a: Account, eco: EconomyConfig = DATA.economy): str
   return ownedSkins(a, eco).includes(a.skin) ? a.skin : eco.defaultSkin;
 }
 
-export const profileOf = (a: Account): AccountProfile => ({ loginId: a.loginId, email: a.email, nickname: a.nickname, coins: a.coins, skins: ownedSkins(a), skin: equippedSkin(a), stats: a.stats });
+/** 고른 캐릭터 ('' = 안 고름, 없어진 id 도 안 고른 것으로) */
+export const chosenCharacter = (a: Account): string => (characterOf(a.character) ? a.character : '');
+
+export const profileOf = (a: Account): AccountProfile => ({ loginId: a.loginId, email: a.email, nickname: a.nickname, coins: a.coins, skins: ownedSkins(a), skin: equippedSkin(a), character: chosenCharacter(a), stats: a.stats });
 
 /** 관리자 화면용 회원 요약 — 비밀번호(해시 포함)는 절대 넣지 않는다 */
 export interface UserSummary {
@@ -347,6 +351,15 @@ export class AuthService {
     if (!a) return { ok: false, error: '로그인이 필요합니다' };
     if (!ownedSkins(a).includes(skinId)) return { ok: false, error: '가지고 있지 않은 스킨입니다' };
     this.store.setSkin(a.id, skinId);
+    return { ok: true, profile: profileOf(a) };
+  }
+
+  /** 캐릭터 고르기 (RC-173 — 무료, 회원만). '' = 자동으로 되돌리기 */
+  chooseCharacter(token: string, character: string): AuthResult<{ profile: AccountProfile }> {
+    const a = this.accountFor(token);
+    if (!a) return { ok: false, error: '로그인이 필요합니다' };
+    if (character !== '' && !characterOf(character)) return { ok: false, error: '없는 캐릭터입니다' };
+    this.store.setCharacter(a.id, character);
     return { ok: true, profile: profileOf(a) };
   }
 

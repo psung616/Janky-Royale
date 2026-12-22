@@ -116,6 +116,8 @@ export interface AccountProfile {
   skins: string[];
   /** 장착한 스킨 id */
   skin: string;
+  /** 고른 캐릭터 id (`characters.ts`, RC-173). '' = 안 고름 — 스킨·번호로 자동 */
+  character: string;
   /** 경기 기록 누계 (RC-040, 옛 서버 응답엔 없을 수 있음) */
   stats?: AccountStats;
 }

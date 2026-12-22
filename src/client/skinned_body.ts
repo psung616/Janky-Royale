@@ -200,10 +200,10 @@ export class SkinnedBody {
   private readonly outfit: SkinDef;
   private readonly kind: BodyKind;
 
-  constructor(tpl: Template, j: BodyJoints, colors: BodyColors, def: SkinDef, id: number) {
+  constructor(tpl: Template, j: BodyJoints, colors: BodyColors, def: SkinDef, id: number, face?: number) {
     this.j = j;
     this.kind = def.body;
-    this.look = FACES[def.body][faceIndex(id, def)]!;
+    this.look = FACES[def.body][face ?? faceIndex(id, def)]!;
     this.outfit = def;
     this.group = tpl.clone(tpl.scene);
     this.group.name = 'newbody';

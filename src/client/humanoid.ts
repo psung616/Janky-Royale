@@ -265,6 +265,7 @@ export class Humanoid {
   }
   /** 참가 번호 — 살색·머리색·얼굴을 정한다 */
   private readonly id: number;
+  private readonly face: number | undefined;
   private readonly def: SkinDef;
   private readonly colors: OutfitColors;
   private readonly meshes: Partial<Record<Bone, THREE.Mesh>> = {};
@@ -277,8 +278,10 @@ export class Humanoid {
   /** 스킨·색이 같으면 같은 값 (1인칭 팔을 다시 만들지 판단) */
   readonly skinKey: string;
 
-  constructor(id: number, color: number, outfit?: SkinDef) {
+  /** face: 고른 캐릭터의 얼굴 번호 (RC-173). 없으면 번호·스킨으로 정한다 */
+  constructor(id: number, color: number, outfit?: SkinDef, face?: number) {
     this.id = id;
+    this.face = face;
     const def = outfit ?? DATA.economy.skins[DATA.economy.defaultSkin]!;
     const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
     const colors: OutfitColors = {
@@ -367,7 +370,7 @@ export class Humanoid {
       root: this.root, hips: this.hips, torso: this.torso, head: this.head, armL: this.armL, armR: this.armR,
       elbowL: this.elbowL, elbowR: this.elbowR, legL: this.legL, legR: this.legR, kneeL: this.kneeL, kneeR: this.kneeR,
       hipsY: HIPS_Y, forearm: ARM_B,
-    }, this.colors, this.def, this.id);
+    }, this.colors, this.def, this.id, this.face);
     // 예전 관절 메시는 숨기는 대신 장면에서 떼어 낸다 (매 프레임 행렬 갱신을 건너뜀 — G2b 성능). 지오메트리 교체(setLod)는 그대로 됨
     for (const m of Object.values(this.meshes)) if (m) { m.visible = false; m.removeFromParent(); }
     this.newBody.setLod(this.lod);

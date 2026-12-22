@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyStats, type CodePurpose } from '../../src/core/account.ts';
 import type { Mailer } from '../../server/auth/mailer.ts';
-import { AuthService } from '../../server/auth/service.ts';
+import { chosenCharacter, AuthService } from '../../server/auth/service.ts';
 import { JsonAccountStore } from '../../server/auth/store.ts';
 
 /** 보낸 인증번호를 기억하는 가짜 메일 */
@@ -39,7 +39,7 @@ describe('회원 기능', () => {
     const r = await signup();
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.profile).toEqual({ loginId: 'player1', email: 'a@test.com', nickname: '용사', coins: 0, skins: ['basic'], skin: 'basic', stats: emptyStats() });
+    expect(r.profile).toEqual({ loginId: 'player1', email: 'a@test.com', nickname: '용사', coins: 0, skins: ['basic'], skin: 'basic', character: '', stats: emptyStats() });
     expect(auth.accountFor(r.token)?.loginId).toBe('player1');
     expect((await auth.login('player1', 'pass1234', 'ip')).ok).toBe(true);
     expect((await auth.login('A@Test.com', 'pass1234', 'ip')).ok).toBe(true);
@@ -134,6 +134,20 @@ describe('회원 기능', () => {
     expect(auth.openBox(r.token, 300)).toMatchObject({ ok: false, error: expect.stringContaining('100 더 필요') });
     expect(auth.equipSkin(r.token, 'ghillie')).toMatchObject({ ok: false });
     expect(auth.equipSkin(r.token, first.skin)).toMatchObject({ ok: true, profile: { skin: first.skin } });
+  });
+
+  it('캐릭터 고르기 (RC-173): 없는 id·로그인 안 함은 거절, 빈 값이면 자동으로 되돌린다', async () => {
+    const { auth, signup } = setup();
+    const r = await signup();
+    if (!r.ok) throw new Error(r.error);
+    expect(auth.chooseCharacter('f'.repeat(64), 'm1')).toMatchObject({ ok: false, error: '로그인이 필요합니다' });
+    for (const bad of ['nope', 'toString', '__proto__', 'M1']) expect(auth.chooseCharacter(r.token, bad), bad).toMatchObject({ ok: false });
+    expect(auth.chooseCharacter(r.token, 'f3')).toMatchObject({ ok: true, profile: { character: 'f3', skin: 'basic' } });
+    expect(auth.chooseCharacter(r.token, '')).toMatchObject({ ok: true, profile: { character: '' } });
+    // 목록에서 없어진 id 가 저장돼 있으면 안 고른 것으로
+    const acc = auth.accountFor(r.token)!;
+    acc.character = 'gone';
+    expect(chosenCharacter(acc)).toBe('');
   });
 
   it('랜덤 상자: 다 모으면 더 못 연다 (코인만 쓰지 않게)', async () => {
