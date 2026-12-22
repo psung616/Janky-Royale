@@ -105,6 +105,11 @@ function entrance(b: Building, lintel: { x: number; z: number; w: number; h: num
 
 /** 넓은 판의 윗면: 콘크리트 줄눈 (3m 마다) */
 const paved = (hw: number, hd: number): Tex => ({ layer: LAYER.concrete, u0: 0, v0: 0, u1: (hw * 2) / 12, v1: (hd * 2) / 6 });
+/** 받침대 옆면: 3m × 1.5m 콘크리트 판 (윗면·아랫면은 민무늬) */
+const masonry = (hw: number, hd: number, h: number): BoxFaces => {
+  const side = (w: number): Tex => ({ layer: LAYER.concrete, u0: 0, v0: 1 - h / 3, u1: (w * 2) / 12, v1: 1 });
+  return [side(hd), side(hd), PLAIN, null, side(hw), side(hw)];
+};
 const topOnly = (t: Tex): BoxFaces => [PLAIN, PLAIN, t, PLAIN, PLAIN, PLAIN];
 
 /** 경사로(계단): 쐐기 모양 */
@@ -224,7 +229,7 @@ export function addBuildings(map: MapData, set: ChunkSet): void {
     if (o.part === 'wall') wallPiece(w, o, b);
     else if (o.part === 'cap') continue; // 박공 지붕이 대신 보인다
     else if (o.part === 'roofbox') put(b.kind === 'office' ? 0x8a949c : 0x9aa7b0);
-    else if (o.part === 'slab' && o.y0 < by - 0.01) put(0x8f8a80); // 기초 받침대 (지형 — RC-082): 돌 색
+    else if (o.part === 'slab' && o.y0 < by - 0.01) put(0x8f8a80, masonry(o.hw, o.hd, o.h - o.y0)); // 기초 받침대 (지형 — RC-082): 돌 색
     else if (o.part === 'parapet') put(0xb4ada2);
     else if (o.part === 'roof' && FLAT_ROOF[b.kind]) put(0x9c978f, topOnly(paved(o.hw, o.hd)));
     else put(FLOOR_COLORS[b.kind]);

@@ -11,7 +11,7 @@ import { groundHeight, raycast, terrainAt, type MapData } from '../core/map.ts';
 import { addBuildings } from './buildings.ts';
 import { ChunkSet, CHUNKS_LOW, CHUNKS_PER_SIDE, splitGrid } from './chunks.ts';
 import { GroundMask, planProps, roadPaths } from './environment.ts';
-import { groundTexture } from './terrain.ts';
+import { addGroundDetail, groundTexture } from './terrain.ts';
 import { Trees } from './trees.ts';
 import { Foliage } from './foliage.ts';
 import { addProps, addRocksAndCrates, chunkMeshes } from './props.ts';
@@ -355,6 +355,7 @@ export class World {
     this.groundMask = new GroundMask(map, roads);
     this.roads = roads;
     const groundMat = lambert({ map: tex });
+    addGroundDetail(groundMat, map.size);
     setPostKind(groundMat, 'ground'); // 능선마다 검은 선이 그어지지 않게 (RC-177)
     // 땅도 칸으로 나눠 화면 밖은 그리지 않는다 (RC-180 — 정점은 한 벌을 같이 써서 이음매 없음)
     for (const geo of splitGrid(groundGeometry(map), map.heights ? map.heights.n - 1 : 1, this.profile.shadows ? 4 : CHUNKS_LOW)) {
