@@ -59,6 +59,26 @@ export const HIPS_Y = legY(0.95);
 /** 어깨 높이(몸통 좌표, 예전 0.44) · 줄어든 만큼 — 총처럼 몸통에 붙은 것은 어깨 기준으로 내린다 */
 const SHOULDER_Y = 0.44 * PROP.torso;
 const SHOULDER_DROP = 0.44 - SHOULDER_Y;
+/**
+ * 앉아 걷는 다리 하나 [허벅지, 무릎]: 앉은 골반 높이에서 발끝이 땅에 닿게 굽힌다 (RC-169 — 각도를 정해 두면 발이 27cm 묻혔음).
+ * step = 앞뒤로 내디딘 정도(rad), lift = 발을 드는 정도 0~1
+ */
+function duckLeg(step: number, lift: number): [number, number] {
+  const seg = 0.46 * PROP.leg;
+  const high = 2 * seg - 0.4 * PROP.leg; // 골반에서 땅까지
+  const reach = 0.5 * step; // 발이 골반보다 앞(+)
+  let shin = 1;
+  let half = 1;
+  let swing = 0;
+  // 발목이 없어 발끝이 정강이 각만큼 내려가므로, 그만큼 발을 들어 몇 번 맞춘다
+  for (let i = 0; i < 4; i++) {
+    const down = high - 0.24 * Math.max(0, Math.sin(shin)) - 0.07 * lift;
+    half = Math.acos(Math.min(1, Math.hypot(down, reach) / (2 * seg)));
+    swing = Math.atan2(reach, down);
+    shin = half - swing;
+  }
+  return [-half - swing, half * 2];
+}
 /** 머리 중심 높이(몸통 좌표): 발에서 1.69m 그대로 (예전 0.95 + 0.06 + 0.68) */
 const HEAD_Y = 0.95 + 0.68 - HIPS_Y;
 /** 팔 길이 (두 관절 IK 에 같이 넘긴다) */
@@ -797,17 +817,27 @@ export class Humanoid {
       const mv = Math.max(0, Math.min(1, this.speed / 1.5));
       const sw = Math.sin(this.phase) * 0.35 * mv;
       // 멈춤: 왼발 딛고 오른 무릎 꿇기 / 이동: 두 다리 굽혀 낮게 걷기
-      const lx = -1.4 + 0.4 * mv - sw;
-      const rx = -0.2 - 0.8 * mv + sw;
-      const lk = 1.5 + 0.1 * mv;
-      const rk = 1.9 - 0.3 * mv;
+      const [wl, wlk] = duckLeg(sw, Math.max(0, Math.cos(this.phase)) * mv);
+      const [wr, wrk] = duckLeg(-sw, Math.max(0, -Math.cos(this.phase)) * mv);
+      const lx = -1.4 + (wl + 1.4) * mv;
+      const rx = -0.2 + (wr + 0.2) * mv;
+      const lk = 1.5 + (wlk - 1.5) * mv;
+      const rk = 1.9 + (wrk - 1.9) * mv;
       L.x += (lx - L.x) * cw;
       R.x += (rx - R.x) * cw;
       L.z *= 1 - cw;
       R.z *= 1 - cw;
       this.kneeL.rotation.x += (lk - this.kneeL.rotation.x) * cw;
       this.kneeR.rotation.x += (rk - this.kneeR.rotation.x) * cw;
-      this.hips.position.y -= 0.4 * PROP.leg * cw;
+      // 골반은 지금 다리 모양에서 발이 땅에 닿는 만큼만 낮춘다 — 앉는 정도에 비례해 낮추면 다리가 덜 굽은 중간에 발이 20cm 묻힘 (RC-169)
+      const seg = 0.46 * PROP.leg;
+      const drop = (thigh: number, knee: number) => {
+        const shin = thigh + knee;
+        return seg * (2 - Math.cos(thigh) - Math.cos(shin)) - 0.17 * Math.max(0, Math.sin(shin)); // 뒤꿈치를 들면 발끝이 내려감
+      };
+      const fit = Math.max(0, Math.min(drop(L.x, this.kneeL.rotation.x), drop(R.x, this.kneeR.rotation.x)));
+      const done = cw ** 8; // 다 앉으면 예전 높이 그대로 (판정이 이 높이에 맞춰져 있음)
+      this.hips.position.y -= fit * (1 - done) + 0.4 * PROP.leg * done;
       this.hips.rotation.z *= 1 - cw;
       this.torso.rotation.x += 0.18 * cw;
       this.head.rotation.x -= 0.12 * cw; // 숙인 만큼 고개를 들어 앞을 본다

@@ -34,7 +34,7 @@ export function earnHelp(): string {
 
 /** 카드 그림: 스킨마다 3D 모델을 한 번 찍어 둔 이미지 (화면 밖 렌더러 하나로 찍고 바로 해제) */
 const thumbs = new Map<string, string>();
-function skinThumbs(): Map<string, string> {
+export function skinThumbs(): Map<string, string> {
   if (thumbs.size > 0) return thumbs;
   const W = 240;
   const H = 400;
@@ -61,7 +61,7 @@ function skinThumbs(): Map<string, string> {
     h.setLod(0);
     h.relaxed = true;
     h.setHeld('gun', null, '#5a5a56');
-    h.animate(0.016, 0, 'ground');
+    for (let i = 0; i < 40; i++) h.animate(0.03, 0, 'ground'); // 총 든 자세가 다 잡힌 뒤에 찍는다 (한 번만 돌리면 팔이 내려간 채 총만 떠 있음)
     h.root.rotation.y = 0.55;
     scene.add(h.root);
     r.render(scene, cam);
