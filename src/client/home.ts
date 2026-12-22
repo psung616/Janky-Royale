@@ -1,9 +1,10 @@
 /**
  * 로그인한 회원의 메인 화면 (전체 화면, RC-022).
- * 맨 위 가로 막대: 왼쪽에 게임 이름. 그 아래 왼쪽 사이드바: 맨 위 GAME START(노란색 강조) · 가운데 상점·AI 연구소(RC-110) · 맨 아래 설정·내 계정.
+ * 맨 위 가로 막대: 왼쪽에 게임 이름. 그 아래 왼쪽 사이드바: 맨 위 GAME START(노란색 강조) · 가운데 상점·캐릭터(RC-174)·AI 연구소(RC-110) · 맨 아래 설정·내 계정.
  * 오른쪽 칸에 고른 탭(상점·설정·내 계정)을 그린다. 처음엔 상점.
  */
 import type { AccountProfile } from '../core/account.ts';
+import { characterOf } from '../core/characters.ts';
 import { DATA } from '../core/data.ts';
 import { authProfile, logout } from './auth.ts';
 import { escapeHtml } from './hud.ts';
@@ -12,10 +13,11 @@ import { fsOffered, fullscreenButtonLabel, onFullscreenChange, toggleFullscreen 
 import { bindSettingsTabs, settingsTabsHtml } from './settings_tabs.ts';
 import { coinText, earnHelp, mountShop } from './shop.ts';
 import type { Sfx } from './sound.ts';
+import { mountCharacters } from './character_tab.ts';
 import { mountAiLab } from './ai_lab.ts';
 import { GAME_TITLE } from '../branding.ts';
 
-export type HomeTab = 'shop' | 'ai' | 'settings' | 'account';
+export type HomeTab = 'shop' | 'character' | 'ai' | 'settings' | 'account';
 
 export interface HomeOptions {
   /** 효과음 (상점 상자) */
@@ -54,6 +56,7 @@ export function showHome(root: HTMLElement, opts: HomeOptions): void {
         ${opts.error ? `<p class="error side-error">${escapeHtml(opts.error)}</p>` : ''}
         <nav class="side-mid">
           <button type="button" class="side-tab" data-tab="shop"><i>🛒</i><span>상점</span></button>
+          <button type="button" class="side-tab" data-tab="character"><i>🧍</i><span>캐릭터</span></button>
           <button type="button" class="side-tab" data-tab="ai"><i>🧠</i><span>AI 연구소</span></button>
         </nav>
         <nav class="side-bottom">
@@ -72,6 +75,7 @@ export function showHome(root: HTMLElement, opts: HomeOptions): void {
     clearPane();
     for (const b of root.querySelectorAll<HTMLButtonElement>('.side-tab')) b.classList.toggle('on', b.dataset.tab === tab);
     if (tab === 'shop') cleanup = mountShop(pane, opts.play);
+    else if (tab === 'character') cleanup = mountCharacters(pane);
     else if (tab === 'ai') cleanup = mountAiLab(pane);
     else if (tab === 'settings') renderSettings(pane, opts);
     else renderAccount(pane, opts);
@@ -135,8 +139,9 @@ function renderAccount(pane: HTMLElement, opts: HomeOptions): void {
           <dt>아이디</dt><dd>${escapeHtml(me.loginId)}</dd>
           <dt>이메일</dt><dd>${escapeHtml(me.email)}</dd>
           <dt>${escapeHtml(eco.currency.name)}</dt><dd class="coin">${coinText(me.coins)} ${helpTip(`${eco.currency.name} 얻는 법: ${earnHelp()}`)}</dd>
-          <dt>장착 스킨</dt><dd>${escapeHtml(eco.skins[me.skin]?.name ?? '')}</dd>
-          <dt>가진 스킨</dt><dd>${me.skins.length} / ${Object.keys(eco.skins).length}</dd>
+          <dt>캐릭터</dt><dd>${escapeHtml(characterOf(me.character)?.name ?? '아직 안 고름')}</dd>
+          <dt>입은 옷</dt><dd>${escapeHtml(eco.skins[me.skin]?.name ?? '')}</dd>
+          <dt>가진 옷</dt><dd>${me.skins.length} / ${Object.keys(eco.skins).length}</dd>
         </dl>
       </section>
       ${statsHtml(me.stats)}

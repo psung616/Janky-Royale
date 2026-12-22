@@ -407,7 +407,7 @@ const blotch: Field = (p) => Math.sin(p.x * 31 + Math.sin(p.y * 23) * 1.6 + p.z 
 const camo = (t: Tri[]): Tri[] => paint(paint(t, (p) => blotch(p) - 0.75, 'spotA'), (p) => -0.8 - blotch(p), 'spotB');
 
 type LookKey = SkinDef['top'] | 'vanguard';
-/** 스킨 → 옷. 하네스를 멘 셔츠(용병 캐릭터)는 셔츠 캐릭터와 다른 옷 */
+/** 스킨 → 옷. 하네스를 멘 셔츠(용병 야전복)는 셔츠와 넥타이와 다른 옷 */
 export const lookKey = (def: Pick<SkinDef, 'top' | 'harness'>): LookKey => (def.top === 'shirt' && def.harness ? 'vanguard' : def.top);
 
 /** 새로운 스킨은 여기에. 키 = lookKey */
@@ -550,7 +550,7 @@ const LOOKS: Record<LookKey, Look> = {
       t.add(camo(t.pants(0.24, 0.98)), t.cargo(), t.bootLegs(0.31), t.shoes(), body, t.chestPockets(0.045, 0.14, 1.26, 1.37, 0.034), t.belt(0.034), t.kneePads(), t.scarf(0.092, 0.03, 0.018, 'spotB'));
     },
   },
-  // 용병 캐릭터: 걷은 야전 셔츠 + 하네스 + 탄입대 + 권총집
+  // 용병 야전복: 걷은 야전 셔츠 + 하네스 + 탄입대 + 권총집
   vanguard: {
     colors: { top: '#8a8a6a', topDark: '#73735a', bottom: '#6d6450', bottomTrim: '#564f3e', shoe: '#6a5038', sole: '#463524', belt: '#5a4632', gear: '#4a4d50', spotA: '#8b6f4a', glove: '#4b4a48' },
     covered: (d) => bodyUnder(d, d.elbow, 0.14),

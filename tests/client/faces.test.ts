@@ -54,6 +54,8 @@ describe('새 몸 얼굴', () => {
   it('캐릭터 목록과 얼굴 목록이 하나씩 짝이 맞는다 (RC-173)', () => {
     const all = KINDS.flatMap((b) => FACES[b].map((_, i) => `${b}${i}`)).sort();
     expect(Object.values(CHARACTERS).map((c) => `${c.body}${c.face}`).sort()).toEqual(all);
+    // 이름도 서로 다르다 (탭에서 구분되게)
+    expect(new Set(Object.values(CHARACTERS).map((c) => c.name)).size).toBe(all.length);
   });
 
   it('고른 캐릭터는 어떤 옷을 입어도 그 몸·그 얼굴, 안 고르면 예전 그대로 (RC-173)', () => {

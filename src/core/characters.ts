@@ -4,23 +4,25 @@
  * id 는 계정에 저장되므로 바꾸거나 지우지 말 것(순서를 바꾸고 싶으면 face 번호만 고친다).
  */
 export interface CharacterDef {
+  /** 화면에 보이는 이름 (머리 모양) */
+  name: string;
   body: 'male' | 'female';
   /** 그 몸의 얼굴 목록에서 몇 번째 */
   face: number;
 }
 
 export const CHARACTERS: Readonly<Record<string, CharacterDef>> = {
-  m1: { body: 'male', face: 0 },
-  m2: { body: 'male', face: 1 },
-  m3: { body: 'male', face: 2 },
-  m4: { body: 'male', face: 3 },
-  m5: { body: 'male', face: 4 },
-  m6: { body: 'male', face: 5 },
-  f1: { body: 'female', face: 0 },
-  f2: { body: 'female', face: 1 },
-  f3: { body: 'female', face: 2 },
-  f4: { body: 'female', face: 3 },
-  f5: { body: 'female', face: 4 },
+  m1: { name: '넘긴 머리', body: 'male', face: 0 },
+  m2: { name: '뾰족 머리', body: 'male', face: 1 },
+  m3: { name: '곱슬머리', body: 'male', face: 2 },
+  m4: { name: '짧은 머리', body: 'male', face: 3 },
+  m5: { name: '가르마', body: 'male', face: 4 },
+  m6: { name: '모히칸', body: 'male', face: 5 },
+  f1: { name: '단발', body: 'female', face: 0 },
+  f2: { name: '포니테일', body: 'female', face: 1 },
+  f3: { name: '긴 머리', body: 'female', face: 2 },
+  f4: { name: '올림머리', body: 'female', face: 3 },
+  f5: { name: '숏컷', body: 'female', face: 4 },
 };
 
 /** 없는 id(빈 문자열·옛 값·잘못 온 값)면 undefined */

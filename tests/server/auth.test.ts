@@ -160,7 +160,7 @@ describe('회원 기능', () => {
     while (n < 3000 && auth.openBox(r.token, 300).ok) n++;
     expect(acc.skins).toHaveLength(10);
     const left = acc.coins;
-    expect(auth.openBox(r.token, 300)).toMatchObject({ ok: false, error: '상자에서 나오는 스킨을 모두 모았습니다' });
+    expect(auth.openBox(r.token, 300)).toMatchObject({ ok: false, error: '상자에서 나오는 옷을 모두 모았습니다' });
     expect(acc.coins).toBe(left);
   });
 });

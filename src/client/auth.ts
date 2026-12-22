@@ -82,10 +82,21 @@ export function patchProfile(patch: Partial<AccountProfile>): void {
 
 /** 상점: 스킨 장착. 성공하면 새 프로필을 저장하고 돌려준다 */
 export async function equipSkin(skin: string): Promise<{ ok: true; profile: AccountProfile } | { ok: false; error: string }> {
+  const token = authToken();
   const r = await api('equip', { skin }, 'shop');
   if (!r.ok) return r;
   const profile = r.profile as AccountProfile;
-  localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+  if (authToken() === token) localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+  return { ok: true, profile };
+}
+
+/** 캐릭터 고르기 (RC-174). 성공하면 새 프로필을 저장하고 돌려준다 */
+export async function chooseCharacter(character: string): Promise<{ ok: true; profile: AccountProfile } | { ok: false; error: string }> {
+  const token = authToken();
+  const r = await api('character', { character }, 'shop');
+  if (!r.ok) return r;
+  const profile = r.profile as AccountProfile;
+  if (authToken() === token) localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
   return { ok: true, profile };
 }
 

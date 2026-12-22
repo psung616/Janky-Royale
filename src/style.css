@@ -393,6 +393,11 @@ button.primary.shop-btn { background: linear-gradient(180deg, #7ad3ff, #3a8dff);
 .skin-card:hover { transform: translateY(-2px); border-color: rgba(255,255,255,.35); }
 .skin-card.sel { border-color: #ffc531; box-shadow: 0 0 0 2px #ffc531, 0 0 18px rgba(255,197,49,.35); }
 .skin-card img { position: absolute; inset: 0 0 26px; width: 100%; height: calc(100% - 26px); object-fit: contain; object-position: center bottom; pointer-events: none; }
+/* 캐릭터 탭 얼굴 카드 (RC-174): 전신이 아니라 얼굴이라 덜 길게 */
+.skin-card.face-card::before { padding-top: 122%; }
+.characters .shop-grid { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
+@media (max-width: 900px) { .characters .shop-grid { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); } }
+@media (max-width: 500px) { .characters .shop-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; } }
 .sk-name { position: absolute; left: 0; right: 0; bottom: 0; padding: 5px 4px; font-weight: 700; font-size: 13px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgba(8,10,14,.8); border-top: 2px solid var(--rc, #8a96a3); }
 .sk-state { position: absolute; top: 6px; right: 6px; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: rgba(0,0,0,.6); }
 .skin-card.locked img { filter: grayscale(.85) brightness(.55); }
@@ -636,10 +641,11 @@ body.touch #board-info { top: calc(46px + var(--safe-t) + 30px); font-size: var(
   .screen.home .gs-text { font-size: 17px; letter-spacing: 0; white-space: normal; text-align: center; line-height: 1.05; }
   .screen.home .side-error { display: none; }
   .screen.home .side-mid, .screen.home .side-bottom { flex: 2; flex-direction: row; gap: 6px; border-top: 0; padding-top: 0; justify-content: stretch; }
-  .screen.home .side-mid { flex: 2; }
+  .screen.home .side-mid { flex: 3; }
   .screen.home .side-tab, .screen.home .side-mid .side-tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
     padding: 6px 2px; font-size: 13px; text-align: center; }
   .screen.home .side-tab i { font-size: 20px; }
+  .screen.home .side-tab span { word-break: keep-all; }
   .screen.home .side-tab small { display: none; }
   .screen.home .side-tab.on::before { display: none; }
 }

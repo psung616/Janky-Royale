@@ -583,7 +583,7 @@ function showTitle(error = ''): void {
           <span id="name-count" class="name-count" aria-live="polite"></span>
         </div>
         <button id="join" class="primary wide"><span class="spin" aria-hidden="true"></span><span class="btn-label">게스트로 접속</span></button>
-        <div class="auth-entry"><button type="button" class="ghost" data-auth="login">로그인</button><button type="button" class="ghost" data-auth="signup">회원가입</button>${helpTip(`게스트: 가입 없이 바로 할 수 있지만 기록·${DATA.economy.currency.name}은 저장되지 않아요.\n로그인: 경기마다 ${DATA.economy.currency.name}이 쌓여 스킨을 살 수 있고 기록이 남아요.`)}</div>
+        <div class="auth-entry"><button type="button" class="ghost" data-auth="login">로그인</button><button type="button" class="ghost" data-auth="signup">회원가입</button>${helpTip(`게스트: 가입 없이 바로 할 수 있지만 기록·${DATA.economy.currency.name}은 저장되지 않아요.\n로그인: 경기마다 ${DATA.economy.currency.name}이 쌓여 옷을 모을 수 있고, 캐릭터도 고르고, 기록이 남아요.`)}</div>
         ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ''}
       </div>
     </div>

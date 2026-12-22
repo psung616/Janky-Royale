@@ -41,7 +41,7 @@ export const FACES: Record<BodyKind, readonly FaceLook[]> = {
 };
 /** 산 스킨은 얼굴이 정해져 있다 (상점에서 본 그대로 — 목록 번호). 기본 스킨은 참가 번호마다 다르게 */
 const SKIN_FACE: Partial<Record<SkinDef['top'], number>> = { tank: 1, hoodie: 1, shirt: 4, jacket: 0, track: 0, puffer: 2, tactical: 3, coat: 5, ghillie: 1 };
-/** 용병 캐릭터 (셔츠 캐릭터와 top 이 같아 하네스로 구분) */
+/** 용병 야전복 (셔츠와 넥타이와 top 이 같아 하네스로 구분) */
 const VANGUARD_FACE = 0;
 
 /** 이 사람의 얼굴 번호 — 번호와 스킨만으로 정해져 누구 화면에서나 같다. 캐릭터를 고른 사람은 이것 대신 고른 얼굴(player_look.ts, RC-173) */

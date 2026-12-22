@@ -336,7 +336,7 @@ export class AuthService {
     const price = eco.box.price;
     if (seenPrice !== price) return { ok: false, error: '상자 값이 바뀌었습니다. 새로고침해 주세요' };
     const owned = ownedSkins(a);
-    if (boxOdds(eco).every((r) => r.skins.every((id) => owned.includes(id)))) return { ok: false, error: '상자에서 나오는 스킨을 모두 모았습니다' };
+    if (boxOdds(eco).every((r) => r.skins.every((id) => owned.includes(id)))) return { ok: false, error: '상자에서 나오는 옷을 모두 모았습니다' };
     if (a.coins < price) return { ok: false, error: `${cur}이 모자랍니다 (${price - a.coins} 더 필요)` };
     const skin = drawBox(eco, this.random(), this.random());
     const refund = boxRefund(eco);
@@ -349,7 +349,7 @@ export class AuthService {
   equipSkin(token: string, skinId: string): AuthResult<{ profile: AccountProfile }> {
     const a = this.accountFor(token);
     if (!a) return { ok: false, error: '로그인이 필요합니다' };
-    if (!ownedSkins(a).includes(skinId)) return { ok: false, error: '가지고 있지 않은 스킨입니다' };
+    if (!ownedSkins(a).includes(skinId)) return { ok: false, error: '가지고 있지 않은 옷입니다' };
     this.store.setSkin(a.id, skinId);
     return { ok: true, profile: profileOf(a) };
   }
