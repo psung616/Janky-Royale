@@ -11,12 +11,15 @@ import { helpTip } from './help_tip.ts';
 import { fsOffered, fullscreenButtonLabel, onFullscreenChange, toggleFullscreen } from './fullscreen.ts';
 import { bindSettingsTabs, settingsTabsHtml } from './settings_tabs.ts';
 import { coinText, earnHelp, mountShop } from './shop.ts';
+import type { Sfx } from './sound.ts';
 import { mountAiLab } from './ai_lab.ts';
 import { GAME_TITLE } from '../branding.ts';
 
 export type HomeTab = 'shop' | 'ai' | 'settings' | 'account';
 
 export interface HomeOptions {
+  /** 효과음 (상점 상자) */
+  play?: (s: Sfx) => void;
   /** GAME START: 서버 접속 → 대기실 */
   onStart: () => void;
   /** 로그아웃 뒤 (게스트 첫 화면으로) */
@@ -68,7 +71,7 @@ export function showHome(root: HTMLElement, opts: HomeOptions): void {
     lastTab = tab;
     clearPane();
     for (const b of root.querySelectorAll<HTMLButtonElement>('.side-tab')) b.classList.toggle('on', b.dataset.tab === tab);
-    if (tab === 'shop') cleanup = mountShop(pane);
+    if (tab === 'shop') cleanup = mountShop(pane, opts.play);
     else if (tab === 'ai') cleanup = mountAiLab(pane);
     else if (tab === 'settings') renderSettings(pane, opts);
     else renderAccount(pane, opts);

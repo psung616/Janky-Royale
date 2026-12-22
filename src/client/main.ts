@@ -557,6 +557,7 @@ function showTitle(error = ''): void {
     setMusicPage('home');
     void fetchStatus(); // 어드민이 곡을 바꿨으면 회원도 새로고침 없이 (RC-051)
     showHome(overlay, {
+      play: (x) => sound.play(x),
       onStart: () => startPlay(me.nickname, authToken(), () => showTitle()),
       onLogout: () => showTitle(),
       onChangePassword: () => showAuthScreen(overlay, 'reset-pw', () => showTitle()),

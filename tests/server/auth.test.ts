@@ -13,10 +13,10 @@ class FakeMailer implements Mailer {
   }
 }
 
-function setup() {
+function setup(opts: { random?: () => number } = {}) {
   let now = 1_000_000;
   const mail = new FakeMailer();
-  const auth = new AuthService(new JsonAccountStore(null), mail, { showDevCode: false, now: () => now });
+  const auth = new AuthService(new JsonAccountStore(null), mail, { showDevCode: false, now: () => now, ...opts });
   const tick = (sec: number) => (now += sec * 1000);
   /** 인증번호 받기 → 확인까지 */
   const verify = async (email: string, purpose: CodePurpose) => {
@@ -113,21 +113,41 @@ describe('회원 기능', () => {
     expect(r.ok && /^[0-9]{6}$/.test(r.devCode ?? '')).toBe(true);
   });
 
-  it('상점: 코인이 모자라면 못 사고, 사면 코인이 빠지며, 가진 스킨만 장착할 수 있다', async () => {
-    const { auth, signup } = setup();
+  it('랜덤 상자: 코인이 모자라면 못 열고, 열면 스킨을 얻고, 중복이면 코인을 일부 돌려받는다', async () => {
+    const rolls: number[] = [];
+    const { auth, signup } = setup({ random: () => rolls.shift()! });
     const r = await signup();
     if (!r.ok) throw new Error(r.error);
     const acc = auth.accountFor(r.token)!;
     expect(r.profile).toMatchObject({ coins: 0, skins: ['basic'], skin: 'basic' });
-    expect(auth.buySkin(r.token, 'hoodie')).toMatchObject({ ok: false });
-    expect(auth.equipSkin(r.token, 'hoodie')).toMatchObject({ ok: false });
-    expect(auth.grantCoins(acc.id, 200)).toBe(200);
-    const b = auth.buySkin(r.token, 'hoodie');
-    expect(b).toMatchObject({ ok: true, profile: { coins: 50, skins: ['basic', 'hoodie'] } });
-    expect(auth.buySkin(r.token, 'hoodie')).toMatchObject({ ok: false, error: '이미 가진 스킨입니다' });
-    expect(auth.buySkin(r.token, 'nope')).toMatchObject({ ok: false });
-    expect(auth.equipSkin(r.token, 'hoodie')).toMatchObject({ ok: true, profile: { skin: 'hoodie' } });
-    expect(auth.buySkin('f'.repeat(64), 'shirt')).toMatchObject({ ok: false, error: '로그인이 필요합니다' });
+    expect(auth.openBox(r.token, 300)).toMatchObject({ ok: false });
+    expect(auth.openBox('f'.repeat(64), 300)).toMatchObject({ ok: false, error: '로그인이 필요합니다' });
+    auth.grantCoins(acc.id, 700);
+    expect(auth.openBox(r.token, 10)).toMatchObject({ ok: false, error: expect.stringContaining('값이 바뀌었습니다') });
+    expect(acc.coins).toBe(700);
+    rolls.push(0, 0); // 일반 등급의 첫 스킨
+    const first = auth.openBox(r.token, 300);
+    if (!first.ok) throw new Error(first.error);
+    expect(first).toMatchObject({ duplicate: false, refund: 0, profile: { coins: 400, skins: ['basic', first.skin], skin: 'basic' } });
+    rolls.push(0, 0);
+    expect(auth.openBox(r.token, 300)).toMatchObject({ ok: true, skin: first.skin, duplicate: true, refund: 100, profile: { coins: 200, skins: ['basic', first.skin] } });
+    expect(auth.openBox(r.token, 300)).toMatchObject({ ok: false, error: expect.stringContaining('100 더 필요') });
+    expect(auth.equipSkin(r.token, 'ghillie')).toMatchObject({ ok: false });
+    expect(auth.equipSkin(r.token, first.skin)).toMatchObject({ ok: true, profile: { skin: first.skin } });
+  });
+
+  it('랜덤 상자: 다 모으면 더 못 연다 (코인만 쓰지 않게)', async () => {
+    const { auth, signup } = setup();
+    const r = await signup();
+    if (!r.ok) throw new Error(r.error);
+    const acc = auth.accountFor(r.token)!;
+    auth.grantCoins(acc.id, 1_000_000);
+    let n = 0;
+    while (n < 3000 && auth.openBox(r.token, 300).ok) n++;
+    expect(acc.skins).toHaveLength(10);
+    const left = acc.coins;
+    expect(auth.openBox(r.token, 300)).toMatchObject({ ok: false, error: '상자에서 나오는 스킨을 모두 모았습니다' });
+    expect(acc.coins).toBe(left);
   });
 });
 

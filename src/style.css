@@ -395,8 +395,39 @@ button.primary.shop-btn { background: linear-gradient(180deg, #7ad3ff, #3a8dff);
 .skin-card img { position: absolute; inset: 0 0 26px; width: 100%; height: calc(100% - 26px); object-fit: contain; object-position: center bottom; pointer-events: none; }
 .sk-name { position: absolute; left: 0; right: 0; bottom: 0; padding: 5px 4px; font-weight: 700; font-size: 13px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: rgba(8,10,14,.8); border-top: 2px solid var(--rc, #8a96a3); }
 .sk-state { position: absolute; top: 6px; right: 6px; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: rgba(0,0,0,.6); }
-.sk-state.price { color: #ffd166; }
-.sk-state.price.short { color: #ff9a9a; }
+.skin-card.locked img { filter: grayscale(.85) brightness(.55); }
+.skin-card.locked .sk-name { color: #9aa8b5; }
+/* 랜덤 상자 (RC-171) */
+.shop { position: relative; }
+.shop-right { display: flex; flex-direction: column; min-width: 0; min-height: 0; gap: 10px; }
+.shop-right .shop-grid { flex: 1; min-height: 0; }
+.shop-box { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-radius: 6px; background: linear-gradient(90deg, rgba(110,84,20,.55), rgba(16,19,24,.85)); border: 1px solid rgba(255,209,102,.35); }
+.box-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.box-text b { font-size: 17px; }
+.box-text small { color: #d9c48c; font-size: 12px; }
+.shop-box .primary { font-size: 15px; padding: 8px 16px; white-space: nowrap; }
+.box-art { position: relative; flex: none; width: 40px; height: 32px; border-radius: 3px; background: #c98a3a; border: 3px solid #1b140c; box-shadow: inset 0 -8px 0 #a86f2b; }
+.box-art::before { content: ''; position: absolute; left: -5px; right: -5px; top: -8px; height: 11px; background: #e0a54f; border: 3px solid #1b140c; border-radius: 3px; transition: transform .25s ease-out; }
+.box-art::after { content: '?'; position: absolute; inset: 6px 0 0; text-align: center; font-weight: 900; font-size: 16px; line-height: 20px; color: #1b140c; }
+.box-stage { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(8,10,14,.88); border-radius: 8px; }
+.box-stage[hidden] { display: none; }
+.box-art.big { transform: scale(2.6); margin: 40px; animation: box-shake .28s linear infinite; }
+.box-stage.open .box-art.big { display: none; }
+.box-prize { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.box-stage.open .box-prize { animation: box-pop .35s cubic-bezier(.2,1.6,.4,1); }
+.box-prize img { height: min(46vh, 340px); max-width: 80%; object-fit: contain; filter: drop-shadow(0 0 22px var(--rc)); }
+.box-prize h3 { margin: 2px 0; font-size: 24px; }
+.box-note { margin: 0 0 12px; color: #e8edf1; }
+/* 휴대폰 세로: 칸이 좁아 버튼을 아랫줄로 */
+@media (orientation: portrait) and (max-width: 700px) {
+  .shop-box { flex-wrap: wrap; gap: 8px; padding: 10px 8px 8px; }
+  .box-text b { font-size: 14px; }
+  .box-text small { font-size: 11px; }
+  .shop-box .primary { order: 3; flex: 1 1 100%; font-size: 13px; padding: 8px 4px; }
+}
+@keyframes box-shake { 0%, 100% { transform: scale(2.6) rotate(-5deg); } 50% { transform: scale(2.7) rotate(5deg); } }
+@keyframes box-pop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .box-art.big, .box-stage.open .box-prize { animation: none; } }
 .sk-state.on { background: #6fdc8c; color: #062b12; }
 .r-common { --rc: #8a96a3; } .r-rare { --rc: #4c9dff; } .r-epic { --rc: #b06cff; } .r-legendary { --rc: #ffc531; }
 .pv-rarity { color: var(--rc); }

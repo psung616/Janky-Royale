@@ -80,13 +80,24 @@ export function patchProfile(patch: Partial<AccountProfile>): void {
   if (p) localStorage.setItem(PROFILE_KEY, JSON.stringify({ ...p, ...patch }));
 }
 
-/** 상점: 스킨 구매·장착. 성공하면 새 프로필을 저장하고 돌려준다 */
-export async function shopAction(action: 'buy' | 'equip', skin: string): Promise<{ ok: true; profile: AccountProfile } | { ok: false; error: string }> {
-  const r = await api(action, { skin }, 'shop');
+/** 상점: 스킨 장착. 성공하면 새 프로필을 저장하고 돌려준다 */
+export async function equipSkin(skin: string): Promise<{ ok: true; profile: AccountProfile } | { ok: false; error: string }> {
+  const r = await api('equip', { skin }, 'shop');
   if (!r.ok) return r;
   const profile = r.profile as AccountProfile;
   localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
   return { ok: true, profile };
+}
+
+/** 랜덤 상자 열기 (RC-171): 결과는 서버가 정한다. price = 화면에 보인 값(서버 값과 다르면 서버가 거절) */
+export async function openBox(price: number): Promise<{ ok: true; profile: AccountProfile; skin: string; duplicate: boolean; refund: number } | { ok: false; error: string }> {
+  const token = authToken();
+  const r = await api('box', { price }, 'shop');
+  if (!r.ok) return r;
+  const profile = r.profile as AccountProfile;
+  // 기다리는 사이 로그아웃했으면 저장하지 않는다
+  if (authToken() === token) localStorage.setItem(PROFILE_KEY, JSON.stringify(profile));
+  return { ok: true, profile, skin: String(r.skin), duplicate: r.duplicate === true, refund: Number(r.refund) || 0 };
 }
 
 export async function logout(): Promise<void> {

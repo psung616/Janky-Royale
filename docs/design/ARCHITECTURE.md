@@ -65,9 +65,9 @@ src/client/      브라우저   (src/core/music_catalog.ts = 배경음악 목록
   touch.ts       모바일 터치 조작: 조이스틱·시점 끌기·버튼 (버튼 → Input.press 로 키보드와 같은 길)
   splash.ts      첫 화면 배경: public/images/splash_battle.webp 를 꽉 차게 + 천천히 줌·섬광(FLASH_SPOTS)·먼지 효과. 타이틀·대기실 배경, 경기 중엔 멈춤
   settings.ts    감도 설정(마우스·터치 배율, localStorage)과 슬라이더 UI
-  auth.ts        회원 화면(전체 화면: 로그인·가입·아이디 찾기·비밀번호 찾기), 토큰·프로필 localStorage, shopAction
+  auth.ts        회원 화면(전체 화면: 로그인·가입·아이디 찾기·비밀번호 찾기), 토큰·프로필 localStorage, equipSkin·openBox
   home.ts        회원 메인 화면(전체 화면): 왼쪽 사이드바(위아래 끝까지: GAME START·상점·설정·내 계정) + 그 오른쪽 맨 위 가로 막대(왼쪽 게임 이름) + 아래 탭 칸
-  shop.ts        상점 칸(mountShop → 정리 함수): 3D 미리보기(Humanoid + 별도 WebGL, 정리 때 dispose)·캐릭터 카드(skinThumbs: 화면 밖 렌더러로 한 번 찍은 그림)·구매/장착, coinText·earnHelp
+  shop.ts        상점 칸(mountShop → 정리 함수): 3D 미리보기(Humanoid + 별도 WebGL, 정리 때 dispose)·캐릭터 카드(skinThumbs: 화면 밖 렌더러로 한 번 찍은 그림)·랜덤 상자 열기(RC-171 — 결과는 서버 `/api/shop/box`, 확률 계산은 `core/economy.ts` boxOdds 를 서버와 같이)·장착, coinText·earnHelp
   platform.ts    접속 환경 판별(웹/앱 = display-mode, PC/모바일 = pointer), 서비스 워커 등록, 모바일 전체 화면
 src/admin/       어드민 화면(admin.html, three.js 없음): main.ts(로그인·탭·저장 막대) · editor.ts(JSON → 입력칸) · schema.ts(이름·범위) ·
                  brain_tab.ts(두뇌 손잡이·예상 행동) · brain_graph.ts(MLP 노드 그래프, 캔버스 — RC-038) · training_tab.ts(봇 유형·학습, RC-039) · users_tab.ts(회원·기록·비밀번호 초기화, RC-040) · overview_tab.ts · state.ts · dom.ts · admin.css

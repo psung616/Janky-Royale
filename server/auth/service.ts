@@ -22,6 +22,7 @@ import {
   type MatchRecord,
 } from '../../src/core/account.ts';
 import { DATA, type EconomyConfig } from '../../src/core/data.ts';
+import { boxOdds, boxRefund, drawBox } from '../../src/core/economy.ts';
 import type { Mailer } from './mailer.ts';
 import type { Account, AccountStore, MatchInfo, MatchResultRow, StoreInfo } from './store.ts';
 
@@ -141,6 +142,8 @@ export interface UserDetail extends UserSummary {
 export interface AuthOptions {
   /** 실제 메일이 없을 때 인증번호를 응답에 실어 화면에 보여 줄지 (개발용. 배포에서는 false) */
   showDevCode: boolean;
+  /** 0 이상 1 미만 난수 (랜덤 상자 — 테스트에서 바꿈) */
+  random?: () => number;
   /** 지금 경제 설정 (어드민이 바꾼 가입 코인 등). 스킨 목록·가격은 화면과 맞춰야 해서 배포된 값(DATA) 그대로 */
   economy?: () => EconomyConfig;
   now?: () => number;
@@ -150,6 +153,7 @@ export class AuthService {
   private readonly store: AccountStore;
   private readonly mailer: Mailer;
   private readonly showDevCode: boolean;
+  private readonly random: () => number;
   private readonly economy: () => EconomyConfig;
   private readonly now: () => number;
   private readonly codes = new Map<string, PendingCode>();
@@ -161,6 +165,7 @@ export class AuthService {
     this.store = store;
     this.mailer = mailer;
     this.showDevCode = opts.showDevCode;
+    this.random = opts.random ?? (() => randomInt(2 ** 40) / 2 ** 40);
     this.economy = opts.economy ?? (() => DATA.economy);
     this.now = opts.now ?? Date.now;
   }
@@ -314,18 +319,27 @@ export class AuthService {
   }
 
   // ---- 상점 (RC-021) ----
-  /** 스킨 구매: 값은 서버의 data/economy.json 기준 (클라이언트가 보낸 값은 믿지 않는다) */
-  buySkin(token: string, skinId: string): AuthResult<{ profile: AccountProfile }> {
+  /**
+   * 랜덤 상자 열기 (RC-171, D-025): 값·확률·결과 모두 서버가 정한다. 이미 가진 것이면 코인 일부를 돌려준다.
+   * seenPrice = 화면에 보인 값 — 값이 바뀐 뒤 옛 화면에서 누르면 모르게 더 내지 않도록 거절만 한다.
+   * 난수는 암호용(node:crypto) — 경기 규칙의 시드 난수와 무관
+   */
+  openBox(token: string, seenPrice: unknown): AuthResult<{ profile: AccountProfile; skin: string; duplicate: boolean; refund: number }> {
     const a = this.accountFor(token);
     if (!a) return { ok: false, error: '로그인이 필요합니다' };
-    const def = DATA.economy.skins[skinId];
-    if (!def) return { ok: false, error: '없는 스킨입니다' };
-    if (ownedSkins(a).includes(skinId)) return { ok: false, error: '이미 가진 스킨입니다' };
-    const cur = DATA.economy.currency.name;
-    if (a.coins < def.price) return { ok: false, error: `${cur}이 모자랍니다 (${def.price - a.coins} 더 필요)` };
-    if (!this.store.buySkin(a.id, skinId, def.price)) return { ok: false, error: '구매하지 못했습니다' };
-    console.log(`[shop] 구매: ${a.loginId} → ${def.name} (${def.price}), 잔액 ${a.coins}`);
-    return { ok: true, profile: profileOf(a) };
+    const eco = DATA.economy;
+    const cur = eco.currency.name;
+    const price = eco.box.price;
+    if (seenPrice !== price) return { ok: false, error: '상자 값이 바뀌었습니다. 새로고침해 주세요' };
+    const owned = ownedSkins(a);
+    if (boxOdds(eco).every((r) => r.skins.every((id) => owned.includes(id)))) return { ok: false, error: '상자에서 나오는 스킨을 모두 모았습니다' };
+    if (a.coins < price) return { ok: false, error: `${cur}이 모자랍니다 (${price - a.coins} 더 필요)` };
+    const skin = drawBox(eco, this.random(), this.random());
+    const refund = boxRefund(eco);
+    const got = this.store.openBox(a.id, skin, price, refund);
+    if (!got) return { ok: false, error: '상자를 열지 못했습니다' };
+    console.log(`[shop] 상자: ${a.loginId} → ${eco.skins[skin]!.name}${got.duplicate ? ` (중복, ${refund} 돌려줌)` : ''}, 잔액 ${a.coins}`);
+    return { ok: true, profile: profileOf(a), skin, duplicate: got.duplicate, refund: got.duplicate ? refund : 0 };
   }
 
   equipSkin(token: string, skinId: string): AuthResult<{ profile: AccountProfile }> {

@@ -22,7 +22,7 @@ describe('PgAccountStore (RC-041)', () => {
     s1.create(newAccount(2));
     s1.recordMatch(a.id, match);
     s1.addCoins(a.id, 50);
-    s1.buySkin(a.id, 'red', 20);
+    s1.openBox(a.id, 'red', 20, 5);
     s1.touchLogin(a.id, 7000);
     s1.addSession({ hash: 'h1', accountId: a.id, expires: Date.now() + 60_000 });
     s1.addSession({ hash: 'h2', accountId: a.id, expires: Date.now() + 60_000 });
@@ -214,7 +214,9 @@ describe('경기·누계·코인 원장 표 (RC-063, 마이그레이션 003·004
       ],
     );
     expect(balances.get(a.id)).toBe(130);
-    expect(store.buySkin(a.id, 'navy', 100)).toBe(true);
+    expect(store.openBox(a.id, 'navy', 60, 20)).toEqual({ duplicate: false });
+    expect(store.openBox(a.id, 'navy', 60, 20)).toEqual({ duplicate: true });
+    expect(store.openBox(a.id, 'navy', 60, 20)).toBeNull();
     await store.close();
     const m = (await db.query<Record<string, unknown>>('select * from jr_matches')).rows;
     expect(m).toHaveLength(1);
@@ -225,9 +227,10 @@ describe('경기·누계·코인 원장 표 (RC-063, 마이그레이션 003·004
     expect(coins).toEqual([
       { account_id: a.id, delta: 10, balance_after: 10, reason: 'signup_bonus', ref_type: null, ref_id: null, meta: {} },
       { account_id: a.id, delta: 120, balance_after: 130, reason: 'match_reward', ref_type: 'match', ref_id: String(m[0]!.id), meta: { participation: 20, kills: 50, placement: 50 } },
-      { account_id: a.id, delta: -100, balance_after: 30, reason: 'skin_purchase', ref_type: 'skin', ref_id: 'navy', meta: {} },
+      { account_id: a.id, delta: -60, balance_after: 70, reason: 'skin_purchase', ref_type: 'skin', ref_id: 'navy', meta: { box: true, price: 60 } },
+      { account_id: a.id, delta: -40, balance_after: 30, reason: 'skin_purchase', ref_type: 'skin', ref_id: 'navy', meta: { box: true, price: 60, duplicate: true, refund: 20 } },
     ]);
-    expect((await db.query('select account_id, skin_id, source, price_coins from jr_account_skins')).rows).toEqual([{ account_id: a.id, skin_id: 'navy', source: 'purchase', price_coins: 100 }]);
+    expect((await db.query('select account_id, skin_id, source, price_coins from jr_account_skins')).rows).toEqual([{ account_id: a.id, skin_id: 'navy', source: 'purchase', price_coins: 60 }]);
     const st = (await db.query('select account_id, games, wins, kills from jr_account_stats order by account_id')).rows;
     expect(st).toEqual([{ account_id: a.id, games: 1, wins: 1, kills: 4 }, { account_id: b.id, games: 1, wins: 0, kills: 0 }]);
     await db.close();

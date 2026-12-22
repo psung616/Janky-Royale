@@ -7,7 +7,7 @@
  *   POST login  {id, password}              id = 아이디 또는 이메일 → {token, profile}
  *   GET  me     (Authorization: Bearer 토큰) → {profile}
  *   POST logout (Authorization: Bearer 토큰)
- * 상점(/api/shop/, 토큰 필요): POST buy {skin} · POST equip {skin} → {profile}
+ * 상점(/api/shop/, 토큰 필요): POST box {price: 화면에 보인 값} → {profile, skin, duplicate, refund} · POST equip {skin} → {profile}
  * 토큰은 헤더로만 주고받는다(쿠키 없음 → 다른 사이트가 대신 요청을 보내는 공격에 안전).
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -58,11 +58,16 @@ export async function handleAuthRequest(auth: AuthService, req: IncomingMessage,
   if (path.startsWith('/api/shop/')) {
     const action = path.slice('/api/shop/'.length);
     const b = req.method === 'POST' ? await readJson(req) : null;
-    if (!b || (action !== 'buy' && action !== 'equip')) {
+    // 골라 사기는 없어짐 (RC-171) — 옛 화면을 열어 둔 사람에게
+    if (action === 'buy') {
+      send(res, 400, { ok: false, error: '상점이 랜덤 상자로 바뀌었습니다. 새로고침해 주세요' });
+      return true;
+    }
+    if (!b || (action !== 'box' && action !== 'equip')) {
       send(res, 400, { ok: false, error: '잘못된 요청입니다' });
       return true;
     }
-    const out = action === 'buy' ? auth.buySkin(bearer(req), str(b.skin, 32)) : auth.equipSkin(bearer(req), str(b.skin, 32));
+    const out = action === 'box' ? auth.openBox(bearer(req), b.price) : auth.equipSkin(bearer(req), str(b.skin, 32));
     send(res, out.ok ? 200 : 400, out);
     return true;
   }

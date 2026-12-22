@@ -286,6 +286,7 @@ export type TopKind = (typeof TOP_KINDS)[number];
 export type BottomKind = (typeof BOTTOM_KINDS)[number];
 export type HairKind = (typeof HAIR_KINDS)[number];
 export type SkinRarity = 'common' | 'rare' | 'epic' | 'legendary';
+export const RARITIES: readonly SkinRarity[] = ['common', 'rare', 'epic', 'legendary'];
 
 /**
  * 스킨(캐릭터 옷차림, RC-023): 몸·머리·상의·하의·신발·모자·소품. 색이 null 이면 판마다 정해지는 색.
@@ -293,7 +294,6 @@ export type SkinRarity = 'common' | 'rare' | 'epic' | 'legendary';
  */
 export interface SkinDef {
   name: string;
-  price: number;
   rarity: SkinRarity;
   desc: string;
   body: 'male' | 'female';
@@ -339,6 +339,9 @@ export interface EconomyConfig {
     /** 순위가 top 이내면 coins (위에서부터 처음 맞는 것 하나) */
     placementBonus: { top: number; coins: number }[];
   };
+  /** 상점 랜덤 상자 (RC-171, D-025): 값 · 이미 가진 것이 나오면 돌려주는 비율 · 등급별 무게(합이 100 이 아니어도 됨) */
+  box: { price: number; refundShare: number; odds: Record<SkinRarity, number> };
+  /** 모두가 가지고 시작하는 스킨 (상자에서 안 나옴) */
   defaultSkin: string;
   skins: Record<string, SkinDef>;
 }
@@ -503,13 +506,15 @@ export function validateData(d: GameData): string[] {
   const eco = d.economy;
   const def = eco.skins[eco.defaultSkin];
   if (!def) errors.push(`economy.defaultSkin ${eco.defaultSkin} 없음`);
-  else if (def.price !== 0) errors.push('기본 스킨은 무료여야 함');
+  const box = eco.box;
+  if (!box || !Number.isInteger(box.price) || box.price < 1 || box.price > 100000) errors.push('economy.box.price: 1~100000 정수');
+  if (!box || !(box.refundShare >= 0 && box.refundShare <= 1)) errors.push('economy.box.refundShare: 0~1');
+  if (!box?.odds || RARITIES.some((r) => !(box.odds[r] >= 0 && box.odds[r] <= 1000))) errors.push('economy.box.odds: 등급마다 0~1000');
+  else if (!Object.entries(eco.skins).some(([id, s]) => id !== eco.defaultSkin && box.odds[s.rarity] > 0)) errors.push('economy.box.odds: 나올 수 있는 스킨이 없음');
   const hex = /^#[0-9a-f]{6}$/i;
   for (const [id, s] of Object.entries(eco.skins)) {
     if (!/^[a-z][a-z0-9_]*$/.test(id)) errors.push(`skin ${id}: id 는 영문 소문자`);
-    if (!Number.isInteger(s.price) || s.price < 0) errors.push(`skin ${id}: 가격 오류`);
-    // 모두 기본 캐릭터로 시작한다(사용자 결정) → 기본 말고는 공짜 스킨이 없어야 한다
-    if (id !== eco.defaultSkin && s.price === 0) errors.push(`skin ${id}: 기본 스킨 말고는 가격이 있어야 함`);
+    if (!RARITIES.includes(s.rarity)) errors.push(`skin ${id}: 등급 ${s.rarity} 모름`);
     if (!HAT_KINDS.includes(s.hat)) errors.push(`skin ${id}: 모자 ${s.hat} 모름`);
     if (!TOP_KINDS.includes(s.top)) errors.push(`skin ${id}: 상의 ${s.top} 모름`);
     if (!BOTTOM_KINDS.includes(s.bottom)) errors.push(`skin ${id}: 하의 ${s.bottom} 모름`);

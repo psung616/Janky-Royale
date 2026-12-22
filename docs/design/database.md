@@ -307,7 +307,7 @@ erDiagram
 | `account_id` | `bigint` | — | | PK①, FK → `jr_accounts` on delete cascade |
 | `skin_id` | `text` | — | | PK②. `data/economy.json` 의 id — FK 없음(원칙 5) |
 | `source` | `text` | — | | `ck_jr_account_skins__source` (`purchase`·`default`·`admin`·`event`·`migration` — 004 에서 옮긴 것, 값을 모름) |
-| `price_coins` | `integer` | ⭕ | | 산 값 |
+| `price_coins` | `integer` | ⭕ | | 산 값 (RC-171 부터 상자 값 — `source` 는 그대로 `purchase`) |
 | `acquired_at` | `timestamptz` | — | `now()` | |
 | `meta` | `jsonb` | — | `'{}'` | |
 
@@ -326,7 +326,7 @@ erDiagram
 | `created_at` | `timestamptz` | — | `now()` | |
 | `meta` | `jsonb` | — | `'{}'` | 보상 내역(참가·처치·순위) 등 |
 
-인덱스: `ix_jr_coin_transactions__account_id_created_at`. 규칙: UPDATE·DELETE 하지 않는다. `jr_accounts.coins` 와 같은 트랜잭션에서 쓴다.
+인덱스: `ix_jr_coin_transactions__account_id_created_at`. 랜덤 상자(RC-171)는 한 번에 한 줄 — `reason = 'skin_purchase'`, `ref_id` = 나온 스킨, `delta` = −값 + 돌려받은 것, `meta` = `{box, price, duplicate?, refund?}`. 규칙: UPDATE·DELETE 하지 않는다. `jr_accounts.coins` 와 같은 트랜잭션에서 쓴다.
 옮길 때(§5 3단계) 지금 잔액은 `reason = 'migration'` 한 줄로 넣는다(관리자가 바꾼 것과 구분).
 
 ### 4.10 `jr_admin_audit_logs` — 관리자 기록 📐 (쌓기만)

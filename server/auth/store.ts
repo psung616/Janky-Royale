@@ -106,8 +106,8 @@ export interface AccountStore {
   addCoins(id: number, delta: number, ref?: CoinRef): number;
   /** 경기 한 판을 기록할 번호를 받는다 (DB 면 jr_matches·jr_match_results 로, RC-063) */
   recordMatchSet(info: MatchInfo, results: MatchResultRow[]): number;
-  /** 코인을 price 만큼 내고 스킨을 얻는다. 잔액이 모자라거나 이미 있으면 false */
-  buySkin(id: number, skin: string, price: number): boolean;
+  /** 랜덤 상자 (RC-171): price 를 내고 skin 을 얻는다. 이미 있으면 refund 를 돌려받는다. 잔액이 모자라면 null */
+  openBox(id: number, skin: string, price: number, refund: number): { duplicate: boolean } | null;
   setSkin(id: number, skin: string): void;
   addSession(s: Session): void;
   session(hash: string): Session | undefined;
@@ -244,16 +244,19 @@ export abstract class MemoryAccountStore implements AccountStore {
     this.ledger({ type: 'match', key, info, results });
     return key;
   }
-  buySkin(id: number, skin: string, price: number): boolean {
+  openBox(id: number, skin: string, price: number, refund: number): { duplicate: boolean } | null {
     const a = this.byId(id);
-    if (!a || a.skins.includes(skin) || a.coins < price) return false;
-    a.coins -= price;
-    a.skins.push(skin);
+    if (!a || a.coins < price) return null;
+    const duplicate = a.skins.includes(skin);
+    const delta = -price + (duplicate ? refund : 0);
+    a.coins += delta;
+    if (!duplicate) a.skins.push(skin);
     this.accountChanged(a);
     const at = Date.now();
-    if (price > 0) this.ledger({ type: 'coin', accountId: id, delta: -price, balanceAfter: a.coins, reason: 'skin_purchase', refType: 'skin', refId: skin, at });
-    this.ledger({ type: 'skin', accountId: id, skinId: skin, price, at });
-    return true;
+    // 원장은 한 줄로(값 − 돌려받은 것) — 무슨 일이었는지는 meta 에 (이유 목록을 늘리지 않아 DB 표는 그대로)
+    if (delta !== 0) this.ledger({ type: 'coin', accountId: id, delta, balanceAfter: a.coins, reason: 'skin_purchase', refType: 'skin', refId: skin, meta: { box: true, price, ...(duplicate ? { duplicate: true, refund } : {}) }, at });
+    if (!duplicate) this.ledger({ type: 'skin', accountId: id, skinId: skin, price, at });
+    return { duplicate };
   }
   setSkin(id: number, skin: string): void {
     const a = this.byId(id);
