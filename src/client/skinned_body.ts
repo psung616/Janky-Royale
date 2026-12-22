@@ -12,7 +12,7 @@ import { hullGeometry, skinnedHullGeometry } from './outline.ts';
 import type { SkinDef } from '../core/data.ts';
 import { clothedGeometry, clothedMaterial } from './clothes.ts';
 import { Hands, handShapes, type HandState } from './hands.ts';
-import { faceIndex, FACES, headGeometry, headMaterial, type FaceLook } from './faces.ts';
+import { faceIndex, FACES, headGeometry, headMaterial, withHair, type FaceLook, type HairLook } from './faces.ts';
 
 /** 새 몸을 쓰는가 — 화질 탭 '캐릭터 모델'(기본 새 몸) 또는 주소 `?newbody`·`?oldbody`. settings.ts 가 페이지를 열 때 정한다(G2a) */
 let newBody = false;
@@ -200,10 +200,10 @@ export class SkinnedBody {
   private readonly outfit: SkinDef;
   private readonly kind: BodyKind;
 
-  constructor(tpl: Template, j: BodyJoints, colors: BodyColors, def: SkinDef, id: number, face?: number) {
+  constructor(tpl: Template, j: BodyJoints, colors: BodyColors, def: SkinDef, id: number, face?: number, hair?: HairLook) {
     this.j = j;
     this.kind = def.body;
-    this.look = FACES[def.body][face ?? faceIndex(id, def)]!;
+    this.look = withHair(FACES[def.body][face ?? faceIndex(id, def)]!, hair);
     this.outfit = def;
     this.group = tpl.clone(tpl.scene);
     this.group.name = 'newbody';

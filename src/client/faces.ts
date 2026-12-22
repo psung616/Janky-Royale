@@ -10,7 +10,7 @@ import type { SkinDef } from '../core/data.ts';
 import type { BodyKind } from './skinned_body.ts';
 import { lambert } from './toon.ts';
 
-export type HairStyle = 'swept' | 'spiky' | 'curly' | 'buzz' | 'part' | 'mohawk' | 'bob' | 'pony' | 'long' | 'bun' | 'pixie';
+export type HairStyle = 'bald' | 'swept' | 'spiky' | 'curly' | 'buzz' | 'part' | 'mohawk' | 'bob' | 'pony' | 'long' | 'bun' | 'pixie';
 export type Mouth = 'smile' | 'smirk' | 'flat' | 'frown' | 'grin' | 'open';
 interface Eye { w: number; h: number; open: number; tilt: number }
 /** y 눈에서 높이 · t 굵기 · a 기울기(+ = 화난) · arc 둥글기 · lift 한쪽만 올림 */
@@ -39,6 +39,13 @@ export const FACES: Record<BodyKind, readonly FaceLook[]> = {
     { hair: 'pixie', hairColor: '#d8dde6', iris: '#5aa0a8', irisDark: '#22525a', browColor: '#8a90a0', mouth: 'flat', lip: '#a84a50', lash: true, mole: true, brow: { t: 0.0042, a: 0.2, y: 0.021 }, eye: { open: 0.72, tilt: 0.08 } },
   ],
 };
+/** 머리 하나 = 모양 + 색 (눈썹·수염은 얼굴 것) */
+export type HairLook = Pick<FaceLook, 'hair' | 'hairColor'>;
+/** 빡빡머리 — 회원·게스트가 처음 갖는 머리 (사용자 결정 2026-12-22) */
+export const BALD: HairLook = { hair: 'bald', hairColor: '#000000' };
+/** 얼굴에 다른 머리를 씌운다 (어느 얼굴에나 어느 머리든 — 모양은 그 두상에서 만들어 맞는다) */
+export const withHair = (face: FaceLook, hair?: HairLook): FaceLook => (hair ? { ...face, hair: hair.hair, hairColor: hair.hairColor } : face);
+
 /** 산 스킨은 얼굴이 정해져 있다 (상점에서 본 그대로 — 목록 번호). 기본 스킨은 참가 번호마다 다르게 */
 const SKIN_FACE: Partial<Record<SkinDef['top'], number>> = { tank: 1, hoodie: 1, shirt: 4, jacket: 0, track: 0, puffer: 2, tactical: 3, coat: 5, ghillie: 1 };
 /** 용병 야전복 (셔츠와 넥타이와 top 이 같아 하네스로 구분) */
@@ -419,6 +426,7 @@ class Barber {
 }
 
 const CUTS: Record<HairStyle, (b: Barber, lod: number) => void> = {
+  bald() {}, // 머리카락 없음 — 몸 모델의 두상이 그대로 보인다
   buzz: (b) => b.scalp(0.004, 0.05, -0.05),
   swept(b) {
     b.scalp(0.012, 0.05);
@@ -467,7 +475,9 @@ const CUTS: Record<HairStyle, (b: Barber, lod: number) => void> = {
   },
   long(b) {
     b.scalp(0.016, 0.056, -0.05);
-    b.fall(74, 286, 15, 24, 0.23, 0.028, 0.012);
+    b.fall(74, 89, 15, 24, 0.23, 0.028, 0.012);
+    b.fall(104, 256, 15, 24, 0.23, 0.031, 0.05); // 뒤는 더 벌려 높은 깃(긴 코트) 밖으로
+    b.fall(271, 286, 15, 24, 0.23, 0.028, 0.012);
     for (const [a, l, dx] of [[8, 0.09, 0.85], [24, 0.1, 0.55], [-6, 0.09, -0.85], [-22, 0.1, -0.6]] as const) b.put(a, 47, [dx, -0.6, 0.35], l, 0.021, 0.01, [dx * 0.01, -0.04, -0.03], 1.02);
   },
   bun(b) {
@@ -484,6 +494,7 @@ const CUTS: Record<HairStyle, (b: Barber, lod: number) => void> = {
 };
 /** 헬멧을 썼을 때: 얇은 두피 + 헬멧 아래로 내려오는 머리만 (뾰족머리·만두머리가 헬멧을 뚫지 않게) */
 function underHelmet(b: Barber, style: HairStyle): void {
+  if (style === 'bald') return;
   b.scalp(0.001, 0.05, -0.05);
   if (style === 'bob') b.fall(84, 276, 16, 2, 0.085, 0.022, -0.012);
   if (style === 'long') b.fall(84, 276, 16, 2, 0.19, 0.025, 0.01);

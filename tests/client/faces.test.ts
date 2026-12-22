@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { DATA, type SkinDef } from '../../src/core/data.ts';
 import { CHARACTERS } from '../../src/core/characters.ts';
 import { playerLook } from '../../src/client/player_look.ts';
-import { faceIndex, FACES } from '../../src/client/faces.ts';
+import { BALD, faceIndex, FACES, withHair } from '../../src/client/faces.ts';
 import { Humanoid } from '../../src/client/humanoid.ts';
 import { bodiesReady, preloadBodies, setNewBody, type BodyKind } from '../../src/client/skinned_body.ts';
 
@@ -86,6 +86,34 @@ describe('새 몸 얼굴', () => {
         expect(hair, tag).toEqual(new Set([0, 1]));
       }
     }, 30000);
+
+  /** 머리 뽑기 준비: 어느 얼굴에나 어느 머리든 (빡빡머리 + 11종) */
+  for (const body of KINDS)
+    it(`${body === 'male' ? '남' : '여'} — 머리 12종을 바꿔 써도 멀쩡하고, 헬멧을 쓰면 납작하다`, () => {
+      const hairs = [BALD, ...FACES.male, ...FACES.female];
+      expect(new Set(hairs.map((h) => h.hair)).size).toBe(12);
+      for (const hair of hairs) for (const lod of [0, 1, 2] as const) {
+        const h = new Humanoid(0, 1, { ...basic, body }, 0, hair);
+        h.setLod(lod);
+        const tag = `${body} ${hair.hair} lod${lod}`;
+        const g = head(h).geometry;
+        expect(g.index!.count / 3, tag).toBeLessThan([4600, 1200, 600][lod]!);
+        for (const n of ['position', 'normal']) expect((g.getAttribute(n).array as Float32Array).every(Number.isFinite), `${tag} ${n}`).toBe(true);
+        expect((g.getAttribute('hair').array as Uint8Array).includes(1), tag).toBe(hair.hair !== 'bald');
+        h.setHelmet(null);
+        const flat = head(h).geometry;
+        flat.computeBoundingBox();
+        expect(flat.boundingBox!.max.y, `${tag} 헬멧`).toBeLessThan((body === 'male' ? 1.81 : 1.767) + 0.015);
+      }
+    }, 30000);
+
+  it('머리를 바꿔도 얼굴(눈썹·눈·입·수염)은 그대로다', () => {
+    const face = FACES.male[5]!;
+    const other = withHair(face, FACES.female[2]);
+    expect(other.hair).toBe('long');
+    expect({ ...other, hair: face.hair, hairColor: face.hairColor }).toEqual(face);
+    expect(withHair(face)).toBe(face);
+  });
 
   it('헬멧을 쓰면 머리카락이 납작해지고, 벗으면 돌아온다', () => {
     const top = (h: Humanoid) => { const g = head(h).geometry; g.computeBoundingBox(); return g.boundingBox!.max.y; };
