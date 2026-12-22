@@ -106,9 +106,25 @@ const _gm = new THREE.Matrix4();
 const PRONE_CHEST = 0.42;
 /** 의자에 앉았을 때 엉덩이 관절 높이(발 기준 m) — 로켓 의자 방석 0.5m 위 (vehicles.ts SEAT_Y) */
 const SIT_HIPS_Y = 0.6;
+const _gq = new THREE.Quaternion();
+const X_AXIS = new THREE.Vector3(1, 0, 0);
 const POLE = new THREE.Vector3(0, 0.25, 1);
+const CARRY_POLE_L = new THREE.Vector3(-0.8, 0.7, 0.45);
+const CARRY_POLE_R = new THREE.Vector3(0.8, 0.7, 0.45);
+const _pole = new THREE.Vector3();
 /** 총에서 손이 갈 곳 (총 좌표): 오른손 = 손잡이, 왼손 = 총열 아래 */
 export const GRIP = new THREE.Vector3(0, -0.1, -0.06);
+/** 앞에총: 총 자리(몸통 좌표)·방향 — 총구가 왼쪽 위로 비스듬히 (사용자가 고른 시안 RC-167) */
+const CARRY_POS = new THREE.Vector3(-0.02, 0.13, 0.24);
+const CARRY_Q = (() => {
+  const z = new THREE.Vector3(0.62, 0.78, 0.1).normalize();
+  const x = new THREE.Vector3(-0.5, 0.4, 0.75).cross(z).normalize();
+  return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(z, x), z));
+})();
+const AIM_POS = new THREE.Vector3(-0.1, gunY(0.36), 0.34);
+/** 총을 내미는 시간·내리는 시간(초) */
+const GUN_UP_SEC = 0.13;
+const GUN_DOWN_SEC = 0.35;
 export const FOREGRIP = new THREE.Vector3(0, -0.05, 0.19);
 export type HeldKind = 'gun' | 'melee' | 'fists' | null;
 
@@ -216,6 +232,12 @@ export class Humanoid {
   private breath = 0;
   /** 상점 미리보기용: 서 있을 때 총을 겨누지 않고 가슴 앞에 비스듬히 든다 */
   relaxed = false;
+  /** 총을 앞으로 내밀고 있나 (견착·조준·쏜 직후, RC-167) — 아니면 앞에총. world 가 정한다 */
+  gunUp = false;
+  /** 내민 정도 0 앞에총 ~ 1 겨눔 */
+  private gunUpW = 0;
+  /** 다 내민 총이 몸통에 대해 기운 각 (x 축) */
+  private gunTilt = 0;
   /** 이번 프레임에 무기를 겨눈 자세인가 (조준 각을 팔·총에도 입힌다) */
   private aiming = false;
 
@@ -373,6 +395,13 @@ export class Humanoid {
   /** 총구의 월드 위치 (총을 들고 있을 때만 out 을 바꾼다) */
   muzzleWorld(out: THREE.Vector3): void {
     if (this.held !== 'gun') return;
+    if (this.gunUpW < 0.9 && this.stance !== 2) {
+      // 앞에총에서 막 쏨: 총이 나가는 중이라, 다 내민 자리의 총구로 (안 그러면 궤적이 머리 옆에서 시작)
+      this.torso.updateWorldMatrix(true, false);
+      out.set(0, 0.02, 0.58).applyAxisAngle(X_AXIS, this.gunTilt).add(AIM_POS);
+      this.torso.localToWorld(out);
+      return;
+    }
     this.gun.updateWorldMatrix(true, false);
     this.gun.localToWorld(out.set(0, 0.02, 0.58));
   }
@@ -551,7 +580,7 @@ export class Humanoid {
     }
     this.hips.position.y = this.prevHipsY + (this.hips.position.y - this.prevHipsY) * k;
     this.wobble(dt, pose);
-    this.newBody?.setHands({ held: this.held, pose, speed: this.speed, fighting: this.attackT > 0 || this.guardHold > 0, handlebar: !!this.grip }, dt);
+    this.newBody?.setHands({ held: this.held, pose, speed: this.speed, gunUp: this.gunUpW > 0.3 || this.stance === 2, fighting: this.attackT > 0 || this.guardHold > 0, handlebar: !!this.grip }, dt);
     this.newBody?.update();
   }
 
@@ -672,11 +701,12 @@ export class Humanoid {
       AR.x = -2.7;
       AL.z = 0.25;
       AR.z = -0.25;
-      const sway = Math.sin(this.breath * 2) * 0.15;
-      L.x = sway;
-      R.x = -sway;
-      this.kneeL.rotation.x = 0.2;
-      this.kneeR.rotation.x = 0.2;
+      // 무릎을 많이 굽혀 매달린 느낌 (사용자 선택 RC-167)
+      const sway = Math.sin(this.breath * 2) * 0.12;
+      L.x = -0.95 + sway;
+      R.x = -0.76 - sway;
+      this.kneeL.rotation.x = 1.55;
+      this.kneeR.rotation.x = 1.4;
       return;
     }
     if (pose === 'ragdoll') {
@@ -840,8 +870,10 @@ export class Humanoid {
    * (three.js: rotation.x 가 - 이면 앞쪽이 위로 들린다)
    */
   private applyAim(look: number): void {
+    // 걷고 달리며 숙인 만큼은 총을 다시 든다 (안 그러면 달리며 쏠 때 총이 조준보다 16° 아래를 봄 — RC-167 검증)
+    this.gunTilt = -look * 0.6 - this.torso.rotation.x;
     const run = Math.max(0, Math.min(1, (this.speed - 5) / 3));
-    const follow = 1 - run * 0.7; // 전력 질주 중엔 조금만 따라간다
+    const follow = 1 - run * 0.7 * (1 - this.gunUpW); // 전력 질주 중엔 조금만 따라간다 (쏘는 중이면 그대로)
     const body = look * 0.4 * follow;
     const rest = look * 0.6 * follow;
     this.torso.rotation.x -= body;
@@ -849,13 +881,16 @@ export class Humanoid {
     if (this.aiming) {
       this.armR.rotation.x -= rest;
       this.armL.rotation.x -= rest;
-      this.gun.rotation.x -= rest;
+      // 총은 내민 만큼만 조준 각을 따라간다 (앞에총은 몸통을 따라감)
+      this.gun.quaternion.premultiply(_gq.setFromAxisAngle(X_AXIS, this.gunTilt * this.gunUpW));
       // 총을 겨눈 자세(서기·걷기): 두 손을 IK 로 손잡이·총열에 붙인다 — 팔 각도만 정하면 손이 총을 지나쳐
       // 허공을 잡은 것처럼 보였다 (2026-12-09 사용자 지적). 달리기·엎드리기 자세와 같은 방식
       if (this.held === 'gun') {
         this.gun.updateMatrix();
-        reach(this.armR, this.elbowR, _t.copy(GRIP).applyMatrix4(this.gun.matrix), POLE, ARM_A, ARM_B);
-        reach(this.armL, this.elbowL, _t.copy(FOREGRIP).applyMatrix4(this.gun.matrix), POLE, ARM_A, ARM_B);
+        // 앞에총일 땐 팔꿈치를 바깥 아래로 (겨눌 때 방향 그대로면 팔꿈치가 가슴 속으로 들어감)
+        const w = this.gunUpW;
+        reach(this.armR, this.elbowR, _t.copy(GRIP).applyMatrix4(this.gun.matrix), _pole.lerpVectors(CARRY_POLE_R, POLE, w), ARM_A, ARM_B);
+        reach(this.armL, this.elbowL, _t.copy(FOREGRIP).applyMatrix4(this.gun.matrix), _pole.lerpVectors(CARRY_POLE_L, POLE, w), ARM_A, ARM_B);
       }
     }
   }
@@ -933,8 +968,9 @@ export class Humanoid {
       }
       return;
     }
-    if (armed && (run >= 0.5 || (this.relaxed && sp <= 0.3))) {
-      // 총을 가슴 앞에 비스듬히(총구는 왼쪽 아래) 두 손으로 든 자세 — 달릴 때·상점 미리보기.
+    this.gunUpW = armed ? Math.max(0, Math.min(1, this.gunUpW + (this.gunUp ? dt / GUN_UP_SEC : -dt / GUN_DOWN_SEC))) : 0;
+    if (armed && this.relaxed && sp <= 0.3) {
+      // 총을 가슴 앞에 비스듬히(총구는 왼쪽 아래) 두 손으로 든 자세 — 상점 미리보기.
       // 총을 먼저 놓고 두 손을 IK 로 손잡이·총열에 맞춘다
       const bob = sp > 0.3 ? Math.abs(s) * 0.025 : Math.sin(this.breath * 1.8) * 0.004;
       this.gun.position.set(-0.07, gunY(0.2) + bob, 0.25);
@@ -944,19 +980,13 @@ export class Humanoid {
       reach(this.armL, this.elbowL, _t.copy(FOREGRIP).applyMatrix4(this.gun.matrix), POLE, ARM_A, ARM_B);
       return;
     }
-    if (armed && run < 0.5) {
-      // 총을 겨눈 자세: 오른팔 앞으로, 왼팔이 총열을 받친다
+    if (armed) {
+      // 앞에총 ↔ 겨눔 (RC-167): 총을 먼저 놓고, 두 손은 applyAim 이 IK 로 손잡이·총열에 붙인다
       this.aiming = true;
-      AR.x = -1.45;
-      AR.y = -0.15;
-      this.elbowR.rotation.x = -0.35;
-      AL.x = -1.35;
-      AL.z = -0.55;
-      this.elbowL.rotation.x = -0.5;
-      this.gun.position.set(-0.1, gunY(0.36), 0.34);
-      this.gun.rotation.set(0, 0, 0);
-      const bob = sp > 0.3 ? s * 0.02 : 0;
-      this.gun.position.y += bob;
+      const w = this.gunUpW * this.gunUpW * (3 - 2 * this.gunUpW);
+      this.gun.position.lerpVectors(CARRY_POS, AIM_POS, w);
+      this.gun.position.y += sp > 0.3 ? s * 0.02 : Math.sin(this.breath * 1.8) * 0.004 * (1 - w);
+      this.gun.quaternion.copy(CARRY_Q).slerp(_gq.identity(), w);
     } else {
       // 팔은 다리와 반대로 흔든다
       AL.x = s * amp * 0.9;
@@ -965,11 +995,6 @@ export class Humanoid {
       AR.z = -0.08;
       this.elbowL.rotation.x = -0.25 - run * 1.1;
       this.elbowR.rotation.x = -0.25 - run * 1.1;
-      if (armed) {
-        // 달릴 때는 총을 대각선으로 든다
-        this.gun.position.set(0, gunY(0.3), 0.22);
-        this.gun.rotation.set(0.5, 0.9, 0);
-      }
     }
   }
 }

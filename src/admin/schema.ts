@@ -76,6 +76,7 @@ const M: Record<string, FieldMeta> = {
   'match.player.launchAirControl': { label: '날아가는 동안 조작', unit: '×', min: 0, max: 1, step: 0.05, help: '폭발에 날아가는 중 걷는 입력 배율 (S3) — 1 이면 걸어서 날아가는 거리를 많이 줄일 수 있음. 화면 예측도 같은 값(재배포)' },
   'match.player.landProtectSec': { label: '착지 보호 시간', unit: '초', min: 0, max: 15, step: 0.5, help: '착지 뒤 다른 사람에게 받는 피해를 막음 — 쏘거나 휘두르면 바로 끝, 자기장 피해는 그대로 (RC-125). 0 이면 끔' },
   'match.player.pickupSec': { label: '줍는 시간', unit: '초', min: 0, max: 3, step: 0.05, help: '0 이면 바로 (RC-058)' },
+  'match.player.gunUpSec': { label: '쏜 뒤 총 내미는 시간', unit: '초', min: 0, max: 10, step: 0.1, help: '견착·조준 없이 쏘면 이 시간 동안 총을 앞으로 내밀고, 지나면 가슴 앞에 비스듬히(앞에총) 든다. 팔의 맞는 범위도 같이 바뀜 (RC-167)' },
   'match.player.aimModes.shoulderSpread': { label: '견착 탄 퍼짐 배율', unit: '배', min: 0, max: 1, step: 0.05, help: '우클릭을 누르고 있을 때 (RC-103). 1 = 그냥 쏘기와 같음' },
   'match.player.aimModes.adsSpread': { label: '조준 탄 퍼짐 배율', unit: '배', min: 0, max: 1, step: 0.05, help: '우클릭을 짧게 눌러 켠 조준(가늠쇠) (RC-103)' },
   'match.player.aimModes.shoulderMove': { label: '견착 이동 속도 배율', unit: '배', min: 0.2, max: 1, step: 0.05, help: '화면 예측도 같은 값 (RC-103)' },

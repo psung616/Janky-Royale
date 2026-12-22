@@ -217,6 +217,8 @@ export interface MatchConfig {
     pickupHeight: number;
     /** 착지 보호 시간 (초, RC-125) — 0 이면 끔. 쏘거나 휘두르면 바로 끝 */
     landProtectSec?: number;
+    /** 견착·조준 없이 쏜 뒤 총을 앞으로 내민 채 있는 시간(초) — 지나면 앞에총으로 (RC-167). 없으면 1.5 */
+    gunUpSec?: number;
     /** 스스로 쓰러지기 (RC-146 2a, 스위치 features.flop): 최대 누워 있는 초 · 일어난 뒤 다시 쓸 때까지 · 일어나며 못 쏘는 초 */
     flop?: FlopConfig;
     /** 폭발에 날아간 뒤 땅에서 멈추는 빠르기(초당, S3) — 클수록 덜 미끄러짐 */
@@ -388,6 +390,8 @@ export function validateData(d: GameData): string[] {
   if (bs && !(bs.enemyM >= 0 && bs.enemyM <= 20 && bs.safeM >= 0 && bs.safeM <= 40)) errors.push('bots.barrelShot: enemyM 0~20, safeM 0~40');
   const ec = d.bots.earlyCalm;
   if (ec && !(ec.untilSec >= 0 && ec.viewRangeMul > 0 && ec.viewRangeMul <= 1 && (ec.aimErrorMul ?? 1) >= 1 && (ec.reactionMul ?? 1) >= 1 && (ec.unarmedRangeM ?? 0) >= 0 && (ec.rampSec ?? 0) >= 0 && (ec.retaliateSec ?? 0) >= 0)) errors.push('bots.earlyCalm: untilSec ≥ 0, viewRangeMul 0~1, 배율 ≥ 1, unarmedRangeM ≥ 0, rampSec ≥ 0, retaliateSec ≥ 0');
+  const gus = d.match.player.gunUpSec;
+  if (gus !== undefined && !(typeof gus === 'number' && gus >= 0 && gus <= 10)) errors.push('match.player.gunUpSec: 0~10');
   const lps = d.match.player.landProtectSec;
   if (lps !== undefined && !(typeof lps === 'number' && lps >= 0 && lps <= 15)) errors.push('match.player.landProtectSec: 0~15');
   const flop = d.match.player.flop;

@@ -3,13 +3,13 @@
  * 서버 권위: 클라이언트는 입력만 보내고, 서버가 상태 스냅숏과 이벤트를 보낸다.
  */
 import type { Action, EndReason, GameEvent, InvRequest, InvSlot, Item, ItemKind, Match, Player, Ufo, Vehicle } from './match.ts';
-import { ACTIONS, aliveCount, heldId } from './match.ts';
+import { ACTIONS, aliveCount, heldId, isGunUp } from './match.ts';
 import type { LifeState } from './movement.ts';
 import type { AmmoType } from './data.ts';
 import { cleanNickname } from './account.ts';
 import { effectsOf } from './gear.ts';
 
-export const PROTOCOL_VERSION = 31;
+export const PROTOCOL_VERSION = 32;
 /** 조준 상하 각 한계 (라디안) */
 export const MAX_PITCH = 1.45;
 
@@ -226,6 +226,8 @@ export function weaponIndex(m: Pick<Match, 'data'>): string[] {
  */
 /** 연출 비트 32 = 스스로 쓰러져 누워 있음 (RC-146 — 장비 스위치와 무관하게, 화면이 흐물 쓰러짐을 그림). 16 은 화면이 착지 보호에 씀 */
 export const FLOP_BIT = 32;
+/** 연출 비트 64 = 총을 앞으로 내밀고 있음 (견착·조준·쏜 직후, RC-167). 꺼져 있으면 앞에총 */
+export const AIM_BIT = 64;
 
 export function gearFxBits(m: Match, pl: Player): number {
   if (!m.data.match.features?.gear || pl.life !== 'ground') return 0;
@@ -263,7 +265,7 @@ export function buildSnapshot(m: Match, events: GameEvent[]): Omit<Snapshot, 'me
       pl.armor ? m.data.items.armor[pl.armor]!.level : 0,
       r2(pl.pitch),
       pl.pose,
-      gearFxBits(m, pl) | (pl.flopLeft > 0 ? FLOP_BIT : 0),
+      gearFxBits(m, pl) | (pl.flopLeft > 0 ? FLOP_BIT : 0) | (isGunUp(m, pl) ? AIM_BIT : 0),
     );
   }
   const v: number[] = [];

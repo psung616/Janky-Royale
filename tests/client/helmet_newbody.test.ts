@@ -106,13 +106,14 @@ describe('새 몸 머리카락', () => {
 describe('새 몸과 판정 캡슐', () => {
   const PART: [RegExp, Part][] = [[/^Head$/, PART_HEAD], [/^(spine_0[23]|pelvis)$/, PART_TORSO], [/^(upperarm|lowerarm|hand)_/, PART_ARM], [/^(thigh|calf|foot)_/, PART_LEG]];
   for (const [who, s] of [['남', skin], ['여', female]] as const)
-    for (const [pose, held, pitch] of [0, 1, 2].flatMap((ps) => (['gun', 'other'] as const).flatMap((hd) => [-1, -0.5, 0, 0.5, 1].map((pt) => [ps as 0 | 1 | 2, hd, pt] as const))))
-      it(`${who} · ${['서기', '앉기', '엎드리기'][pose]} · ${held === 'gun' ? '총' : '맨손'} · 조준 ${pitch}`, () => {
+    for (const [pose, held, pitch] of [0, 1, 2].flatMap((ps) => (['gun', 'carry', 'other'] as const).flatMap((hd) => [-1, -0.5, 0, 0.5, 1].map((pt) => [ps as 0 | 1 | 2, hd, pt] as const))))
+      it(`${who} · ${['서기', '앉기', '엎드리기'][pose]} · ${{ gun: '총 겨눔', carry: '앞에총', other: '맨손' }[held]} · 조준 ${pitch}`, () => {
         const g = new THREE.Group();
         const h = new Humanoid(0, 1, s);
         h.floppy = 0;
         g.add(h.root);
-        h.setHeld(held === 'gun' ? 'gun' : 'fists', null, held === 'gun' ? '#888888' : null);
+        h.setHeld(held === 'other' ? 'fists' : 'gun', null, held === 'other' ? null : '#888888');
+        h.gunUp = held === 'gun' || pose === 2; // 엎드리면 늘 앞에 (gunShape)
         h.stance = pose;
         if (pose === 2) { g.rotation.set(Math.PI / 2, 0, 0, 'YXZ'); g.position.set(0, 0.13, -0.85); } // world.ts PRONE_BACK·PRONE_LIFT
         for (let i = 0; i < 200; i++) h.animate(1 / 60, 0, 'ground', pitch);

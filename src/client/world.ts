@@ -3,9 +3,9 @@
  * 모든 모델은 기본 도형으로 직접 만든 오리지널 로우폴리 스타일이다.
  */
 import { HitboxDebug } from './hitbox_debug.ts';
-import { hitboxConfig, type HeldShape } from '../core/hitbox.ts';
+import { gunShape, hitboxConfig, type HeldShape } from '../core/hitbox.ts';
 import * as THREE from 'three';
-import { FLOP_BIT } from '../core/protocol.ts';
+import { AIM_BIT, FLOP_BIT } from '../core/protocol.ts';
 import type { Item } from '../core/match.ts';
 import { groundHeight, raycast, terrainAt, type MapData } from '../core/map.ts';
 import { buildBuildingMeshes } from './buildings.ts';
@@ -82,6 +82,8 @@ const FLOP_STAND_SEC = 0.25;
 const FLOP_FLAIL = [1, 0.45] as const;
 /** 스냅숏 연출 비트 (protocol.ts 에서 — 값을 두 곳에 두지 않게) */
 const FLOP_FX = FLOP_BIT;
+/** 쏜 것을 보고 나서 서버의 내밀기 비트가 도착할 때까지 버티는 시간 (보간 지연보다 길게) */
+const SHOT_UP_SEC = 0.4;
 const FILL_UP = new THREE.Vector3(0, 6, 0);
 
 interface PlayerMesh {
@@ -94,6 +96,8 @@ interface PlayerMesh {
   shieldRing?: THREE.Mesh;
   /** 낙하산을 편 뒤 지난 시간(초), 안 폈으면 −1 (RC-034) */
   chuteT: number;
+  /** 쏘는 것을 본 뒤 이때까지는 총을 내민 채로 그린다 */
+  shotUntil?: number;
   /** 스스로 쓰러진 뒤 지난 초(−1 = 서 있음) · 눕힌 정도 0~1 (RC-148 2a F3) */
   flopT?: number;
   flopE?: number;
@@ -459,6 +463,7 @@ export class World {
     const big = weapon === 'shotgun' || weapon === 'sniper';
     // 총구 화염 (RC-031): 보이는 사람은 총구, 1인칭 내 총은 화면의 총 끝
     if (pm?.group.visible) {
+      pm.shotUntil = this.time + SHOT_UP_SEC;
       pm.human.muzzleWorld(start);
       this.fx.flash(start, big);
     } else if (shooter !== undefined && shooter === this.localId && this.fp.root.visible) {
@@ -710,12 +715,14 @@ export class World {
         const back = PRONE_BACK * e;
         g.position.set(rp.x - Math.sin(rp.yaw) * back, rp.alt + PRONE_LIFT * e, rp.z - Math.cos(rp.yaw) * back);
       }
+      // 총 내밀기 (RC-167): 서버가 알려 준 비트, 또는 방금 쏜 것을 봄(비트는 보간만큼 늦게 옴)
+      pm.human.gunUp = ((rp.fx ?? 0) & AIM_BIT) !== 0 || rp.pose === 2 || this.time < (pm.shotUntil ?? 0);
       pm.human.grip = life === 2 && rp.ride === 1 ? this.cartGrip() : null;
       pm.human.animate(dt, life === 2 && rp.ride !== 2 && rp.ride !== 3 ? moved : 0, pose, rp.pitch);
     }
     // 피격 부위 디버그 (개발 서버 ?hitbox, RC-056)
     if (this.hitboxDebug) {
-      const people = list.filter((rp) => rp.life === 2).map((rp) => ({ x: rp.x, z: rp.z, alt: rp.alt, yaw: rp.yaw, pitch: rp.pitch, pose: rp.pose, held: (held[rp.weapon]?.kind === 'gun' ? 'gun' : 'other') as HeldShape }));
+      const people = list.filter((rp) => rp.life === 2).map((rp) => ({ x: rp.x, z: rp.z, alt: rp.alt, yaw: rp.yaw, pitch: rp.pitch, pose: rp.pose, held: (held[rp.weapon]?.kind === 'gun' ? gunShape(((rp.fx ?? 0) & AIM_BIT) !== 0, rp.pose) : 'other') as HeldShape }));
       this.hitboxDebug.update(people, this.camera.position, hitboxConfig(this.data.match.player));
     }
     // 가까운 후보 중 가장 가까운 LOD_NEAR_MAX 명만 고해상

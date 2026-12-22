@@ -18,8 +18,8 @@ import { aimModeMods, AIM_ADS, stepBody, type Body } from '../core/movement.ts';
 import { seatPos, stepVehicle, type VehicleBody, type VehicleKindConfig } from '../core/vehicle.ts';
 import type { RenderVehicle } from './vehicles.ts';
 import { poseDims, posturesOn, resolvePose } from '../core/posture.ts';
-import { bodyCapsules, hitboxConfig, rayBody, torsoAimY, type Capsule } from '../core/hitbox.ts';
-import { cleanRoomCode, FLOP_BIT, LIFE_CODES, MAX_PITCH, PLAYER_FIELDS, PROTOCOL_VERSION, VEH_FIELDS, vehicleKinds, type JoinIntent, type LobbyInfo, type LobbyPlayer, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
+import { bodyCapsules, gunShape, hitboxConfig, rayBody, torsoAimY, type Capsule } from '../core/hitbox.ts';
+import { AIM_BIT, cleanRoomCode, FLOP_BIT, LIFE_CODES, MAX_PITCH, PLAYER_FIELDS, PROTOCOL_VERSION, VEH_FIELDS, vehicleKinds, type JoinIntent, type LobbyInfo, type LobbyPlayer, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
 import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
 import { clientInfo, isTouch, registerServiceWorker } from './platform.ts';
@@ -1644,7 +1644,7 @@ function crosshairAim(g: GameState, w: World, view: { x: number; z: number; alt:
   const hb = hitboxConfig(pl);
   for (const p of lastInterp.values()) {
     if (p.id === g.you || p.life !== 2) continue;
-    const tc = rayBody(cam.x, cam.y, cam.z, aimDir.x, aimDir.y, aimDir.z, bodyCapsules(AIM_CAPS, p.x, p.z, p.alt, p.yaw, p.pitch, p.pose, HELD[p.weapon]?.kind === 'gun' ? 'gun' : 'other', hb)).t;
+    const tc = rayBody(cam.x, cam.y, cam.z, aimDir.x, aimDir.y, aimDir.z, bodyCapsules(AIM_CAPS, p.x, p.z, p.alt, p.yaw, p.pitch, p.pose, HELD[p.weapon]?.kind === 'gun' ? gunShape(((p.fx ?? 0) & AIM_BIT) !== 0, p.pose) : 'other', hb)).t;
     if (tc < t) t = tc;
   }
   // 카메라 바로 앞이 막혀 있으면(벽에 붙음) 광선 위 몇 m 앞을 목표로
@@ -1712,6 +1712,13 @@ function setCrosshairBlocked(v: boolean): void {
 
 /** 지금 보낸 사격 방식 (RC-103): 0 그냥 · 1 견착 · 2 조준 — 카메라(조준 = 1인칭 가늠쇠)가 쓴다 */
 let myAds = 0;
+
+/** 지금 누르면 총알이 나가나 (빈 탄창·장전·회복 중이면 총을 내밀지 않게, RC-167) */
+function canShoot(g: GameState): boolean {
+  const me = g.me;
+  const w = me && me.slot < 2 ? me.weapons[me.slot] : null;
+  return !!w && w.mag > 0 && me!.reload <= 0 && (me!.heal ?? 0) <= 0;
+}
 
 function sendInput(g: GameState): void {
   const dt = 1 / DATA.match.tickRate;
@@ -1971,7 +1978,7 @@ function frame(now: number): void {
     const mine = list.find((p) => p.id === g.you);
     // 몸·머리·총은 실제로 총알이 나가는 방향(3인칭은 조준점 기준으로 다시 잰 각)을 바라본다
     const aim = g.aim ?? { yaw: input.yaw, pitch: input.pitch };
-    if (mine) Object.assign(mine, { x: view.x, z: view.z, alt: view.alt, yaw: aim.yaw, pitch: aim.pitch, life: view.life, pose: myPose, fx: ((mine.fx ?? 0) & ~FLOP_BIT) | (myFlop.left > 0 ? FLOP_BIT : 0) }); // 내 쓰러짐은 예측으로 (RC-148)
+    if (mine) Object.assign(mine, { x: view.x, z: view.z, alt: view.alt, yaw: aim.yaw, pitch: aim.pitch, life: view.life, pose: myPose, fx: ((mine.fx ?? 0) & ~FLOP_BIT) | (myFlop.left > 0 ? FLOP_BIT : 0) | (myAds || (input.fire && canShoot(g)) ? AIM_BIT : 0) }); // 내 쓰러짐(RC-148)·총 내밀기(RC-167)는 누르는 즉시
   }
   // 착지 보호 표시 (RC-125): 연출 비트 16 → world 가 푸른 빛 알갱이
   if (shielded.size) {

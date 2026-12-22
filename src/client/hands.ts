@@ -29,6 +29,8 @@ export interface HandState {
   pose: 'ground' | 'fall' | 'chute' | 'dead' | 'ragdoll';
   /** 땅에서의 속도 (m/s) */
   speed: number;
+  /** 총을 앞으로 내밀었나 (아니면 앞에총 — 방아쇠에서 손가락을 뺌) */
+  gunUp: boolean;
   /** 휘두르는 중이거나 주먹을 올린 자세 */
   fighting: boolean;
   /** 탈것 손잡이를 잡음 */
@@ -42,7 +44,7 @@ export function handShapes(s: HandState): [HandShape, HandShape] {
   if (s.pose === 'dead' || s.pose === 'ragdoll') return ['relax', 'relax'];
   if (s.pose === 'chute' || s.handlebar) return ['grip', 'grip'];
   if (s.pose === 'fall') return ['flat', 'flat'];
-  if (s.held === 'gun') return ['grip', 'trigger'];
+  if (s.held === 'gun') return ['grip', s.gunUp ? 'trigger' : 'grip'];
   const free: HandShape = s.fighting ? 'punch' : s.speed > RUN ? 'fist' : s.speed > WALK ? 'relax' : 'flat';
   return s.held === 'melee' ? [free, 'grip'] : [free, free];
 }

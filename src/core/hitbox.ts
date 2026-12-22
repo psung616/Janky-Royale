@@ -27,8 +27,12 @@ export interface HitboxConfig {
   zones: { head: number; torso: number; arm: number; leg: number };
 }
 
-/** 든 것에 따라 팔 모양이 다르다: 총 = 앞으로 겨눔, 그 밖(근접·맨손) = 내림 */
-export type HeldShape = 'gun' | 'other';
+/** 든 것에 따라 팔 모양이 다르다: gun = 총을 앞으로 겨눔 · carry = 앞에총(가슴 앞에 비스듬히, RC-167) · other = 근접·맨손(내림) */
+export type HeldShape = 'gun' | 'carry' | 'other';
+/** 총을 앞으로 내밀었나 (서버 isGunUp·화면 연출 비트 AIM_BIT) → 팔 모양. 엎드리면 총은 늘 앞에 둔다 */
+export function gunShape(up: boolean, pose: number): HeldShape {
+  return up || pose === POSE_PRONE ? 'gun' : 'carry';
+}
 
 /** 캡슐 하나 (a = b 이면 구) */
 export interface Capsule {
@@ -68,7 +72,7 @@ const seg = ([a, b, part, k, ta, tb]: Raw): Seg => ({ a, b, part, k: k ?? 1, ta:
 /** 좌우 대칭 마디 둘 */
 const both = (a: V3, b: V3, part: Part, k?: number, ta?: Turn, tb?: Turn): Raw[] => [[a, b, part, k, ta, tb], [[-a[0], a[1], a[2]], [-b[0], b[1], b[2]], part, k, ta, tb]];
 /** 팔 하나: 어깨 → 팔꿈치 → 손끝 (ke·kh = 팔꿈치·손이 조준 각을 따르는 정도) */
-const arm = (s: V3, e: V3, h: V3, ke: number, kh: number): Raw[] => [[s, e, PART_ARM, UPPER_ARM, 't', ke], [e, h, PART_ARM, FOREARM, ke, kh]];
+const arm = (s: V3, e: V3, h: V3, ke: Turn, kh: Turn): Raw[] => [[s, e, PART_ARM, UPPER_ARM, 't', ke], [e, h, PART_ARM, FOREARM, ke, kh]];
 const mirror = (v: V3): V3 => [-v[0], v[1], v[2]];
 
 type YZ = readonly [number, number];
@@ -76,6 +80,8 @@ interface PoseShape {
   body: Seg[];
   /** 총을 겨눈 팔 (오른손 −x 가 손잡이, 왼손이 총열) */
   gun: Seg[];
+  /** 앞에총 (오른손 −x 가 손잡이, 왼손이 위쪽 총열) */
+  carry: Seg[];
   /** 내린 팔 (근접·맨손) */
   down: Seg[];
   /** 도는 중심 [높이, 앞]: 허리(상체 기울기) · 목(고개) · 어깨(팔) */
@@ -90,6 +96,11 @@ interface PoseShape {
 const S_SH: V3 = [0.18, 1.435, -0.018];
 const S_EL: V3 = [0.216, 1.198, 0.027];
 const S_HD: V3 = [0.255, 0.89, 0.09];
+/** 앞에총 팔꿈치·손 (왼·오른) — RC-167, 새 몸 남녀 평균 */
+const S_CL_E: V3 = [0.287, 1.257, 0.109];
+const S_CL_H: V3 = [0.093, 1.437, 0.242];
+const S_CR_E: V3 = [-0.204, 1.197, 0.019];
+const S_CR_H: V3 = [0.04, 1.194, 0.187];
 const STAND: PoseShape = {
   body: ([
     [[0, 1.695, 0.045], [0, 1.695, 0.045], PART_HEAD, 1, 'h'],
@@ -99,6 +110,7 @@ const STAND: PoseShape = {
     ...both([0.113, 0.54, 0], [0.113, 0.07, 0.02], PART_LEG, CALF),
   ] as Raw[]).map(seg),
   gun: [...arm(S_SH, [0.067, 1.397, 0.196], [-0.04, 1.365, 0.47], 0.63, 0.63), ...arm(mirror(S_SH), [-0.092, 1.217, 0.046], [-0.1, 1.31, 0.34], 0.8, 0.48)].map(seg),
+  carry: [...arm(S_SH, S_CL_E, S_CL_H, 't', 't'), ...arm(mirror(S_SH), S_CR_E, S_CR_H, 't', 't')].map(seg),
   down: [...arm(S_SH, S_EL, S_HD, 0.43, 0.45), ...arm(mirror(S_SH), mirror(S_EL), mirror(S_HD), 0.43, 0.45)].map(seg),
   hip: [1.063, 0.033],
   neck: [1.503, 0.001],
@@ -110,6 +122,10 @@ const STAND: PoseShape = {
 const C_SH: V3 = [0.18, 1.042, 0.05];
 const C_EL: V3 = [0.213, 0.798, 0.045];
 const C_HD: V3 = [0.245, 0.5, 0.052];
+const C_CL_E: V3 = [0.29, 0.828, 0.096];
+const C_CL_H: V3 = [0.092, 0.919, 0.297];
+const C_CR_E: V3 = [-0.192, 0.799, 0.04];
+const C_CR_H: V3 = [0.037, 0.687, 0.19];
 const CROUCH: PoseShape = {
   body: ([
     [[0, 1.295, 0.135], [0, 1.295, 0.135], PART_HEAD, 1, 'h'],
@@ -121,6 +137,7 @@ const CROUCH: PoseShape = {
     [[-0.113, 0.15, 0.083], [-0.113, 0.2, -0.4], PART_LEG, CALF],
   ] as Raw[]).map(seg),
   gun: [...arm(C_SH, [0.07, 0.94, 0.243], [-0.04, 0.835, 0.49], 0.63, 0.63), ...arm(mirror(C_SH), [-0.107, 0.808, 0.057], [-0.1, 0.785, 0.35], 0.8, 0.48)].map(seg),
+  carry: [...arm(C_SH, C_CL_E, C_CL_H, 't', 't'), ...arm(mirror(C_SH), C_CR_E, C_CR_H, 't', 't')].map(seg),
   down: [...arm(C_SH, C_EL, C_HD, 0.43, 0.45), ...arm(mirror(C_SH), mirror(C_EL), mirror(C_HD), 0.43, 0.45)].map(seg),
   hip: [0.665, 0.033],
   neck: [1.103, 0.08],
@@ -141,6 +158,7 @@ const PRONE: PoseShape = {
     ...both([0.172, 0.128, -0.307], [0.236, 0.11, -0.8], PART_LEG, CALF),
   ] as Raw[]).map(seg),
   gun: [...arm(P_SH, [0.057, 0.283, 0.745], [-0.07, 0.26, 1.02], 0.4, 0.4), ...arm(mirror(P_SH), [-0.065, 0.425, 0.7], [-0.12, 0.19, 0.83], 0.05, 0.2)].map(seg),
+  carry: [...arm(P_SH, [0.057, 0.283, 0.745], [-0.07, 0.26, 1.02], 0.4, 0.4), ...arm(mirror(P_SH), [-0.065, 0.425, 0.7], [-0.12, 0.19, 0.83], 0.05, 0.2)].map(seg),
   down: [...arm(P_SH, P_EL, P_HD, 0.3, 0.2), ...arm(mirror(P_SH), mirror(P_EL), mirror(P_HD), 0.3, 0.2)].map(seg),
   hip: [0.097, 0.213],
   neck: [0.303, 0.602],
@@ -201,7 +219,7 @@ export function bodyCapsules(out: Capsule[], x: number, z: number, alt: number, 
     });
   };
   for (const s of shape.body) put(s);
-  for (const s of held === 'gun' ? shape.gun : shape.down) put(s);
+  for (const s of held === 'gun' ? shape.gun : held === 'carry' ? shape.carry : shape.down) put(s);
   return out;
 }
 

@@ -7,7 +7,7 @@ import { FISTS, type AmmoType, type GameData } from './data.ts';
 import { spawnBarrels, removeBarrel, type Barrel } from './gas_barrels.ts';
 import { generateMap, raycast, rayCylinder, isBlocked, hasLineOfSight, groundHeight, terrainAt, type MapData } from './map.ts';
 import { aimModeMods, aimSpreadMode, humanSpreadMulOf, stepBody, type LifeState } from './movement.ts';
-import { bodyCapsules, BROAD_HEIGHT, BROAD_RADIUS, hitboxConfig, PART_HEAD, PART_KEYS, PART_TORSO, rayBody, type Capsule, type Part } from './hitbox.ts';
+import { bodyCapsules, BROAD_HEIGHT, BROAD_RADIUS, gunShape, hitboxConfig, type HeldShape, PART_HEAD, PART_KEYS, PART_TORSO, rayBody, type Capsule, type Part } from './hitbox.ts';
 import { flopTick } from './flop.ts';
 import { poseChangeSec, poseDims, posturesOn, resolvePose, POSE_PRONE, POSE_STAND, type Pose } from './posture.ts';
 import { createRng, weightedPick, type Rng } from './rng.ts';
@@ -215,6 +215,8 @@ export interface Player {
   protectUntil: number;
   /** 스스로 쓰러짐 (RC-146 2a): 남은 누워 있는 초(0 = 서 있음) · 다시 쓸 수 있을 때까지 남은 초 (flop.ts flopTick) */
   flopLeft: number;
+  /** 쏜 뒤 이 경기 시각까지 총을 앞으로 내밀고 있음 (RC-167) */
+  gunUpUntil: number;
   flopReady: number;
   /** 마지막으로 나를 맞힌 사람 id(0 = 없음)·시각 (RC-127 — 봇 초반 반격) */
   hurtBy: number;
@@ -641,6 +643,7 @@ export function addRoster(m: Match, roster: RosterEntry[]): Match {
       outAt: 0,
       protectUntil: 0,
       flopLeft: 0,
+      gunUpUntil: 0,
       flopReady: 0,
       hurtBy: 0,
       hurtAt: 0,
@@ -1199,12 +1202,22 @@ function applyDamage(m: Match, victim: Player, raw: number, by: Player | null, w
 }
 
 // ---- 지연 보정 (RC-059, gear_design §2.4) ----
-/** 한 틱의 위치 기록: 사람마다 HIST_FIELDS 칸 (x, z, alt, yaw, pitch, pose, 총 듦, 땅 위) */
+/** 한 틱의 위치 기록: 사람마다 HIST_FIELDS 칸 (x, z, alt, yaw, pitch, pose, 팔 모양(HELD_CODES), 땅 위) */
 export interface HistFrame {
   t: number;
   s: Float32Array;
 }
 const HIST_FIELDS = 8;
+const HELD_CODES: readonly HeldShape[] = ['other', 'gun', 'carry'];
+
+/** 총을 앞으로 내밀고 있나: 견착·조준 중이거나 쏜 지 얼마 안 됨. 아니면 앞에총 (RC-167 — 화면에는 연출 비트 AIM_BIT) */
+export function isGunUp(m: Match, p: Player): boolean {
+  return p.life === 'ground' && !!currentWeapon(p) && (p.ads !== 0 || m.time < p.gunUpUntil);
+}
+/** 맞는 범위의 팔 모양 */
+function heldShape(m: Match, p: Player): HeldShape {
+  return currentWeapon(p) ? gunShape(isGunUp(m, p), p.pose) : 'other';
+}
 
 /** 틱 끝에 모든 사람의 위치를 기록 (오래된 것은 버림) */
 function recordHistory(m: Match): void {
@@ -1223,7 +1236,7 @@ function recordHistory(m: Match): void {
     s[o + 3] = p.yaw;
     s[o + 4] = p.pitch;
     s[o + 5] = p.pose;
-    s[o + 6] = currentWeapon(p) ? 1 : 0;
+    s[o + 6] = HELD_CODES.indexOf(heldShape(m, p));
     s[o + 7] = p.life === 'ground' ? 1 : 0;
   }
   m.hist.push({ t: m.time, s });
@@ -1249,9 +1262,9 @@ interface PastState {
   yaw: number;
   pitch: number;
   pose: number;
-  gun: boolean;
+  held: HeldShape;
 }
-const PAST: PastState = { x: 0, z: 0, alt: 0, yaw: 0, pitch: 0, pose: 0, gun: false };
+const PAST: PastState = { x: 0, z: 0, alt: 0, yaw: 0, pitch: 0, pose: 0, held: 'other' };
 
 /** rewind 초 전의 위치(기록 두 칸 사이를 이어서). 그때 땅 위가 아니었으면 null. 되돌림 0 이거나 기록이 없으면 지금 */
 function rewound(m: Match, o: Player, rewind: number): PastState | null {
@@ -1262,7 +1275,7 @@ function rewound(m: Match, o: Player, rewind: number): PastState | null {
     PAST.yaw = o.yaw;
     PAST.pitch = o.pitch;
     PAST.pose = o.pose;
-    PAST.gun = !!currentWeapon(o);
+    PAST.held = heldShape(m, o);
     return PAST;
   };
   const h = m.hist;
@@ -1292,7 +1305,7 @@ function rewound(m: Match, o: Player, rewind: number): PastState | null {
     PAST.yaw = lerpAngle(a.s[i + 3]!, cur.yaw, k);
     PAST.pitch = a.s[i + 4]! + (cur.pitch - a.s[i + 4]!) * k;
     PAST.pose = k < 0.5 ? a.s[i + 5]! : cur.pose;
-    PAST.gun = k < 0.5 ? a.s[i + 6] === 1 : cur.gun;
+    PAST.held = k < 0.5 ? HELD_CODES[a.s[i + 6]!]! : cur.held;
     return PAST;
   }
   if (b.s[i + 7] !== 1) return null;
@@ -1303,7 +1316,7 @@ function rewound(m: Match, o: Player, rewind: number): PastState | null {
   PAST.yaw = lerpAngle(a.s[i + 3]!, b.s[i + 3]!, k);
   PAST.pitch = a.s[i + 4]! + (b.s[i + 4]! - a.s[i + 4]!) * k;
   PAST.pose = (k < 0.5 ? a : b).s[i + 5]!;
-  PAST.gun = (k < 0.5 ? a : b).s[i + 6] === 1;
+  PAST.held = HELD_CODES[(k < 0.5 ? a : b).s[i + 6]!]!;
   return PAST;
 }
 
@@ -1406,6 +1419,7 @@ function fire(m: Match, p: Player): void {
     m.events.push({ e: 'gearFx', id: p.id, fx: 'dry' });
     return;
   }
+  p.gunUpUntil = m.time + (m.data.match.player.gunUpSec ?? 1.5);
   p.protectUntil = 0; // 실제로 쏘면 착지 보호 끝 (RC-125 — 화면은 shot 사건으로 같이 끔. 불발·탄 걸림은 그대로)
   // 온김에 한발더: 한 번에 여러 발 (있는 탄만큼)
   let shots = 1;
@@ -1469,7 +1483,7 @@ function fire(m: Match, p: Player): void {
       const s = rewound(m, o, rewind);
       if (!s) continue;
       if (rayCylinder(ox, oy, oz, dx, dy, dz, s.x, s.z, BROAD_RADIUS, s.alt, s.alt + BROAD_HEIGHT) >= best) continue;
-      const hit = rayBody(ox, oy, oz, dx, dy, dz, bodyCapsules(CAPS, s.x, s.z, s.alt, s.yaw, s.pitch, s.pose, s.gun ? 'gun' : 'other', hb));
+      const hit = rayBody(ox, oy, oz, dx, dy, dz, bodyCapsules(CAPS, s.x, s.z, s.alt, s.yaw, s.pitch, s.pose, s.held, hb));
       if (hit.t < best) {
         best = hit.t;
         target = o;

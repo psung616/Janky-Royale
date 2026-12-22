@@ -42,6 +42,7 @@ export function scopeOf(file: SettingFile, path: readonly string[]): Scope {
       if (a === 'player' && b === 'aimAssist') return 'live';
       // 사람 탄 퍼짐 배율은 서버 사격 판정만 읽는다 (RC-115)
       if (a === 'player' && b === 'humanSpreadMul') return 'live';
+      if (a === 'player' && b === 'gunUpSec') return 'live'; // 화면은 연출 비트만 봄 (RC-167)
       // UFO 보급상자 설정은 서버만 읽는다 — 화면은 'ufo' 이벤트의 시각(t0~t3)만 보고 그린다 (RC-072)
       if (a === 'supplyDrop') return 'live';
       if (a === 'zone' && b !== 'startRadius') return 'live';

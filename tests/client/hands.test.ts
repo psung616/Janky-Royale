@@ -23,7 +23,7 @@ beforeAll(async () => {
   expect(bodiesReady()).toBe(true);
 }, 20000);
 
-const still: HandState = { held: 'fists', pose: 'ground', speed: 0, fighting: false, handlebar: false };
+const still: HandState = { held: 'fists', pose: 'ground', speed: 0, gunUp: false, fighting: false, handlebar: false };
 
 describe('손 모양 고르기', () => {
   it('상황마다 다르다 (차렷 = 편 손, 달리기 = 주먹, 총 = 쥔 손)', () => {
@@ -31,7 +31,8 @@ describe('손 모양 고르기', () => {
     expect(handShapes({ ...still, speed: 4.5 })).toEqual(['relax', 'relax']);
     expect(handShapes({ ...still, speed: 8.5 })).toEqual(['fist', 'fist']);
     expect(handShapes({ ...still, fighting: true })).toEqual(['punch', 'punch']);
-    expect(handShapes({ ...still, held: 'gun', speed: 8.5 })).toEqual(['grip', 'trigger']);
+    expect(handShapes({ ...still, held: 'gun', speed: 8.5 })).toEqual(['grip', 'grip']);
+    expect(handShapes({ ...still, held: 'gun', gunUp: true })).toEqual(['grip', 'trigger']);
     expect(handShapes({ ...still, held: 'melee' })).toEqual(['flat', 'grip']);
     expect(handShapes({ ...still, handlebar: true })).toEqual(['grip', 'grip']);
     expect(handShapes({ ...still, held: 'gun', pose: 'dead' })).toEqual(['relax', 'relax']);
