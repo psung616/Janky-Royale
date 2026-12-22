@@ -328,11 +328,11 @@ export class Humanoid {
       root: this.root, hips: this.hips, torso: this.torso, head: this.head, armL: this.armL, armR: this.armR,
       elbowL: this.elbowL, elbowR: this.elbowR, legL: this.legL, legR: this.legR, kneeL: this.kneeL, kneeR: this.kneeR,
       hipsY: HIPS_Y, forearm: ARM_B,
-    }, this.colors);
+    }, this.colors, this.def);
     // 예전 관절 메시는 숨기는 대신 장면에서 떼어 낸다 (매 프레임 행렬 갱신을 건너뜀 — G2b 성능). 지오메트리 교체(setLod)는 그대로 됨
     for (const m of Object.values(this.meshes)) if (m) { m.visible = false; m.removeFromParent(); }
     this.newBody.setLod(this.lod);
-    // 머리 소품(머리카락·모자·선글라스·마스크)을 새 머리에 (G2c-1) — 예전 몸과 같은 재질이라 반투명·죽음 색이 같이 따라옴
+    // 머리 소품(머리카락만 — G3c)을 새 머리에 (G2c-1) — 예전 몸과 같은 재질이라 반투명·죽음 색이 같이 따라옴
     const acc = this.headAcc();
     if (acc) {
       this.headProp = new THREE.Mesh(acc, this.body);
@@ -349,9 +349,9 @@ export class Humanoid {
     this.newBody.update();
   }
 
-  /** 새 몸 머리 소품 (헬멧을 쓰는 동안은 스킨 모자를 뺀 것) */
+  /** 새 몸 머리 소품 — 머리카락만. 스킨은 옷만 바꾸고 모자·선글라스·복면은 뺀다(G3c 사용자 결정, 헬멧은 주운 것만) */
   private headAcc(): THREE.BufferGeometry | null {
-    return buildHeadAccessories(this.bare ? { ...this.def, hat: 'none' } : this.def, this.colors, this.lod);
+    return buildHeadAccessories({ ...this.def, hat: 'none', glasses: false, mask: false }, this.colors, this.lod);
   }
   /** 예전 머리 좌표로 만든 메시를 새 몸 머리 크기에 맞춰 머리 뼈에 붙인다 */
   private fitToNewHead(m: THREE.Mesh): void {

@@ -5,11 +5,13 @@
  *
  * 옮기는 법: 처음 한 번, 모델 팔다리 뼈를 우리 기본 자세(팔다리 아래로)에 맞게 돌려 놓고 '관절 회전 → 뼈 회전' 차이를 적어 둔다.
  * 매 프레임 뼈 회전 = 관절 월드 회전 × 그 차이. 팔은 길이가 달라서 마지막에 두 관절 IK 로 우리 손 자리를 따라간다(총 잡기).
- * 옷은 그림 없이 뼈·높이로 칠한다(피부·민소매·반바지·신발 — 사용자 결정).
+ * 옷: clothes.ts 에 있는 스킨은 입체 옷(G3c), 없는 스킨은 뼈·높이로 칠하기만(민소매·반바지·신발).
  */
 import * as THREE from 'three';
 import { lambert } from './toon.ts';
 import { skinnedHullGeometry } from './outline.ts';
+import type { SkinDef } from '../core/data.ts';
+import { clothedGeometry, clothedMaterial, hasClothes } from './clothes.ts';
 
 /** 새 몸을 쓰는가 — 화질 탭 '캐릭터 모델'(기본 예전) 또는 주소 `?newbody`. settings.ts 가 페이지를 열 때 정한다(G2a) */
 let newBody = false;
@@ -276,9 +278,12 @@ export class SkinnedBody {
   private readonly links: { bone: THREE.Bone; joint: THREE.Object3D; offset: THREE.Quaternion }[] = [];
   private readonly scaleY: number;
   private readonly j: BodyJoints;
+  /** 옷을 입은 스킨 (clothes.ts, G3c) — 없으면 몸에 칠하기만 */
+  private readonly outfit: SkinDef | null;
 
-  constructor(tpl: Template, j: BodyJoints, colors: BodyColors) {
+  constructor(tpl: Template, j: BodyJoints, colors: BodyColors, def: SkinDef) {
     this.j = j;
+    this.outfit = hasClothes(def) ? def : null;
     this.group = tpl.clone(tpl.scene);
     this.group.name = 'newbody';
     this.scaleY = tpl.restPelvisY / j.hipsY;
@@ -295,9 +300,13 @@ export class SkinnedBody {
       if (/Eye/i.test(name)) { o.geometry = eyeGeometry(o); o.material = lambert({ vertexColors: true }); o.userData.noHull = true; }
       else if (/Hair/i.test(name)) { o.material = lambert({ color: colors.hair }); o.userData.noHull = true; }
       else {
-        ensureArmish(o);
         o.userData.lod0 = o.geometry;
-        o.material = bodyMaterial(pal);
+        if (this.outfit) {
+          o.material = clothedMaterial(this.outfit, colors);
+          // 상세도 셋을 미리 만든다(같은 옷은 처음 한 번, 약 0.1초) — 경기 중 가까이 온 사람 때문에 멈칫하지 않게, 경기 시작 준비 화면 뒤에서
+          lodGeometries(o.geometry).forEach((g, l) => clothedGeometry(def.body, def, l, g, o.skeleton.bones));
+        }
+        else { ensureArmish(o); o.material = bodyMaterial(pal); }
         o.userData.body = true;
       }
       this.meshes.push(o);
@@ -347,10 +356,13 @@ export class SkinnedBody {
     const head = this.bones.get('Head');
     if (!body || !head) return;
     const hi = body.skeleton.bones.indexOf(head);
-    const si = body.geometry.getAttribute('skinIndex');
-    const sw = body.geometry.getAttribute('skinWeight');
+    const bare = body.userData.lod0 as THREE.BufferGeometry;
+    const si = bare.getAttribute('skinIndex');
+    const sw = bare.getAttribute('skinWeight');
     const box = new THREE.Box3();
     const v = new THREE.Vector3();
+    const worn = body.geometry;
+    body.geometry = bare; // 옷·상세도와 상관없이 늘 같은 머리 크기
     body.skeleton.update();
     for (let i = 0; i < si.count; i++) {
       let w = 0;
@@ -360,6 +372,7 @@ export class SkinnedBody {
       body.localToWorld(v);
       box.expandByPoint(this.j.head.worldToLocal(v));
     }
+    body.geometry = worn;
     if (!box.isEmpty()) this.skull = box;
   }
 
@@ -480,7 +493,8 @@ export class SkinnedBody {
     for (const m of this.meshes) {
       if (m.userData.body) {
         const ls = lodGeometries(m.userData.lod0 as THREE.BufferGeometry);
-        m.geometry = ls[Math.min(lod, ls.length - 1)]!;
+        const l = Math.min(lod, ls.length - 1);
+        m.geometry = this.outfit ? clothedGeometry(this.outfit.body, this.outfit, l, ls[l]!, m.skeleton.bones) : ls[l]!;
         const hull = m.userData.hull as THREE.Mesh | undefined;
         if (hull) hull.geometry = skinnedHullGeometry(m.geometry);
       } else m.visible = lod < 2;

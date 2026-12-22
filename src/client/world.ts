@@ -509,16 +509,17 @@ export class World {
     canvas.style.opacity = '0'; // 준비 화면 배경이 반투명이라 모형이 비침 — 그리기는 그대로 됨
     const g = new THREE.Group();
     const basic = DATA.economy.skins[DATA.economy.defaultSkin]!;
-    // 남·여 + 반투명(카메라가 가까울 때) 한 명
-    [basic, { ...basic, body: 'female' as const }, basic].forEach((s, i) => {
+    // 옷 입은 몸(남)·칠만 한 몸(여, 옷이 없는 스킨 — clothes.ts) × 불투명·반투명(카메라가 가까울 때) — 반투명은 셰이더가 따로다
+    const plain = { ...basic, body: 'female' as const, top: 'tank' as const };
+    [basic, plain, basic, plain].forEach((s, i) => {
       const h = new Humanoid(i, 0x888888, s);
       h.setLod(0);
       h.setHeld('gun', null, '#888888');
       h.setArmor(true);
       h.setHelmet(null);
       h.setOutline(this.olMode !== 'off');
-      if (i === 2) h.setOpacity(0.5);
-      h.root.position.set(i - 1, -1, 0);
+      if (i >= 2) h.setOpacity(0.5);
+      h.root.position.set(i - 1.5, -1, 0);
       h.animate(0.016, 0, 'ground');
       g.add(h.root);
     });
