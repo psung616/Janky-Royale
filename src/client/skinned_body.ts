@@ -10,9 +10,13 @@
 import * as THREE from 'three';
 import { lambert } from './toon.ts';
 
-/** 개발 주소에 `?newbody` 가 있을 때만 (G1 — 상점 미리보기·캡처 시험용) */
+/** 새 몸을 쓰는가 — 화질 탭 '캐릭터 모델'(기본 예전) 또는 주소 `?newbody`. settings.ts 가 페이지를 열 때 정한다(G2a) */
+let newBody = false;
+export function setNewBody(on: boolean): void {
+  newBody = on;
+}
 export function newBodyOn(): boolean {
-  return typeof location !== 'undefined' && new URLSearchParams(location.search).has('newbody');
+  return newBody;
 }
 
 export type BodyKind = 'male' | 'female';
@@ -314,6 +318,11 @@ export class SkinnedBody {
     hand.updateWorldMatrix(false, false);
     setWorldQuat(hand, handQ);
     void arm;
+  }
+
+  /** 몸 재질들 (반투명·죽음 색을 같이) */
+  materials(): THREE.Material[] {
+    return this.meshes.map((m) => m.material as THREE.Material);
   }
 
   setVisible(on: boolean): void {

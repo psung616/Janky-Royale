@@ -608,14 +608,14 @@ export class World {
         g.rotation.set(r.rx, r.yaw, 0, 'YXZ');
         const c = RAGDOLL.centerY;
         g.position.set(r.x - Math.sin(r.yaw) * Math.sin(r.rx) * c, r.y - Math.cos(r.rx) * c, r.z - Math.cos(r.yaw) * Math.sin(r.rx) * c);
-        pm.human.body.color.lerp(new THREE.Color(0x777777), 0.02);
+        pm.human.fadeDead(0.02);
       } else if (life === 3) {
         // 주저앉은 뒤(DEATH_KNEEL) 옆으로 기울며 눕는다 — 가속하듯 (DEATH_TIME 에 끝)
         const t = Math.max(0, Math.min(1, (pm.human.deathT - DEATH_KNEEL) / (DEATH_TIME - DEATH_KNEEL)));
         const e = t * t;
         g.rotation.set(-Math.PI / 2 * e, rp.yaw, 0.5 * e * (1 - e) * 4 * 0.25, 'YXZ');
         g.position.y = rp.alt + 0.15 * e;
-        pm.human.body.color.lerp(new THREE.Color(0x777777), 0.02);
+        pm.human.fadeDead(0.02);
       } else if (life === 2 && !rp.ride && (pm.flopE ?? 0) > 0) {
         // 스스로 쓰러짐: 엎드림과 같은 자리(판정 캡슐과 맞게)에 눕힌다 — 엎드려 있었으면 더 많이 누운 쪽
         const pw = pm.human.proneW;

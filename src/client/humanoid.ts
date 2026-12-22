@@ -14,6 +14,8 @@ import { addHulls, hullGeometry, showHulls } from './outline.ts';
 import { newBodyOn, SkinnedBody, withBody } from './skinned_body.ts';
 
 const ATTACK_TIME = 0.32;
+/** 죽은 몸이 바래 가는 색 */
+const DEAD_GREY = new THREE.Color(0x777777);
 /** 맨손: 때린 뒤 가드를 올리고 있는 시간(초) */
 const GUARD_HOLD = 1.5;
 /** 자세 전환 따라가는 빠르기(1/초) — 클수록 빠르게 */
@@ -333,6 +335,12 @@ export class Humanoid {
     this.newBody.update();
   }
 
+  /** 죽은 몸을 회색으로 조금씩 바램 (world 가 매 프레임 — 새 몸 재질도 같이) */
+  fadeDead(k: number): void {
+    this.body.color.lerp(DEAD_GREY, k);
+    if (this.newBody) for (const m of this.newBody.materials()) (m as THREE.MeshLambertMaterial).color?.lerp(DEAD_GREY, k);
+  }
+
   /** 외곽선 켜고 끄기 (반투명일 땐 숨김) */
   setOutline(on: boolean): void {
     if (on === this.outlineOn) return;
@@ -376,12 +384,14 @@ export class Humanoid {
 
   setOpacity(a: number): void {
     const t = a < 0.999;
-    if (this.body.transparent !== t) {
-      this.body.transparent = t;
-      this.body.depthWrite = !t;
-      this.body.needsUpdate = true;
+    for (const m of this.newBody ? [this.body, ...this.newBody.materials()] : [this.body]) {
+      if (m.transparent !== t) {
+        m.transparent = t;
+        m.depthWrite = !t;
+        m.needsUpdate = true;
+      }
+      m.opacity = a;
     }
-    this.body.opacity = a;
     if (this.opaque !== !t) {
       this.opaque = !t;
       if (this.hulls) showHulls(this.hulls, this.outlineOn && this.opaque);
