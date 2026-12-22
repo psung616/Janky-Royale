@@ -5,6 +5,7 @@
  * - 착지 먼지(RC-034): 부드러운 구름 스프라이트가 고리 모양으로 퍼지며 옅어진다 (최대 DUST_MAX, 보일 때만 그려짐)
  */
 import * as THREE from 'three';
+import { keepPostKind } from './outline.ts';
 import { lambert } from './toon.ts';
 
 const PARTICLE_MAX = 120;
@@ -97,7 +98,7 @@ export class Fx {
     this.root.add(this.mesh);
     const tex = flashTexture();
     for (let i = 0; i < FLASH_MAX; i++) {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
+      const s = new THREE.Sprite(keepPostKind(new THREE.SpriteMaterial({ map: tex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true })));
       s.visible = false;
       s.scale.setScalar(0.45);
       this.root.add(s);
@@ -105,7 +106,7 @@ export class Fx {
     }
     const ptex = puffTexture();
     for (let i = 0; i < DUST_MAX; i++) {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: ptex, depthWrite: false, transparent: true, opacity: 0 }));
+      const s = new THREE.Sprite(keepPostKind(new THREE.SpriteMaterial({ map: ptex, depthWrite: false, transparent: true, opacity: 0 })));
       s.visible = false;
       this.root.add(s);
       this.puffs.push({ s, vx: 0, vz: 0, life: 0 });

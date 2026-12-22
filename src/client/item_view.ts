@@ -6,7 +6,7 @@ import type { GameData } from '../core/data.ts';
 import type { Item, ItemKind } from '../core/match.ts';
 import { KIND_COLOR } from './item_colors.ts';
 import { lambert } from './toon.ts';
-import { addHull, showHulls } from './outline.ts';
+import { addHull, keepPostKind, showHulls } from './outline.ts';
 
 /** 가까운 것만 그린다 (멀리 있는 건 어차피 안 보임) */
 const DRAW_DIST2 = 120 * 120;
@@ -98,7 +98,7 @@ export class ItemView {
       this.group.add(im);
     }
     const ringGeo = new THREE.RingGeometry(0.45, 0.6, 20);
-    const ring = (color: number, opacity: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide });
+    const ring = (color: number, opacity: number) => keepPostKind(new THREE.MeshBasicMaterial({ color, transparent: true, opacity, side: THREE.DoubleSide }));
     // 고리 색 = 아이템 종류 색 (RC-123) — 칸마다 setColorAt
     this.rings = new THREE.InstancedMesh(ringGeo, ring(0xffffff, 0.6), CAP_RINGS);
     /** UFO 보급품 바닥 표시 (초록 테두리, RC-072) */

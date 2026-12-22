@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { Obstacle } from '../core/map.ts';
 import { TREE_KINDS, treeJitter, treeKind } from './environment.ts';
+import { keepPostKind } from './outline.ts';
 import { lambert } from './toon.ts';
 
 export const TREE_CHUNK = 800;
@@ -92,7 +93,7 @@ export class Trees {
   private readonly slots: Slot[] = [];
   private faded = new Set<number>();
   private readonly ghosts: THREE.Mesh[] = [];
-  private readonly ghostMat = lambert({ color: 0x4d8f3f, transparent: true, opacity: 0.28, depthWrite: false });
+  private readonly ghostMat = keepPostKind(lambert({ color: 0x4d8f3f, transparent: true, opacity: 0.28, depthWrite: false }));
   private readonly zero = new THREE.Matrix4().makeScale(0, 0, 0);
 
   constructor(trees: Extract<Obstacle, { shape: 'circle' }>[], half: number) {

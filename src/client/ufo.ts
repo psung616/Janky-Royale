@@ -4,6 +4,7 @@
  */
 import * as THREE from 'three';
 import type { Ufo } from '../core/match.ts';
+import { keepPostKind, solidPostKind } from './outline.ts';
 import { standard } from './toon.ts';
 
 /** 착지한 상자를 남겨 두는 시간(초) */
@@ -31,8 +32,8 @@ export class UfoView {
   private readonly metal = standard({ color: 0x9aa3ad, metalness: 0.85, roughness: 0.28 });
   private readonly dark = standard({ color: 0x3a4048, metalness: 0.7, roughness: 0.4 });
   private readonly glow = new THREE.MeshBasicMaterial({ color: 0x7dffb0, fog: false });
-  private readonly dome = standard({ color: 0x9fe8ff, metalness: 0.1, roughness: 0.05, transparent: true, opacity: 0.45 });
-  private readonly beamMat = new THREE.MeshBasicMaterial({ color: 0x8dffc0, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false });
+  private readonly dome = solidPostKind(standard({ color: 0x9fe8ff, metalness: 0.1, roughness: 0.05, transparent: true, opacity: 0.45 }));
+  private readonly beamMat = keepPostKind(new THREE.MeshBasicMaterial({ color: 0x8dffc0, transparent: true, opacity: 0.1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
 
   add(u: Ufo): void {
     if (this.views.has(u.id)) return;

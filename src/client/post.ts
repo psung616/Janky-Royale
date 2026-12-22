@@ -1,6 +1,6 @@
 /**
  * '높음' 화질 후처리 (RC-027): 주변광 차폐(GTAO, 은은하게) + 안티에일리어싱(MSAA 렌더 타깃).
- * 툰 외곽선 (RC-141, 1b-2): 깊이 차이로 모든 물체의 테두리를 검게 그린다(높음 화질 + 툰). 먼 곳은 안개에 맞춰 옅어진다.
+ * 툰 외곽선 (RC-141, 1b-2 · RC-177 종류표): 깊이 차이로 물체의 테두리를 검게 그린다(높음 화질 + 툰). 땅·하늘·풀은 선이 없다. 먼 곳은 안개에 맞춰 옅어진다.
  * three 에 들어 있는 examples(jsm) 만 쓴다 — 의존성 추가 없음(D-008). 낮음·중간에서는 이 파일을 불러오지도 않는다.
  * 렌더 타깃에 그릴 때는 톤매핑이 안 걸리고, 마지막 OutputPass 가 톤매핑·sRGB 를 한 번 한다.
  */
@@ -10,42 +10,93 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { outlineWidth, POST_KIND } from './outline.ts';
 
-/** 깊이 테두리 셰이더: 이웃 4점과의 거리 차이가 (가까운 쪽 거리 × EDGE_REL) 를 넘으면 선 */
+/**
+ * 깊이 테두리 셰이더 (RC-177): 둘레 8점 가운데 '나보다 앞에 있는 물체' 가 있으면 선 — 선은 물체 바깥쪽에 생기고
+ * (캐릭터 껍데기와 같은 방식·같은 굵기 — 뒤도 물체면 한 칸은 안쪽), 땅끼리·풀·하늘은 앞에 있어도 선이 되지 않는다. 종류는 알파로 읽는다(outline.ts POST_KIND).
+ * 픽셀을 정확히 한 칸씩 읽는다(texelFetch) — 1.5칸 옆을 부드럽게 읽으면 두 픽셀의 알파가 평균 나서 풀이 물체로 읽혔다
+ */
 const OutlineShader = {
   name: 'JrDepthOutline',
   uniforms: {
     tDiffuse: { value: null as THREE.Texture | null },
     tDepth: { value: null as THREE.Texture | null },
-    texel: { value: new THREE.Vector2(1, 1) },
+    width: { value: 2 },
     cameraNear: { value: 0.1 },
     cameraFar: { value: 1000 },
     fadeNear: { value: 80 },
     fadeFar: { value: 400 },
     lineColor: { value: new THREE.Color(0x15121a) },
   },
-  vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  vertexShader: `void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
     #include <packing>
     uniform sampler2D tDiffuse; uniform sampler2D tDepth;
-    uniform vec2 texel; uniform float cameraNear; uniform float cameraFar; uniform float fadeNear; uniform float fadeFar;
+    uniform int width; uniform float cameraNear; uniform float cameraFar; uniform float fadeNear; uniform float fadeFar;
     uniform vec3 lineColor;
-    varying vec2 vUv;
-    float dist(vec2 uv) { return -perspectiveDepthToViewZ(texture2D(tDepth, uv).x, cameraNear, cameraFar); }
-    // 알파 0 = 외곽선에서 뺀 재질(풀·캐릭터 껍데기, RC-142): 그 픽셀이 나보다 앞에 있으면 경계로 치지 않는다
-    float nb(vec2 uv, float c) { float z = dist(uv); return (texture2D(tDiffuse, uv).a < 0.5 && z < c) ? c : z; }
+    // 물체가 덮은 비율: 물체(1)와 땅(${POST_KIND.ground})이 섞인 가장자리는 0~1, 풀(0)이 한 표본이라도 섞이면 0
+    float cover(ivec2 p) { return clamp((texelFetch(tDiffuse, p, 0).a - ${POST_KIND.ground.toFixed(2)}) / ${(1 - POST_KIND.ground).toFixed(2)}, 0.0, 1.0); }
+    float dist(ivec2 p) { return -perspectiveDepthToViewZ(texelFetch(tDepth, p, 0).x, cameraNear, cameraFar); }
+    // 상대 차이: 앞 물체까지 거리의 4~8% 넘게 벌어지면 선 (비스듬한 같은 면은 안 걸림). 먼 물체는 옅게
+    float gap(float n, float f) { return smoothstep(0.04, 0.08, (f - n) / max(n, 0.001)) * (1.0 - smoothstep(fadeNear, fadeFar, n)); }
+    ivec2 top;
+    // p 에서 dir 만큼 떨어진 칸에 behind 보다 앞선 물체가 있으면 선의 진하기. far = 그 칸까지의 거리(땅·하늘이라도)
+    float look(ivec2 p, ivec2 dir, float behind, inout float far) {
+      ivec2 q = clamp(p + dir, ivec2(0), top);
+      float f = cover(q);
+      float n = dist(q);
+      far = max(far, n);
+      if (f < 0.05) return 0.0;
+      if (f < 0.95) {
+        // 섞인 픽셀의 깊이는 네 표본 중 하나라 믿을 수 없다 → 한 칸 더 안쪽이 온전한 물체일 때만 그 깊이로
+        q = clamp(q + sign(dir), ivec2(0), top);
+        if (cover(q) < 0.95) return 0.0;
+        n = dist(q);
+      }
+      return f * gap(n, behind);
+    }
+    // 섞인 픽셀의 주인: 바로 옆 온전한 물체 가운데 가장 먼 것 (앞 물체와 뒤 물체가 함께 닿으면 앞 물체의 선은 look 이 그린다). 없으면 0
+    float owner(ivec2 p) {
+      float o = 0.0;
+      for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        ivec2 q = clamp(p + ivec2(x, y), ivec2(0), top);
+        if (cover(q) >= 0.95) o = max(o, dist(q));
+      }
+      return o;
+    }
+    // 뒤도 물체인 가장자리는 알파로 섞인 비율을 알 수 없다 → 앞 물체의 맨 바깥 칸까지 선으로 덮어 틈이 없게
+    float inner(ivec2 p, ivec2 dir, float here) {
+      ivec2 q = clamp(p + dir, ivec2(0), top);
+      return cover(q) < 0.95 ? 0.0 : gap(here, dist(q));
+    }
     void main() {
-      vec4 col = texture2D(tDiffuse, vUv);
-      if (col.a < 0.5) { gl_FragColor = vec4(col.rgb, 1.0); return; }
-      float c = dist(vUv);
-      float l = nb(vUv - vec2(texel.x, 0.0), c); float r = nb(vUv + vec2(texel.x, 0.0), c);
-      float d = nb(vUv - vec2(0.0, texel.y), c); float u = nb(vUv + vec2(0.0, texel.y), c);
-      float near = min(c, min(min(l, r), min(d, u)));
-      float diff = max(max(abs(l - c), abs(r - c)), max(abs(d - c), abs(u - c)));
-      // 상대 차이: 가까운 쪽 거리의 4~8% 넘게 벌어지면 선 (땅 경사·같은 면은 안 걸림)
-      float edge = smoothstep(0.04, 0.08, diff / max(near, 0.001));
-      edge *= 1.0 - smoothstep(fadeNear, fadeFar, near);
-      gl_FragColor = vec4(mix(col.rgb, lineColor, edge * 0.85), 1.0);
+      ivec2 p = ivec2(gl_FragCoord.xy);
+      top = textureSize(tDiffuse, 0) - 1;
+      vec3 col = texelFetch(tDiffuse, p, 0).rgb;
+      float here = dist(p);
+      float f = cover(p);
+      bool mixed = f > 0.05 && f < 0.95;
+      float own = mixed ? owner(p) : 0.0;
+      if (own > 0.0) here = own;
+      float line = 0.0; float far = 0.0;
+      // 물체 위에서는 바깥쪽 한 칸을 줄인다 (안쪽 한 칸을 더 그리므로 굵기는 같다)
+      int w = f >= 0.95 ? width - 1 : width;
+      if (w > 0) {
+        int k = max(1, (w * 7 + 5) / 10);
+        line = max(line, look(p, ivec2(w, 0), here, far)); line = max(line, look(p, ivec2(-w, 0), here, far));
+        line = max(line, look(p, ivec2(0, w), here, far)); line = max(line, look(p, ivec2(0, -w), here, far));
+        line = max(line, look(p, ivec2(k, k), here, far)); line = max(line, look(p, ivec2(-k, -k), here, far));
+        line = max(line, look(p, ivec2(k, -k), here, far)); line = max(line, look(p, ivec2(-k, k), here, far));
+      }
+      if (f >= 0.95) {
+        line = max(line, max(inner(p, ivec2(1, 0), here), inner(p, ivec2(-1, 0), here)));
+        line = max(line, max(inner(p, ivec2(0, 1), here), inner(p, ivec2(0, -1), here)));
+      } else if (own > 0.0) {
+        // 땅·하늘과 섞인 물체 가장자리: 물체가 덮고 남은 만큼만 선 (물체와 선 사이에 배경색이 비치지 않게)
+        line = max(line, (1.0 - f) * gap(own, far));
+      }
+      gl_FragColor = vec4(mix(col, lineColor, line * 0.85), 1.0);
     }`,
 };
 
@@ -95,9 +146,7 @@ export class PostFx {
     // 컴포저가 모든 패스를 전체 크기로 맞춘 뒤 AO 만 줄인다
     this.bound = null;
     this.gtao?.setSize(Math.round(w * pixelRatio * AO_SCALE), Math.round(h * pixelRatio * AO_SCALE));
-    // 선 굵기: 1080p 기준 약 1.5px (작은 화면에선 1px 밑으로 내려가지 않게)
-    const k = Math.max(1, (h * pixelRatio) / 720);
-    this.outline?.uniforms.texel!.value.set(k / (w * pixelRatio), k / (h * pixelRatio));
+    if (this.outline) this.outline.uniforms.width!.value = outlineWidth(h * pixelRatio);
     this.bindDepth();
   }
 

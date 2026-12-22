@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { standard } from './toon.ts';
-import { addHulls, showHulls } from './outline.ts';
+import { addHulls, keepPostKind, showHulls } from './outline.ts';
 
 export interface RenderVehicle {
   id: number;
@@ -267,7 +267,7 @@ export class VehicleView {
   private readonly wrecks: { group: THREE.Group; t: number }[] = [];
   private readonly mats: Mats = {
     fabric: standard({ color: 0x2b2f36, metalness: 0, roughness: 0.95 }),
-    flame: new THREE.MeshBasicMaterial({ color: 0xffa23a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+    flame: keepPostKind(new THREE.MeshBasicMaterial({ color: 0xffa23a, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })),
     wire: standard({ color: 0xc8ccd2, metalness: 0.9, roughness: 0.32 }),
     plastic: standard({ color: 0xc8202a, metalness: 0.05, roughness: 0.55 }),
     rubber: standard({ color: 0x1d1d1f, metalness: 0, roughness: 0.9 }),

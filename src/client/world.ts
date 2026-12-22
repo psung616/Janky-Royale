@@ -42,7 +42,7 @@ import { lambert } from './toon.ts';
 import { playerLook } from './player_look.ts';
 import { newBodyOn } from './skinned_body.ts';
 import { allFaceTextures } from './faces.ts';
-import { outlineMode, type OutlineMode } from './outline.ts';
+import { keepPostKind, outlineMode, setPostKind, setPostTag, type OutlineMode } from './outline.ts';
 
 export interface RenderPlayer {
   id: number;
@@ -176,7 +176,7 @@ export class World {
   /** 차에 탔을 때 3인칭 카메라를 이만큼 더 뒤로 (m, main 이 정함) */
   rideDist = 0;
   private rideDistNow = 0;
-  private readonly tracerMat = new THREE.LineBasicMaterial({ color: 0xffe28a, transparent: true, opacity: 0.9 });
+  private readonly tracerMat = keepPostKind(new THREE.LineBasicMaterial({ color: 0xffe28a, transparent: true, opacity: 0.9 }));
   private time = 0;
 
   private readonly data: GameData;
@@ -319,11 +319,11 @@ export class World {
     this.aircraft = new Aircraft();
     this.plane = this.aircraft.root;
     this.root.add(this.plane);
-    const wallMat = new THREE.MeshBasicMaterial({ color: 0x3a8dff, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false });
+    const wallMat = keepPostKind(new THREE.MeshBasicMaterial({ color: 0x3a8dff, transparent: true, opacity: 0.22, side: THREE.DoubleSide, depthWrite: false }));
     this.zoneWall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 160, 128, 1, true), wallMat);
     this.zoneWall.position.y = 70;
     this.root.add(this.zoneWall);
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false });
+    const ringMat = keepPostKind(new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
     // 다음 구역 고리: 땅을 따라가는 띠 (지형 — RC-083). 구역이 바뀔 때만 다시 만든다
     this.nextRing = new THREE.Mesh(new THREE.BufferGeometry(), ringMat);
     this.nextRingKey = '';
@@ -335,10 +335,12 @@ export class World {
     const sea = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), lambert({ color: 0x2f7fb8 }));
     sea.rotation.x = -Math.PI / 2;
     sea.position.y = -0.6;
+    setPostKind(sea.material, 'ground');
     this.root.add(sea);
     const sand = new THREE.Mesh(new THREE.PlaneGeometry(map.size + 24, map.size + 24), lambert({ color: 0xe6d29a }));
     sand.rotation.x = -Math.PI / 2;
     sand.position.y = -0.25;
+    setPostKind(sand.material, 'ground');
     this.root.add(sand);
 
     // 땅 텍스처·길·풀숲 자리 (RC-032: terrain.ts·environment.ts)
@@ -350,6 +352,7 @@ export class World {
     // 눕히면 텍스처 위쪽(캔버스 y=0)이 월드 -z 쪽이 되어 toPx 와 방향이 맞는다
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
+    setPostKind(ground.material, 'ground'); // 능선마다 검은 선이 그어지지 않게 (RC-177)
     this.root.add(ground);
   }
 
@@ -410,7 +413,7 @@ export class World {
     g.fillText(text, 160, 32);
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: true, transparent: true, depthWrite: false /* 높음 깊이 외곽선이 이름표 사각형을 그리지 않게 (RC-141) */ }));
+    const sp = new THREE.Sprite(keepPostKind(new THREE.SpriteMaterial({ map: tex, depthTest: true, transparent: true, depthWrite: false /* 높음 깊이 외곽선이 이름표 사각형을 그리지 않게 (RC-141) */ })));
     sp.scale.set(3, 0.6, 1);
     sp.position.y = 2.3;
     return sp;
@@ -624,7 +627,7 @@ export class World {
       // 몸(group)이 아니라 root 에 따로 둔다 — 엎드리면 group 이 돌아 링이 세로로 서는 것을 막음. 60m 안·차에 안 탔을 때만
       const shieldOn = !!(rp.fx && rp.fx & 16) && life === 2 && !rp.ride && d2 < 60 * 60;
       if (shieldOn && !pm.shieldRing) {
-        pm.shieldRing = new THREE.Mesh(SHIELD_RING_GEO, new THREE.MeshBasicMaterial({ color: 0x1e9bff, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
+        pm.shieldRing = new THREE.Mesh(SHIELD_RING_GEO, keepPostKind(new THREE.MeshBasicMaterial({ color: 0x1e9bff, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide })));
         pm.shieldRing.rotation.x = -Math.PI / 2;
         pm.shieldRing.renderOrder = 2;
         this.root.add(pm.shieldRing);
@@ -1052,6 +1055,7 @@ export class World {
     this.lastFrame = now;
     this.sky.update(dt, this.camera.position);
     this.foliage?.update(this.camera.position.x, this.camera.position.z);
+    setPostTag(!!this.post?.opts.outline);
     this.renderer.info.reset();
     if (this.post) this.post.render();
     else this.renderer.render(this.scene, this.camera);

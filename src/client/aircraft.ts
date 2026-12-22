@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { keepPostKind } from './outline.ts';
 import { standard } from './toon.ts';
 
 /** 엔진 위치 (x, 날개 아래 y, 앞 z) */
@@ -121,7 +122,7 @@ export class Aircraft {
     // 프로펠러: 날 4개 + 돌 때 흐린 원판
     const bladeGeo = mergeGeometries([new THREE.BoxGeometry(0.2, 3.1, 0.06), new THREE.BoxGeometry(3.1, 0.2, 0.06)])!;
     const discGeo = new THREE.CircleGeometry(1.58, 24);
-    const discMat = new THREE.MeshBasicMaterial({ color: 0x30343a, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide });
+    const discMat = keepPostKind(new THREE.MeshBasicMaterial({ color: 0x30343a, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide }));
     for (const [x, y, z] of ENGINES) {
       const blades = new THREE.Mesh(bladeGeo, dark);
       blades.position.set(x, y, z + 0.75);

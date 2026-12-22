@@ -13,7 +13,7 @@ import { DATA, type SkinDef } from '../core/data.ts';
 import { applySurfaces, buildBareHead, buildOutfit, fabricTexture, OLD_SKULL, type Bone, type Lod, type OutfitColors } from './outfit.ts';
 import { lambert, standard } from './toon.ts';
 import { helmetGeometry } from './helmet_models.ts';
-import { addHull, addHulls, hullGeometry, showHulls } from './outline.ts';
+import { fadePostKind, addHull, addHulls, hullGeometry, showHulls } from './outline.ts';
 import { armSkin } from './clothes.ts';
 import { newBodyOn, SkinnedBody, withBody } from './skinned_body.ts';
 
@@ -511,6 +511,7 @@ export class Humanoid {
         m.depthWrite = !t || m !== this.body;
         m.needsUpdate = true;
       }
+      fadePostKind(m, t);
       m.opacity = a;
     }
     if (this.opaque !== !t) {

@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { keepPostKind, POST_KIND, postTagUniform, setPostKind } from './outline.ts';
 import { lambert } from './toon.ts';
 
 /** 하늘 꼭대기·지평선 색. 안개와 환경맵이 같은 값을 쓴다 */
@@ -46,7 +47,7 @@ export class Sky {
         fog: false,
         // 안개는 톤매핑 뒤에 섞이므로 하늘도 톤매핑하지 않아야 지평선에서 안개와 같은 색이 된다
         toneMapped: false,
-        uniforms: { zenith: { value: ZENITH.clone() }, horizon: { value: HORIZON.clone() }, below: { value: BELOW.clone() } },
+        uniforms: { zenith: { value: ZENITH.clone() }, horizon: { value: HORIZON.clone() }, below: { value: BELOW.clone() }, uPostTag: postTagUniform() },
         vertexShader: /* glsl */ `
           varying float vH;
           void main() {
@@ -55,11 +56,11 @@ export class Sky {
             gl_Position = p.xyww; // 항상 가장 먼 깊이
           }`,
         fragmentShader: /* glsl */ `
-          uniform vec3 zenith; uniform vec3 horizon; uniform vec3 below;
+          uniform vec3 zenith; uniform vec3 horizon; uniform vec3 below; uniform float uPostTag;
           varying float vH;
           void main() {
             vec3 c = vH >= 0.0 ? mix(horizon, zenith, pow(clamp(vH, 0.0, 1.0), 0.55)) : mix(horizon, below, clamp(-vH * 6.0, 0.0, 1.0));
-            gl_FragColor = vec4(c, 1.0);
+            gl_FragColor = vec4(c, mix(1.0, ${POST_KIND.ground.toFixed(2)}, uPostTag)); // 외곽선 종류 = 땅·하늘 (RC-177)
             #include <colorspace_fragment>
           }`,
       }),
@@ -77,7 +78,7 @@ export class Sky {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.anisotropy = 4;
-    this.band = new THREE.Mesh(bandGeo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false }));
+    this.band = new THREE.Mesh(bandGeo, keepPostKind(new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false })));
     this.band.renderOrder = -9;
     this.band.frustumCulled = false;
     this.group.add(this.band);
@@ -94,6 +95,7 @@ export class Sky {
     const geo = mergeGeometries(lumps)!;
     for (const g of lumps) g.dispose();
     this.clouds = new THREE.InstancedMesh(geo, lambert({ color: 0xffffff, emissive: 0xc9d6e2, emissiveIntensity: 0.55, flatShading: true, fog: false }), MAX_CLOUDS);
+    setPostKind(this.clouds.material as THREE.Material, 'ground');
     this.clouds.frustumCulled = false;
     // 고정 시드(보기용)로 흩어 놓는다 — 게임 로직이 아니라 Math.random 금지 규칙과 무관하지만 매번 같은 하늘이 되게
     let seed = 7;

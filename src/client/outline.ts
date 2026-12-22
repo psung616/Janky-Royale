@@ -31,17 +31,69 @@ export const OUTLINE_MAX = 0.04;
 
 let shared: THREE.MeshBasicMaterial | null = null;
 /**
- * 높음 깊이 외곽선에서 빼기 (RC-142): 이 재질이 그린 픽셀은 알파 0 으로 표시하고, post.ts 외곽선 패스가 그 픽셀과
- * 그 픽셀이 앞을 가린 경계를 건너뛴다. 화면 캔버스는 알파가 없어(alpha:false) 보이는 색은 그대로 — 풀(먼 풀밭이 까맣게 뭉침)·캐릭터 껍데기(껍데기가 선)
+ * 높음 깊이 외곽선(post.ts)의 종류표 (RC-177): 재질이 화면 알파에 자기 종류를 적는다.
+ * 물체 = 1 (아무것도 안 해도 됨, 선 있음) · 땅·바다·하늘·구름 = GROUND (자기 선은 없고 앞에 선 물체의 선은 받음) · 풀·껍데기 = 0.
+ * MSAA 는 가장자리 픽셀의 알파를 네 표본의 평균으로 만든다 → GROUND 를 0.8 로 두면 풀이 한 표본이라도 섞인 픽셀은 0.75 이하,
+ * 안 섞인 픽셀은 0.8 이상이라 평균이 되어도 종류가 뒤섞이지 않는다 (RC-142 의 0/1 두 종류는 풀 가장자리가 물체로 읽혀 검은 점이 됐음)
  */
-export function skipPostOutline(m: THREE.Material): void {
+export const POST_KIND = { none: 0, ground: 0.8, object: 1 } as const;
+/**
+ * 알파 표시는 외곽선 후처리를 쓰는 동안만 (world.ts 가 켜고 끔). three r187 은 화면 캔버스를 늘 알파 있는 것으로 만들기 때문에
+ * 후처리 없이(낮음·중간) 알파를 줄이면 그 픽셀에 페이지 배경이 비친다
+ */
+const postTag = { value: 0 };
+export function setPostTag(on: boolean): void {
+  postTag.value = on ? 1 : 0;
+}
+
+/** 깊이 외곽선 굵기(px): 1080p 에서 2 — 캐릭터 껍데기(OUTLINE_PER_M, 약 1.9px)와 맞춘다. 셰이더가 픽셀 칸으로 세므로 정수 */
+export const outlineWidth = (bufferHeight: number): number => Math.max(1, Math.round(bufferHeight / 540));
+
+/** 이 재질이 그린 픽셀의 종류를 적는다 (불투명 재질용) */
+export function setPostKind(m: THREE.Material, kind: 'none' | 'ground'): void {
   const prev = m.onBeforeCompile;
   m.onBeforeCompile = (sh, r) => {
     prev.call(m, sh, r);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>', '#include <dithering_fragment>\n  gl_FragColor.a = 0.0;');
+    sh.uniforms.uPostTag = postTag;
+    sh.fragmentShader = sh.fragmentShader
+      .replace('void main() {', 'uniform float uPostTag;\nvoid main() {')
+      .replace('#include <dithering_fragment>', `#include <dithering_fragment>\n  gl_FragColor.a = mix(1.0, ${POST_KIND[kind].toFixed(2)}, uPostTag);`);
   };
   const key = m.customProgramCacheKey.bind(m);
-  m.customProgramCacheKey = () => key() + '|nopost';
+  m.customProgramCacheKey = () => `${key()}|post-${kind}`;
+}
+
+/** 하늘 돔처럼 셰이더를 직접 쓰는 재질이 같은 표시를 하게 (uniform 이름 uPostTag) */
+export const postTagUniform = (): { value: number } => postTag;
+
+/** 반투명 재질: 색만 섞고 뒤 픽셀의 종류 표시(알파)는 그대로 둔다 — 안 그러면 연기·이름표 뒤의 땅·풀이 물체로 읽혀 선이 생긴다 */
+export function keepPostKind<T extends THREE.Material>(m: T): T {
+  m.blendSrc = THREE.SrcAlphaFactor;
+  m.blendDst = m.blending === THREE.AdditiveBlending ? THREE.OneFactor : THREE.OneMinusSrcAlphaFactor;
+  m.blendEquation = THREE.AddEquation;
+  m.blendSrcAlpha = THREE.ZeroFactor;
+  m.blendDstAlpha = THREE.OneFactor;
+  m.blending = THREE.CustomBlending;
+  return m;
+}
+
+/** 반투명하지만 물체로 치는 재질(UFO 돔): 뒤가 땅·하늘이어도 선이 있다 */
+export function solidPostKind<T extends THREE.Material>(m: T): T {
+  keepPostKind(m).blendSrcAlpha = THREE.OneFactor;
+  return m;
+}
+
+/**
+ * 가까운 카메라에 비켜 주느라 반투명해진 캐릭터: 선이 없다(껍데기 선도 그동안 꺼진다). 표시를 0 으로 지워 뒤가 물체든 땅이든 같게 —
+ * 후처리가 없을 때 0 으로 지우면 페이지 배경이 비치므로 그때는 그대로 둔다. on = false 면 보통 섞기로 되돌린다
+ */
+export function fadePostKind(m: THREE.Material, on: boolean): void {
+  if (!on) {
+    m.blending = THREE.NormalBlending;
+    return;
+  }
+  if (m.blending !== THREE.CustomBlending) keepPostKind(m);
+  m.blendDstAlpha = postTag.value > 0 ? THREE.ZeroFactor : THREE.OneFactor;
 }
 
 /** 모든 껍데기가 같이 쓰는 재질: 뒷면만, 법선 방향으로 거리 비례만큼 부풂 (인스턴스 메시도 됨) */
@@ -70,7 +122,7 @@ export function outlineMaterial(): THREE.MeshBasicMaterial {
   // 셰이더가 달라졌음을 캐시에 알림
   m.customProgramCacheKey = () => 'jr-outline';
   // 높음에서도 캐릭터는 껍데기가 선 — 깊이 외곽선이 그 둘레에 한 겹 더 그리지 않게
-  skipPostOutline(m);
+  setPostKind(m, 'none');
   shared = m;
   return m;
 }
