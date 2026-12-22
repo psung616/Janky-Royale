@@ -9,9 +9,10 @@
  */
 import * as THREE from 'three';
 import { lambert } from './toon.ts';
-import { skinnedHullGeometry } from './outline.ts';
+import { hullGeometry, skinnedHullGeometry } from './outline.ts';
 import type { SkinDef } from '../core/data.ts';
 import { clothedGeometry, clothedMaterial, hasClothes } from './clothes.ts';
+import { faceIndex, FACES, headGeometry, headMaterial, underFace, type FaceLook } from './faces.ts';
 
 /** 새 몸을 쓰는가 — 화질 탭 '캐릭터 모델'(기본 예전) 또는 주소 `?newbody`. settings.ts 가 페이지를 열 때 정한다(G2a) */
 let newBody = false;
@@ -179,38 +180,6 @@ function bodyMaterial(colors: THREE.Color[]): THREE.Material {
   return m;
 }
 
-/** 눈알 색: 그림이 없으니 눈마다 가장 앞(+z) 쪽 끝만 검은 눈동자, 나머지 흰자 (모든 몸이 같이 씀).
- *  눈 메시는 반쪽 구라 무게 중심이 뒤로 치우친다 → 앞 끝에서 반지름 비율로 자름 */
-const PUPIL_DEPTH = 0.3;
-const eyeCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
-function eyeGeometry(mesh: THREE.SkinnedMesh): THREE.BufferGeometry {
-  const src = mesh.geometry;
-  let g = eyeCache.get(src);
-  if (g) return g;
-  const pos = src.getAttribute('position');
-  const P: THREE.Vector3[] = [];
-  for (let i = 0; i < pos.count; i++) P.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix));
-  const side = (p: THREE.Vector3) => (p.x >= 0 ? 0 : 1);
-  const front = [-Infinity, -Infinity];
-  const lo = [Infinity, Infinity];
-  for (const p of P) { const s = side(p); front[s] = Math.max(front[s]!, p.z); lo[s] = Math.min(lo[s]!, p.z); }
-  const col = new Float32Array(pos.count * 3);
-  const white = new THREE.Color('#f4f1ea');
-  const dark = new THREE.Color('#15110f');
-  P.forEach((p, i) => {
-    const s = side(p);
-    const depth = (front[s]! - lo[s]!) * PUPIL_DEPTH * 0.5;
-    (p.z > front[s]! - depth ? dark : white).toArray(col, i * 3);
-  });
-  g = new THREE.BufferGeometry();
-  for (const k of Object.keys(src.attributes)) g.setAttribute(k, src.getAttribute(k));
-  g.setIndex(src.index);
-  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  g.boundingSphere = src.boundingSphere;
-  eyeCache.set(src, g);
-  return g;
-}
-
 /** 상세도별 몸 지오메트리 [가까이 원본, 보통, 멀리] — 꼭짓점 속성은 원본과 같이 쓰고 인덱스만 다름 (모든 몸이 같이 씀) */
 let bodySeq = 0;
 const lodCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry[]>();
@@ -227,6 +196,27 @@ function lodGeometries(src: THREE.BufferGeometry): THREE.BufferGeometry[] {
   }
   lodCache.set(src, l);
   return l;
+}
+
+const facelessCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+/** 옷이 없는 스킨의 몸: 얼굴 판(faces.ts)이 덮는 얼굴 앞면만 뺀다 */
+function faceless(kind: BodyKind, src: THREE.BufferGeometry): THREE.BufferGeometry {
+  let g = facelessCache.get(src);
+  if (g) return g;
+  const pos = src.getAttribute('position');
+  const hid = (i: number) => underFace(kind, pos.getX(i), pos.getY(i), pos.getZ(i));
+  const idx: number[] = [];
+  const s = src.index!;
+  for (let i = 0; i < s.count; i += 3) {
+    const [a, b, c] = [s.getX(i), s.getX(i + 1), s.getX(i + 2)];
+    if (!(hid(a) && hid(b) && hid(c))) idx.push(a, b, c);
+  }
+  g = new THREE.BufferGeometry();
+  for (const k of Object.keys(src.attributes)) g.setAttribute(k, src.getAttribute(k));
+  g.setIndex(idx);
+  g.boundingSphere = src.boundingSphere;
+  facelessCache.set(src, g);
+  return g;
 }
 
 const _q = new THREE.Quaternion();
@@ -273,48 +263,90 @@ const _g = new THREE.Vector3();
 
 export class SkinnedBody {
   readonly group: THREE.Object3D;
-  readonly meshes: THREE.SkinnedMesh[] = [];
+  /** 그리는 메시: 몸(옷 포함) + 얼굴·머리카락(faces.ts) */
+  readonly meshes: THREE.Mesh[] = [];
+  private body!: THREE.SkinnedMesh;
+  private readonly head: THREE.Mesh;
+  private readonly look: FaceLook;
+  private eyes: THREE.BufferGeometry | null = null;
+  private helmeted = false;
   private readonly bones = new Map<string, THREE.Bone>();
   private readonly links: { bone: THREE.Bone; joint: THREE.Object3D; offset: THREE.Quaternion }[] = [];
   private readonly scaleY: number;
   private readonly j: BodyJoints;
   /** 옷을 입은 스킨 (clothes.ts, G3c) — 없으면 몸에 칠하기만 */
   private readonly outfit: SkinDef | null;
+  private readonly kind: BodyKind;
 
-  constructor(tpl: Template, j: BodyJoints, colors: BodyColors, def: SkinDef) {
+  constructor(tpl: Template, j: BodyJoints, colors: BodyColors, def: SkinDef, id: number) {
     this.j = j;
+    this.kind = def.body;
+    this.look = FACES[def.body][faceIndex(id, def)]!;
     this.outfit = hasClothes(def) ? def : null;
     this.group = tpl.clone(tpl.scene);
     this.group.name = 'newbody';
     this.scaleY = tpl.restPelvisY / j.hipsY;
     const skin = new THREE.Color(colors.skin);
     const pal = [skin, new THREE.Color(colors.top), new THREE.Color(colors.bottom), SHOE];
+    const extra: THREE.Object3D[] = [];
     this.group.traverse((o) => {
       if (o instanceof THREE.Bone) this.bones.set(o.name, o);
       if (!(o instanceof THREE.SkinnedMesh)) return;
+      const name = (o.material as THREE.Material).name;
+      // 모델의 눈·눈썹은 안 그린다 — 얼굴은 faces.ts 가 그림(눈 자리 높이만 씀)
+      if (/Eye|Hair/i.test(name)) {
+        if (/Eye/i.test(name)) this.eyes = o.geometry;
+        extra.push(o);
+        return;
+      }
       o.castShadow = true;
       o.receiveShadow = true;
       o.frustumCulled = false; // 뼈로 움직여 경계 구가 맞지 않음
-      const name = (o.material as THREE.Material).name;
-      // 눈·눈썹은 작아서 외곽선을 달면 얼굴이 뭉개진다 (G0 테스트 컷)
-      if (/Eye/i.test(name)) { o.geometry = eyeGeometry(o); o.material = lambert({ vertexColors: true }); o.userData.noHull = true; }
-      else if (/Hair/i.test(name)) { o.material = lambert({ color: colors.hair }); o.userData.noHull = true; }
-      else {
-        o.userData.lod0 = o.geometry;
-        if (this.outfit) {
-          o.material = clothedMaterial(this.outfit, colors);
-          // 상세도 셋을 미리 만든다(같은 옷은 처음 한 번, 약 0.1초) — 경기 중 가까이 온 사람 때문에 멈칫하지 않게, 경기 시작 준비 화면 뒤에서
-          lodGeometries(o.geometry).forEach((g, l) => clothedGeometry(def.body, def, l, g, o.skeleton.bones));
-        }
-        else { ensureArmish(o); o.material = bodyMaterial(pal); }
-        o.userData.body = true;
-      }
-      this.meshes.push(o);
+      o.userData.lod0 = o.geometry;
+      if (this.outfit) o.material = clothedMaterial(this.outfit, colors);
+      else { ensureArmish(o); o.material = bodyMaterial(pal); }
+      o.userData.body = true;
+      this.body = o;
     });
+    for (const o of extra) o.removeFromParent();
+    // 상세도 셋을 미리 만든다(같은 옷·머리 모양은 처음 한 번) — 경기 중 가까이 온 사람 때문에 멈칫하지 않게, 경기 시작 준비 화면 뒤에서
+    for (const l of [0, 1, 2]) { this.bodyGeometry(l); this.headGeometry(l); }
+    this.head = new THREE.Mesh(this.headGeometry(0), headMaterial(this.look, colors.skin));
+    this.head.name = 'face';
+    this.head.castShadow = true;
+    // 그림자는 드리우기만 — 받게 하면 머리 가닥이 서로의 그림자로 얼룩진다
+    // 기본 자세 좌표로 만들었으니 머리 뼈의 '기본 자세 되돌리기' 행렬로 붙인다 (그 뒤 머리 뼈 배율·움직임을 따라감)
+    const hb = this.bones.get('Head')!;
+    const inv = this.body.skeleton.boneInverses[this.body.skeleton.bones.indexOf(hb)]!;
+    inv.clone().multiply(this.body.bindMatrix).decompose(this.head.position, this.head.quaternion, this.head.scale);
+    hb.add(this.head);
+    this.meshes.push(this.body, this.head);
     this.bones.get('Head')?.scale.setScalar(NEW_HEAD_SCALE);
     for (const n of ['upperarm_l', 'upperarm_r']) this.bones.get(n)?.scale.setScalar(NEW_ARM_SCALE);
     j.root.add(this.group);
     this.calibrate();
+  }
+
+  private bodyGeometry(lod: number): THREE.BufferGeometry {
+    const ls = lodGeometries(this.body.userData.lod0 as THREE.BufferGeometry);
+    const l = Math.min(lod, ls.length - 1);
+    return this.outfit ? clothedGeometry(this.kind, this.outfit, l, ls[l]!, this.body.skeleton.bones) : faceless(this.kind, ls[l]!);
+  }
+  private headGeometry(lod: number): THREE.BufferGeometry {
+    const ls = lodGeometries(this.body.userData.lod0 as THREE.BufferGeometry);
+    const l = Math.min(lod, ls.length - 1);
+    return headGeometry(this.kind, this.look.hair, l, this.helmeted, ls[l]!, this.eyes);
+  }
+  /** 헬멧을 쓰는 동안은 머리카락을 납작하게 (뾰족머리가 헬멧을 뚫지 않게) */
+  setHelmeted(on: boolean): void {
+    if (on === this.helmeted) return;
+    this.helmeted = on;
+    this.dressHead();
+  }
+  private dressHead(): void {
+    this.head.geometry = this.headGeometry(Math.max(0, this.lod));
+    const hull = this.head.userData.hull as THREE.Mesh | undefined;
+    if (hull) hull.geometry = hullGeometry(this.head.geometry);
   }
 
   /** 우리 관절이 기본 자세(회전 0)일 때 한 번: 모델 팔다리를 아래로 내리고 관절 → 뼈 회전 차이를 기록 */
@@ -352,9 +384,9 @@ export class SkinnedBody {
   /** 머리 뼈가 주로 움직이는 꼭짓점의 상자 (우리 head 관절 좌표, attachHeadProp 의 기본 자세에서 처음 한 번) — 머리 소품 맞춤용 (G2c) */
   private skull: THREE.Box3 | null = null;
   private measureSkull(): void {
-    const body = this.meshes.find((m) => m.userData.body);
+    const body = this.body;
     const head = this.bones.get('Head');
-    if (!body || !head) return;
+    if (!head) return;
     const hi = body.skeleton.bones.indexOf(head);
     const bare = body.userData.lod0 as THREE.BufferGeometry;
     const si = bare.getAttribute('skinIndex');
@@ -377,7 +409,7 @@ export class SkinnedBody {
   }
 
   /**
-   * 머리 소품(예전 머리의 머리카락·모자·선글라스·마스크, outfit buildHeadAccessories)을 머리 뼈에 붙인다 (G2c).
+   * 예전 머리 좌표로 만든 소품(주운 헬멧)을 머리 뼈에 붙인다 (G2c).
    * 예전 머리통 달걀(OLD_SKULL)이 새 머리 상자에 맞게 축마다 늘리고 옮긴다 — 지금 자세가 아니라 기본 자세에서 잰 값
    */
   attachHeadProp(mesh: THREE.Mesh, skull: { r: number; cy: number; sx: number; sy: number; sz: number }): void {
@@ -484,21 +516,16 @@ export class SkinnedBody {
   private lod = -1;
   private tick = bodySeq++ & 1;
   /**
-   * 상세도 (Humanoid.setLod 와 같이 — 0 가까이 · 1 보통 · 2 멀리, G2b): 몸은 줄인 삼각형 목록으로 바꾸고, 멀리선 눈·눈썹을 숨김.
+   * 상세도 (Humanoid.setLod 와 같이 — 0 가까이 · 1 보통 · 2 멀리, G2b): 몸과 얼굴·머리카락을 그 상세도로 바꾼다.
    * 외곽선 껍데기도 그 상세도에 맞춘다
    */
   setLod(lod: number): void {
     if (lod === this.lod) return;
     this.lod = lod;
-    for (const m of this.meshes) {
-      if (m.userData.body) {
-        const ls = lodGeometries(m.userData.lod0 as THREE.BufferGeometry);
-        const l = Math.min(lod, ls.length - 1);
-        m.geometry = this.outfit ? clothedGeometry(this.outfit.body, this.outfit, l, ls[l]!, m.skeleton.bones) : ls[l]!;
-        const hull = m.userData.hull as THREE.Mesh | undefined;
-        if (hull) hull.geometry = skinnedHullGeometry(m.geometry);
-      } else m.visible = lod < 2;
-    }
+    this.body.geometry = this.bodyGeometry(lod);
+    const hull = this.body.userData.hull as THREE.Mesh | undefined;
+    if (hull) hull.geometry = skinnedHullGeometry(this.body.geometry);
+    this.dressHead();
   }
 
   /** 몸 재질들 (반투명·죽음 색을 같이) */

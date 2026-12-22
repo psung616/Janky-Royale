@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import type { SkinDef } from '../core/data.ts';
 import type { BodyKind } from './skinned_body.ts';
 import { lambert } from './toon.ts';
+import { underFace } from './faces.ts';
 
 /** 색 번호 */
 export const PAL = { skin: 0, top: 1, topDark: 2, bottom: 3, bottomTrim: 4, shoe: 5, sole: 6, accent: 7, lining: 8, under: 9, metal: 10 } as const;
@@ -252,7 +253,7 @@ class Tailor {
       : Math.min(Math.hypot(p.x, p.y - d.neck - 0.035) - r, Math.max(Math.abs(p.x) - 0.08, d.neck - 0.01 - p.y)));
     return this.cloth({
       sel: (p) => { const x = Math.abs(p.x); return p.y > o.hem - 0.05 && x < o.sleeve + 0.05 && !(x < 0.05 && p.y > d.neck + 0.05) && !(x < 0.12 && p.y > d.neck + 0.08); },
-      keep: [yOver(o.hem), ...strip(o.sleeve), collarHole, ...(o.open ? [o.open] : [])],
+      keep: [yOver(o.hem), yUnder(d.neck + 0.07), ...strip(o.sleeve), collarHole, ...(o.open ? [o.open] : [])],
       // 멀리 판은 삼각형이 커서 바지가 비치지 않게 조금 더 띄움
       thick: (p) => o.thick + (this.lod === 2 ? 0.01 : 0) + (Math.abs(p.x) > d.shoulder + 0.05 ? (o.sleeveThick ?? 0) : 0),
       smooth: o.smooth, color: 'top',
@@ -436,9 +437,9 @@ export function clothedGeometry(kind: BodyKind, def: Pick<SkinDef, 'top'>, lod: 
   const d = DIM[kind];
   const body = weld(src);
   const t = new Tailor(body, d, (n) => Math.max(0, bones.findIndex((b) => b.name === n)), lod);
-  // 드러난 몸: 가린 곳·신발 속은 버리고, 옷 틈의 다리는 바지 색
+  // 드러난 몸: 가린 곳·신발 속·얼굴 판(faces.ts) 뒤는 버리고, 옷 틈의 다리는 바지 색
   const hidden = look.covered(d);
-  let skin = toTris(body, 'skin').filter((x) => !x.v.every((v) => hidden(v.p) >= 0 || v.p.y < 0.075));
+  let skin = toTris(body, 'skin').filter((x) => !x.v.every((v) => hidden(v.p) >= 0 || v.p.y < 0.075) && !x.v.every((v) => underFace(kind, v.p.x, v.p.y, v.p.z)));
   if (look.under) skin = paint(skin, look.under(d), 'under');
   t.add(paint(skin, [yUnder(1), ...strip(0.35)], 'bottom'));
   look.sew(t);

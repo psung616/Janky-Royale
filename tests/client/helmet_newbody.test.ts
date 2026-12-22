@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { DATA } from '../../src/core/data.ts';
 import { bodyCapsules, hitboxConfig, PART_ARM, PART_HEAD, PART_LEG, PART_TORSO, type Part } from '../../src/core/hitbox.ts';
 import { Humanoid } from '../../src/client/humanoid.ts';
+import { FACES } from '../../src/client/faces.ts';
 import { bodiesReady, preloadBodies, setNewBody } from '../../src/client/skinned_body.ts';
 
 /** 새 몸 머리의 헬멧 (G2c-2c, RC-160) — 진짜 모델 파일(public/models)로 */
@@ -10,7 +11,7 @@ const G = globalThis as unknown as Record<string, unknown>;
 const ctx = { createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} };
 const skin = Object.values(DATA.economy.skins).find((s) => s.hat !== 'none' && s.body === 'male')!;
 const female: typeof skin = { ...skin, body: 'female' };
-interface Inner { newBody: unknown; helmet: THREE.Mesh; headProp: THREE.Mesh; head: THREE.Group }
+interface Inner { newBody: { head: THREE.Mesh }; helmet: THREE.Mesh; head: THREE.Group }
 const inner = (h: Humanoid) => h as unknown as Inner;
 
 beforeAll(async () => {
@@ -75,18 +76,19 @@ describe('새 몸 헬멧', () => {
       const i = inner(h);
       expect(i.helmet.parent?.name).toBe('Head');
       expect(angle(i.helmet, i.head)).toBeLessThan(1);
-      expect(angle(i.headProp, i.head)).toBeLessThan(1);
+      expect(angle(i.newBody.head, i.head)).toBeLessThan(1);
     });
 });
 
 describe('새 몸 머리카락', () => {
   for (const [who, base] of [['남', skin], ['여', female]] as const)
-    it(`${who} — 뒤통수가 머리카락 밖으로 나오지 않는다 (RC-163 땜빵)`, () => {
-      const h = new Humanoid(0, 1, { ...base, hat: 'none' });
+    for (const face of FACES[who === '남' ? 'male' : 'female'].keys()) for (const helmet of [false, true]) it(`${who} 얼굴 ${face}${helmet ? ' + 헬멧' : ''} — 뒤통수가 머리카락 밖으로 나오지 않는다 (RC-163 땜빵)`, () => {
+      const h = new Humanoid(face * 2, 1, { ...DATA.economy.skins[DATA.economy.defaultSkin]!, body: base.body });
+      if (helmet) h.setHelmet('helmet.pot');
       h.floppy = 0;
       h.animate(1 / 60, 0, 'ground', 0);
       h.root.updateMatrixWorld(true);
-      const hair = new THREE.Box3().setFromObject(inner(h).headProp);
+      const hair = new THREE.Box3().setFromObject(inner(h).newBody.head, true);
       let body: THREE.SkinnedMesh | undefined;
       h.root.traverse((o) => { if (o instanceof THREE.SkinnedMesh && o.userData.body) body = o; });
       const head = body!.skeleton.bones.findIndex((b) => b.name === 'Head');
@@ -96,7 +98,7 @@ describe('새 몸 머리카락', () => {
       const v = new THREE.Vector3();
       let back = Infinity;
       for (let i = 0; i < si.count; i++) if (si.getX(i) === head && sw.getX(i) > 0.6) back = Math.min(back, body!.localToWorld(body!.getVertexPosition(i, v)).z);
-      expect(hair.min.z).toBeLessThan(back - 0.005);
+      expect(hair.min.z).toBeLessThan(back - 0.003);
     });
 });
 

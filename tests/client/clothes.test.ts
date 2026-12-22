@@ -54,7 +54,10 @@ describe('새 몸의 옷', () => {
         for (const k of ['skin', 'top', 'bottom', 'shoe', 'sole'] as const) expect(used.has(PAL[k]), `${tag} ${k}`).toBe(true);
         // 얼굴은 살색 (속옷·옷 색이 얼굴까지 올라오지 않게)
         const p = g.getAttribute('position');
-        for (let i = 0; i < p.count; i++) if (p.getY(i) > 1.62 && p.getZ(i) > 0.03) expect(pal.getX(i), tag).toBe(PAL.skin);
+        for (let i = 0; i < p.count; i++) if (p.getY(i) > 1.62) {
+          if (p.getZ(i) > 0.03) expect(pal.getX(i), tag).toBe(PAL.skin);
+          else expect(pal.getX(i), tag).not.toBe(PAL.top); // 뒤로 솟은 후드·깃은 괜찮음
+        }
       }
     }, 30000);
 
@@ -66,12 +69,6 @@ describe('새 몸의 옷', () => {
     let other: THREE.BufferGeometry | undefined;
     b.root.traverse((o) => { if (o instanceof THREE.SkinnedMesh && o.userData.body) other = o.geometry; });
     expect(other).toBe(a.geometry);
-  });
-
-  it('새 몸에는 스킨의 모자·선글라스·복면이 없다 (사용자 결정 — 머리엔 머리카락과 주운 헬멧만)', () => {
-    const plain = { ...SKINS.soldier!, hat: 'none' as const, glasses: false, mask: false };
-    const prop = (s: SkinDef) => (new Humanoid(0, 1, s) as unknown as { headProp: THREE.Mesh }).headProp.geometry.getAttribute('position').count;
-    expect(prop(SKINS.soldier!)).toBe(prop(plain));
   });
 
   it('자르기: 큰 삼각형 한가운데의 가는 줄도 남고 넓이는 그대로', () => {

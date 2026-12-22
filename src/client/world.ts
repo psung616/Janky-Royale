@@ -40,6 +40,7 @@ import { decayShake, SHAKE_BY_WEAPON } from './feedback.ts';
 import { blend, cameraPosition, clampVerticalFov, forward, solveShoulder, type RayFn } from './camera_rig.ts';
 import { lambert } from './toon.ts';
 import { newBodyOn } from './skinned_body.ts';
+import { allFaceTextures } from './faces.ts';
 import { outlineMode, type OutlineMode } from './outline.ts';
 
 export interface RenderPlayer {
@@ -507,6 +508,7 @@ export class World {
       return;
     }
     canvas.style.opacity = '0'; // 준비 화면 배경이 반투명이라 모형이 비침 — 그리기는 그대로 됨
+    if (newBodyOn()) for (const t of allFaceTextures()) this.renderer.initTexture(t);
     const g = new THREE.Group();
     const basic = DATA.economy.skins[DATA.economy.defaultSkin]!;
     // 옷 입은 몸(남)·칠만 한 몸(여, 옷이 없는 스킨 — clothes.ts) × 불투명·반투명(카메라가 가까울 때) — 반투명은 셰이더가 따로다

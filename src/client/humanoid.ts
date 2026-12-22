@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { landCrouch } from './drop.ts';
 import { FOREARM, reach, UPPER_ARM } from './ik.ts';
 import { DATA, type SkinDef } from '../core/data.ts';
-import { applySurfaces, buildBareHead, buildHeadAccessories, buildOutfit, fabricTexture, OLD_SKULL, type Bone, type Lod, type OutfitColors } from './outfit.ts';
+import { applySurfaces, buildBareHead, buildOutfit, fabricTexture, OLD_SKULL, type Bone, type Lod, type OutfitColors } from './outfit.ts';
 import { lambert, standard } from './toon.ts';
 import { helmetGeometry } from './helmet_models.ts';
 import { addHull, addHulls, hullGeometry, showHulls } from './outline.ts';
@@ -225,6 +225,8 @@ export class Humanoid {
     const p = buildOutfit(this.def, this.colors, 0).parts;
     return { armL: p.armL, armR: p.armR, elbowL: p.elbowL, elbowR: p.elbowR };
   }
+  /** 참가 번호 — 살색·머리색·얼굴을 정한다 */
+  private readonly id: number;
   private readonly def: SkinDef;
   private readonly colors: OutfitColors;
   private readonly meshes: Partial<Record<Bone, THREE.Mesh>> = {};
@@ -238,6 +240,7 @@ export class Humanoid {
   readonly skinKey: string;
 
   constructor(id: number, color: number, outfit?: SkinDef) {
+    this.id = id;
     const def = outfit ?? DATA.economy.skins[DATA.economy.defaultSkin]!;
     const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
     const colors: OutfitColors = {
@@ -320,27 +323,19 @@ export class Humanoid {
 
   /** 새 몸 (G1 시험) — 있으면 관절 메시 대신 보인다 */
   private newBody: SkinnedBody | null = null;
-  /** 새 몸 머리에 붙인 소품 (G2c-1) */
-  private headProp: THREE.Mesh | null = null;
   private attachNewBody(t: Parameters<Parameters<typeof withBody>[1]>[0]): void {
     if (this.newBody) return;
     this.newBody = new SkinnedBody(t, {
       root: this.root, hips: this.hips, torso: this.torso, head: this.head, armL: this.armL, armR: this.armR,
       elbowL: this.elbowL, elbowR: this.elbowR, legL: this.legL, legR: this.legR, kneeL: this.kneeL, kneeR: this.kneeR,
       hipsY: HIPS_Y, forearm: ARM_B,
-    }, this.colors, this.def);
+    }, this.colors, this.def, this.id);
     // 예전 관절 메시는 숨기는 대신 장면에서 떼어 낸다 (매 프레임 행렬 갱신을 건너뜀 — G2b 성능). 지오메트리 교체(setLod)는 그대로 됨
     for (const m of Object.values(this.meshes)) if (m) { m.visible = false; m.removeFromParent(); }
     this.newBody.setLod(this.lod);
-    // 머리 소품(머리카락만 — G3c)을 새 머리에 (G2c-1) — 예전 몸과 같은 재질이라 반투명·죽음 색이 같이 따라옴
-    const acc = this.headAcc();
-    if (acc) {
-      this.headProp = new THREE.Mesh(acc, this.body);
-      this.headProp.castShadow = true;
-      this.fitToNewHead(this.headProp);
-    }
     // 모델이 늦게 왔으면 이미 쓰고 있던 헬멧도 새 머리로 옮긴다 (G2c-2c)
     if (this.helmet) this.fitToNewHead(this.helmet);
+    this.newBody.setHelmeted(!!this.helmet?.visible);
     if (this.hulls) {
       const extra = addHulls(this.newBody.group);
       this.hulls.push(...extra);
@@ -349,10 +344,6 @@ export class Humanoid {
     this.newBody.update();
   }
 
-  /** 새 몸 머리 소품 — 머리카락만. 스킨은 옷만 바꾸고 모자·선글라스·복면은 뺀다(G3c 사용자 결정, 헬멧은 주운 것만) */
-  private headAcc(): THREE.BufferGeometry | null {
-    return buildHeadAccessories({ ...this.def, hat: 'none', glasses: false, mask: false }, this.colors, this.lod);
-  }
   /** 예전 머리 좌표로 만든 메시를 새 몸 머리 크기에 맞춰 머리 뼈에 붙인다 */
   private fitToNewHead(m: THREE.Mesh): void {
     this.newBody?.attachHeadProp(m, { ...OLD_SKULL, sx: OLD_SKULL.sx(this.def.body === 'female') });
@@ -368,16 +359,12 @@ export class Humanoid {
   setOutline(on: boolean): void {
     if (on === this.outlineOn) return;
     this.outlineOn = on;
-    if (on) {
-      if (!this.hulls) this.hulls = addHulls(this.root);
-      this.syncHulls();
-    }
-    if (this.hulls) showHulls(this.hulls, on && this.opaque);
+    this.dressHulls();
   }
 
   /** 껍데기 지오메트리를 지금 상세도에 맞춘다 (꺼져 있는 동안 바뀐 LOD 는 켤 때 맞춤) */
   private syncHulls(): void {
-    for (const m of [...Object.values(this.meshes), this.headProp, this.helmet]) {
+    for (const m of [...Object.values(this.meshes), this.helmet]) {
       const hull = m?.userData.hull as THREE.Mesh | undefined;
       if (hull) hull.geometry = hullGeometry(m!.geometry);
     }
@@ -396,10 +383,6 @@ export class Humanoid {
     if (lod === this.lod) return;
     this.lod = lod;
     this.newBody?.setLod(lod);
-    if (this.headProp) {
-      const g = this.headAcc();
-      if (g) this.headProp.geometry = g;
-    }
     const parts = buildOutfit(this.def, this.colors, lod).parts;
     for (const [bone, m] of Object.entries(this.meshes) as [Bone, THREE.Mesh][]) {
       const g = parts[bone];
@@ -436,6 +419,7 @@ export class Humanoid {
       } else this.helmet.geometry = g;
     }
     if (this.helmet) this.helmet.visible = trait !== undefined;
+    this.newBody?.setHelmeted(trait !== undefined);
     this.setBare(trait !== undefined);
   }
 
@@ -463,8 +447,6 @@ export class Humanoid {
       const m = this.meshes.head;
       const g = want ? buildBareHead(this.def, this.colors, this.lod) : buildOutfit(this.def, this.colors, this.lod).parts.head;
       if (m && g) m.geometry = g;
-      const acc = this.headProp && this.headAcc();
-      if (this.headProp && acc) this.headProp.geometry = acc;
     }
     if (this.outlineOn) this.syncHulls();
   }
@@ -474,15 +456,25 @@ export class Humanoid {
     for (const m of this.newBody ? [this.body, ...this.newBody.materials()] : [this.body]) {
       if (m.transparent !== t) {
         m.transparent = t;
-        m.depthWrite = !t;
+        // 새 몸은 반투명해도 깊이를 적는다 — 안 그러면 뒷머리·옷 안쪽이 얼굴 위로 비친다 (RC-165)
+        m.depthWrite = !t || m !== this.body;
         m.needsUpdate = true;
       }
       m.opacity = a;
     }
     if (this.opaque !== !t) {
       this.opaque = !t;
-      if (this.hulls) showHulls(this.hulls, this.outlineOn && this.opaque);
+      this.dressHulls();
     }
+  }
+  /** 껍데기 만들기·보이기. 반투명한 동안은 만들지 않고 기다린다 (addHulls 가 투명 재질을 건너뛰어 끝까지 안 생기던 것 — RC-165 검증) */
+  private dressHulls(): void {
+    const show = this.outlineOn && this.opaque;
+    if (show) {
+      if (!this.hulls) this.hulls = addHulls(this.root);
+      this.syncHulls();
+    }
+    if (this.hulls) showHulls(this.hulls, show);
   }
 
   setArmor(on: boolean): void {
