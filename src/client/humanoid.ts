@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { landCrouch } from './drop.ts';
 import { FOREARM, reach, UPPER_ARM } from './ik.ts';
 import { DATA, type SkinDef } from '../core/data.ts';
-import { applySurfaces, buildOutfit, fabricTexture, type Bone, type Lod, type OutfitColors } from './outfit.ts';
+import { applySurfaces, buildHeadAccessories, buildOutfit, fabricTexture, OLD_SKULL, type Bone, type Lod, type OutfitColors } from './outfit.ts';
 import { lambert, standard } from './toon.ts';
 import { addHulls, hullGeometry, showHulls } from './outline.ts';
 import { newBodyOn, SkinnedBody, withBody } from './skinned_body.ts';
@@ -319,6 +319,8 @@ export class Humanoid {
 
   /** 새 몸 (G1 시험) — 있으면 관절 메시 대신 보인다 */
   private newBody: SkinnedBody | null = null;
+  /** 새 몸 머리에 붙인 소품 (G2c-1) */
+  private headProp: THREE.Mesh | null = null;
   private attachNewBody(t: Parameters<Parameters<typeof withBody>[1]>[0]): void {
     if (this.newBody) return;
     this.newBody = new SkinnedBody(t, {
@@ -329,6 +331,13 @@ export class Humanoid {
     // 예전 관절 메시는 숨기는 대신 장면에서 떼어 낸다 (매 프레임 행렬 갱신을 건너뜀 — G2b 성능). 지오메트리 교체(setLod)는 그대로 됨
     for (const m of Object.values(this.meshes)) if (m) { m.visible = false; m.removeFromParent(); }
     this.newBody.setLod(this.lod);
+    // 머리 소품(머리카락·모자·선글라스·마스크)을 새 머리에 (G2c-1) — 예전 몸과 같은 재질이라 반투명·죽음 색이 같이 따라옴
+    const acc = buildHeadAccessories(this.def, this.colors, this.lod);
+    if (acc) {
+      this.headProp = new THREE.Mesh(acc, this.body);
+      this.headProp.castShadow = true;
+      this.newBody.attachHeadProp(this.headProp, { ...OLD_SKULL, sx: OLD_SKULL.sx(this.def.body === 'female') });
+    }
     if (this.hulls) {
       const extra = addHulls(this.newBody.group);
       this.hulls.push(...extra);
@@ -356,7 +365,7 @@ export class Humanoid {
 
   /** 껍데기 지오메트리를 지금 상세도에 맞춘다 (꺼져 있는 동안 바뀐 LOD 는 켤 때 맞춤) */
   private syncHulls(): void {
-    for (const m of Object.values(this.meshes)) {
+    for (const m of [...Object.values(this.meshes), this.headProp]) {
       const hull = m?.userData.hull as THREE.Mesh | undefined;
       if (hull) hull.geometry = hullGeometry(m!.geometry);
     }
@@ -375,6 +384,10 @@ export class Humanoid {
     if (lod === this.lod) return;
     this.lod = lod;
     this.newBody?.setLod(lod);
+    if (this.headProp) {
+      const g = buildHeadAccessories(this.def, this.colors, lod);
+      if (g) this.headProp.geometry = g;
+    }
     const parts = buildOutfit(this.def, this.colors, lod).parts;
     for (const [bone, m] of Object.entries(this.meshes) as [Bone, THREE.Mesh][]) {
       const g = parts[bone];

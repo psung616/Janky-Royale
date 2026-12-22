@@ -148,26 +148,34 @@ function ghillieColors(s: SkinDef, top: string): THREE.ColorRepresentation[] {
 }
 
 // ---------- 머리 ----------
-function buildHead(s: SkinDef, c: OutfitColors): Parts {
+/** 예전 머리통(달걀형) 크기 — 새 몸 머리에 소품을 맞출 때 기준 (G2c) */
+export const OLD_SKULL = { r: 0.112, cy: 0.008, sx: (female: boolean) => (female ? 0.93 : 0.97), sy: 1.12, sz: 1.03 } as const;
+
+/** accOnly: 얼굴(머리통·귀·코·입·눈썹·눈)을 빼고 머리카락·모자·선글라스·마스크만 — 새 몸 머리에 붙일 때 (G2c) */
+function buildHead(s: SkinDef, c: OutfitColors, accOnly = false): Parts {
   const P = new Parts(s, c);
   const female = s.body === 'female';
   // 머리통·턱·귀·코·입
   // 머리통 하나(달걀형) — 도형을 겹치면 면이 얼룩져서 하나로
-  P.add(sph(0.112, 16, 12), c.skin, [0, 0.008, 0], [0, 0, 0], [female ? 0.93 : 0.97, 1.12, 1.03]);
+  if (!accOnly) {
+  P.add(sph(OLD_SKULL.r, 16, 12), c.skin, [0, OLD_SKULL.cy, 0], [0, 0, 0], [OLD_SKULL.sx(female), OLD_SKULL.sy, OLD_SKULL.sz]);
   for (const x of [-1, 1]) P.add(sph(0.026, 6, 6), shade(c.skin, 0.95), [x * 0.111, 0, -0.005], [0, 0, 0], [0.45, 1, 0.8]);
   // 얼굴 (RC-144 캐릭터 C2): 단순한 만화 얼굴 — 동그란 코 하나·짧은 입·굵은 눈썹 (눈두덩·콧방울·귓바퀴 디테일은 뺌)
   P.add(sph(0.019, 8, 6), shade(c.skin, 0.95), [0, -0.018, 0.124], [0, 0, 0], [1, 0.9, 0.8]);
   P.add(box(0.036, 0.009, 0.008), female ? '#b4626a' : shade(c.skin, 0.62), [0, -0.062, 0.106]);
   // 눈썹
   for (const x of [-1, 1]) P.add(box(0.044, 0.012, 0.012), shade(c.hair, 0.9), [x * 0.043, 0.05, 0.11], [-0.2, 0, x * -0.12]);
+  }
   // 눈 또는 선글라스
+  // 새 몸(accOnly)은 얼굴이 예전 달걀보다 앞으로 나와 있어 안경을 앞으로·마스크를 크게 (G2c-1 — 안 그러면 얼굴과 겹쳐 얼룩)
+  const fz = accOnly ? 0.022 : 0;
   if (s.glasses) {
     for (const x of [-1, 1]) {
-      P.add(box(0.054, 0.03, 0.012), '#0f1012', [x * 0.041, 0.014, 0.117]);
-      P.add(box(0.006, 0.006, 0.11), '#2a2a2a', [x * 0.071, 0.018, 0.06]);
+      P.add(box(0.054, 0.03, 0.012), '#0f1012', [x * 0.041, 0.014, 0.117 + fz]);
+      P.add(box(0.006, 0.006, 0.11 + fz), '#2a2a2a', [x * 0.071 * (accOnly ? 1.06 : 1), 0.018, 0.06 + fz / 2]);
     }
-    P.add(box(0.022, 0.006, 0.006), '#2a2a2a', [0, 0.024, 0.12]);
-  } else {
+    P.add(box(0.022, 0.006, 0.006), '#2a2a2a', [0, 0.024, 0.12 + fz]);
+  } else if (!accOnly) {
     for (const x of [-1, 1]) {
       // 큰 눈: 흰자 + 큰 검은 눈동자
       P.add(sph(0.024, 10, 8), '#f2efe9', [x * 0.042, 0.016, 0.1], [0, 0, 0], [1, 1.05, 0.6]);
@@ -175,7 +183,7 @@ function buildHead(s: SkinDef, c: OutfitColors): Parts {
     }
   }
   // 복면·마스크 (얼굴 아래 절반)
-  if (s.mask) P.add(sph(0.118, 12, 8, 0, Math.PI, Math.PI * 0.5, Math.PI * 0.36), s.accent, [0, -0.008, 0.004], [0, 0, 0], [1.02, 1.12, 1.08]);
+  if (s.mask) P.add(sph(0.118, 12, 8, 0, Math.PI, Math.PI * 0.5, Math.PI * 0.36), s.accent, [0, -0.008, 0.004], [0, 0, 0], accOnly ? [1.1, 1.16, 1.5] : [1.02, 1.12, 1.08]);
 
   // 머리카락
   const covered = s.hat === 'helmet' || s.hat === 'beanie';
@@ -188,7 +196,8 @@ function buildHead(s: SkinDef, c: OutfitColors): Parts {
     for (const x of [-1, 1]) P.add(sph(0.05, 8, 6), hd, [x * 0.103, 0.035, -0.022], [0, 0, x * 0.15], [0.42, 1, 1.25]);
     if (s.hat === 'none') {
       P.add(sph(0.09, 10, 8), c.hair, [0, 0.098, -0.02], [-0.15, 0, 0], [1.2, 0.55, 1.28]);
-      for (const x of [-0.045, 0, 0.045]) P.add(cap(0.02, 0.075), x === 0 ? c.hair : hd, [x, 0.098, 0.082], [1.15, 0, x * -4], [1.1, 1, 0.7]);
+      // 앞머리 결 — 새 몸에선 이마 위 고글처럼 보여 뺌 (G2c-1)
+      if (!accOnly) for (const x of [-0.045, 0, 0.045]) P.add(cap(0.02, 0.075), x === 0 ? c.hair : hd, [x, 0.098, 0.082], [1.15, 0, x * -4], [1.1, 1, 0.7]);
     }
   }
   if (s.hair === 'ponytail') {
@@ -200,23 +209,25 @@ function buildHead(s: SkinDef, c: OutfitColors): Parts {
 
   // 모자
   const h = s.hatColor;
+  // 새 몸은 모자를 조금 올려 눈을 가리지 않게 (G2c-1 — 사용자 선택 '얼굴 보이게')
+  const hy = accOnly ? 0.028 : 0;
   if (s.hat === 'beret') {
-    P.add(sph(0.142, 14, 8), h, [0.028, 0.098, -0.008], [0, 0, -0.24], [1.06, 0.33, 1.02]);
-    P.add(torus(0.117, 0.013), shade(h, 0.65), [0, 0.06, 0], [HALF_PI, 0, 0]);
-    P.add(box(0.026, 0.03, 0.008), '#c8a640', [-0.07, 0.085, 0.09], [0, -0.6, 0]);
+    P.add(sph(0.142, 14, 8), h, [0.028, 0.098 + hy, -0.008], [0, 0, -0.24], [1.06, 0.33, 1.02]);
+    P.add(torus(0.117, 0.013), shade(h, 0.65), [0, 0.06 + hy, 0], [HALF_PI, 0, 0]);
+    P.add(box(0.026, 0.03, 0.008), '#c8a640', [-0.07, 0.085 + hy, 0.09], [0, -0.6, 0]);
   } else if (s.hat === 'cap') {
-    P.add(sph(0.136, 12, 8, 0, Math.PI * 2, 0, HALF_PI), h, [0, 0.03, -0.008], [0, 0, 0], [1, 0.92, 1.08]);
-    P.add(cyl(0.136, 0.136, 0.03, 14), shade(h, 0.9), [0, 0.03, -0.008], [0, 0, 0], [1, 1, 1.08]);
-    P.add(cyl(0.11, 0.11, 0.012, 12, false, -HALF_PI * 0.85, Math.PI * 0.85), shade(h, 0.85), [0, 0.035, 0.07], [0.15, 0, 0], [1, 1, 1.3]);
-    P.add(sph(0.012, 6, 4), shade(h, 0.8), [0, 0.155, -0.008]);
+    P.add(sph(0.136, 12, 8, 0, Math.PI * 2, 0, HALF_PI), h, [0, 0.03 + hy, -0.008], [0, 0, 0], [1, 0.92, 1.08]);
+    P.add(cyl(0.136, 0.136, 0.03, 14), shade(h, 0.9), [0, 0.03 + hy, -0.008], [0, 0, 0], [1, 1, 1.08]);
+    P.add(cyl(0.11, 0.11, 0.012, 12, false, -HALF_PI * 0.85, Math.PI * 0.85), shade(h, 0.85), [0, 0.035 + hy, 0.07], [0.15, 0, 0], [1, 1, 1.3]);
+    P.add(sph(0.012, 6, 4), shade(h, 0.8), [0, 0.155 + hy, -0.008]);
   } else if (s.hat === 'helmet') {
-    P.add(sph(0.152, 14, 8, 0, Math.PI * 2, 0, HALF_PI), h, [0, 0.018, -0.004], [0, 0, 0], [1, 0.92, 1.07]);
-    P.add(torus(0.153, 0.012), shade(h, 0.8), [0, 0.02, -0.004], [HALF_PI, 0, 0], [1, 1.07, 1]);
-    for (const x of [-1, 1]) P.add(box(0.01, 0.13, 0.014), '#1b1b1b', [x * 0.113, -0.05, 0.02], [0, 0, x * 0.08]);
-    P.add(box(0.06, 0.03, 0.03), shade(h, 0.7), [0, 0.1, 0.13], [0.5, 0, 0]);
+    P.add(sph(0.152, 14, 8, 0, Math.PI * 2, 0, HALF_PI), h, [0, 0.018 + hy, -0.004], [0, 0, 0], [1, 0.92, 1.07]);
+    P.add(torus(0.153, 0.012), shade(h, 0.8), [0, 0.02 + hy, -0.004], [HALF_PI, 0, 0], [1, 1.07, 1]);
+    for (const x of [-1, 1]) P.add(box(0.01, 0.13, 0.014), '#1b1b1b', [x * 0.113, -0.05 + hy, 0.02], [0, 0, x * 0.08]);
+    P.add(box(0.06, 0.03, 0.03), shade(h, 0.7), [0, 0.1 + hy, 0.13], [0.5, 0, 0]);
   } else if (s.hat === 'beanie') {
-    P.add(sph(0.13, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56), h, [0, 0.02, -0.004], [0, 0, 0], [1, 1.1, 1.03]);
-    P.add(cyl(0.131, 0.129, 0.05, 14), shade(h, 0.82), [0, 0.0, -0.004], [0, 0, 0], [1, 1, 1.03]);
+    P.add(sph(0.13, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56), h, [0, 0.02 + hy, -0.004], [0, 0, 0], [1, 1.1, 1.03]);
+    P.add(cyl(0.131, 0.129, 0.05, 14), shade(h, 0.82), [0, 0.0 + hy, -0.004], [0, 0, 0], [1, 1, 1.03]);
   }
   // 길리 슈트 두건
   if (s.top === 'ghillie' && s.hat === 'none') strands(P, 36, 0.115, 0.0, 0.13, ghillieColors(s, c.top), 0, -0.01, 0.12);
@@ -481,6 +492,20 @@ function buildShin(s: SkinDef, c: OutfitColors, side: number): Parts {
 const cache = new Map<string, BuiltOutfit>();
 
 /** 스킨 + 실제 색으로 관절별 지오메트리를 만든다 (같은 조합은 캐시) */
+const accCache = new Map<string, THREE.BufferGeometry | null>();
+/** 새 몸 머리에 붙일 소품(머리카락·모자·선글라스·마스크)만 합친 것 — 없으면 null (G2c, 상세도별 캐시) */
+export function buildHeadAccessories(s: SkinDef, c: OutfitColors, lod: Lod = 1): THREE.BufferGeometry | null {
+  const key = JSON.stringify([s, c, lod]);
+  if (accCache.has(key)) return accCache.get(key)!;
+  SEG = LOD_SEG[lod];
+  DETAIL_MIN = LOD_DETAIL_MIN[lod];
+  const g = buildHead(s, c, true).merge() ?? null;
+  SEG = 1;
+  DETAIL_MIN = 0;
+  accCache.set(key, g);
+  return g;
+}
+
 export function buildOutfit(s: SkinDef, c: OutfitColors, lod: Lod = 1): BuiltOutfit {
   const key = JSON.stringify([s, c, lod]);
   const hit = cache.get(key);

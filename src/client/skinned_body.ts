@@ -310,6 +310,67 @@ export class SkinnedBody {
     J.root.updateMatrixWorld(true);
   }
 
+  /** 머리 뼈가 주로 움직이는 꼭짓점의 상자 (우리 head 관절 좌표, attachHeadProp 의 기본 자세에서 처음 한 번) — 머리 소품 맞춤용 (G2c) */
+  private skull: THREE.Box3 | null = null;
+  private measureSkull(): void {
+    const body = this.meshes.find((m) => m.userData.body);
+    const head = this.bones.get('Head');
+    if (!body || !head) return;
+    const hi = body.skeleton.bones.indexOf(head);
+    const si = body.geometry.getAttribute('skinIndex');
+    const sw = body.geometry.getAttribute('skinWeight');
+    const box = new THREE.Box3();
+    const v = new THREE.Vector3();
+    body.skeleton.update();
+    for (let i = 0; i < si.count; i++) {
+      let w = 0;
+      for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === hi) w += sw.getComponent(i, k);
+      if (w < 0.6) continue;
+      body.getVertexPosition(i, v); // 뼈 반영(머리 배율 포함)
+      body.localToWorld(v);
+      box.expandByPoint(this.j.head.worldToLocal(v));
+    }
+    if (!box.isEmpty()) this.skull = box;
+  }
+
+  /**
+   * 머리 소품(예전 머리의 머리카락·모자·선글라스·마스크, outfit buildHeadAccessories)을 머리 뼈에 붙인다 (G2c).
+   * 예전 머리통 달걀(OLD_SKULL)이 새 머리 상자에 맞게 축마다 늘리고 옮긴다 — 지금 자세가 아니라 기본 자세에서 잰 값
+   */
+  attachHeadProp(mesh: THREE.Mesh, skull: { r: number; cy: number; sx: number; sy: number; sz: number }): void {
+    const head = this.bones.get('Head');
+    if (!head) return;
+    // 재기·붙이기를 같은 자세(골반 기본 높이·몸통 회전 0)에서 — 앉기·걷기 중에 모델이 와도 소품이 뜨지 않게
+    const J = this.j;
+    const saved = [J.head, J.torso, J.hips].map((o) => o.quaternion.clone());
+    const hipsY = J.hips.position.y;
+    const lod = this.lod;
+    this.lod = 0; // update 가 멀리 판 건너뛰기에 걸리지 않게
+    for (const o of [J.head, J.torso, J.hips]) o.quaternion.identity();
+    J.hips.position.y = J.hipsY;
+    this.update();
+    J.root.updateMatrixWorld(true);
+    if (!this.skull) this.measureSkull();
+    const restore = () => {
+      [J.head, J.torso, J.hips].forEach((o, i) => o.quaternion.copy(saved[i]!));
+      J.hips.position.y = hipsY;
+      this.update();
+      this.lod = lod;
+    };
+    if (!this.skull) return restore();
+    const c = this.skull.getCenter(new THREE.Vector3());
+    const h = this.skull.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+    // 앞뒤는 코·턱이 섞여 길게 나오니 가로 기준으로 (예전 달걀의 앞뒤/가로 비율 그대로)
+    const sc = new THREE.Vector3(h.x / (skull.r * skull.sx), h.y / (skull.r * skull.sy), h.x / (skull.r * skull.sx));
+    const pos = new THREE.Vector3(c.x, c.y - skull.cy * sc.y, this.skull.max.z - skull.r * skull.sz * sc.z - 0.004);
+    // 관절 좌표의 놓임 → 머리 뼈 자식 좌표 (관절 → 뼈 회전은 calibrate 의 offset 과 같음)
+    const want = new THREE.Matrix4().compose(pos, new THREE.Quaternion(), sc).premultiply(J.head.matrixWorld);
+    const local = head.matrixWorld.clone().invert().multiply(want);
+    restore();
+    local.decompose(mesh.position, mesh.quaternion, mesh.scale);
+    head.add(mesh);
+  }
+
   /** 매 프레임 (Humanoid.animate 끝): 관절 → 뼈 */
   update(): void {
     const J = this.j;
