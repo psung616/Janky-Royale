@@ -18,8 +18,8 @@ export function newBodyOn(): boolean {
 export type BodyKind = 'male' | 'female';
 const FILES: Record<BodyKind, string> = { male: '/models/body_male.glb', female: '/models/body_female.glb' };
 
-/** 머리 뼈 배율 (대두 — 지금 캐릭터 C2 와 비슷한 느낌) */
-export const NEW_HEAD_SCALE = 1.4;
+/** 머리 뼈 배율 (대두 — 사용자 선택 '×1.2 중간', 2026-12-22) */
+export const NEW_HEAD_SCALE = 1.2;
 /** 팔 뼈 배율 (1 = 모델 그대로. 키우면 팔이 길고 굵어지고 손도 커진다 — G2 에서 정함) */
 export const NEW_ARM_SCALE = 1.0;
 
@@ -85,35 +85,84 @@ const STRAP_X = 0.13;
 const SHOE = new THREE.Color('#3a2c22');
 const ARMISH = /arm|hand|thumb|index|middle|ring|pinky|neck|Head/;
 
-/** 몸 메시의 정점 색 (구역마다 색) — 처음 한 번 구역 번호를 계산해 둔다 */
-const regionCache = new WeakMap<THREE.BufferGeometry, Uint8Array>();
-function regions(mesh: THREE.SkinnedMesh): Uint8Array {
+/**
+ * 옷 칠하기 (사용자 결정: 옷을 얹지 않고 몸에 칠함): 화면 셰이더가 픽셀마다 '모델 기본 자세 높이'로 구역을 고른다 — 경계가 곧은 선.
+ * (정점·삼각형마다 칠하면 경계가 번지거나 톱니가 됨 — G1 캡처) 팔·손·목·머리 뼈에 붙은 곳은 피부(armish 속성, 0.5 경계)
+ */
+function ensureArmish(mesh: THREE.SkinnedMesh): void {
   const g = mesh.geometry;
-  let r = regionCache.get(g);
-  if (r) return r;
-  const pos = g.getAttribute('position');
+  if (g.getAttribute('armish')) return;
   const si = g.getAttribute('skinIndex');
   const sw = g.getAttribute('skinWeight');
-  const v = new THREE.Vector3();
-  r = new Uint8Array(pos.count);
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix);
-    // 가장 무거운 뼈
+  const arm = new Float32Array(si.count);
+  for (let i = 0; i < si.count; i++) {
     let best = 0;
     let bw = -1;
     for (let k = 0; k < 4; k++) {
       const w = sw.getComponent(i, k);
       if (w > bw) { bw = w; best = si.getComponent(i, k); }
     }
-    const bone = mesh.skeleton.bones[best]?.name ?? '';
-    let reg = 0; // 피부
-    if (v.y < SHOE_TOP) reg = 3;
-    else if (v.y >= SHORTS_LOW && v.y < WAIST && !ARMISH.test(bone)) reg = 2;
-    else if (v.y >= WAIST && !ARMISH.test(bone) && (v.y < STRAP_Y || Math.abs(v.x) < STRAP_X)) reg = 1;
-    r[i] = reg;
+    arm[i] = ARMISH.test(mesh.skeleton.bones[best]?.name ?? '') ? 1 : 0;
   }
-  regionCache.set(g, r);
-  return r;
+  g.setAttribute('armish', new THREE.BufferAttribute(arm, 1));
+}
+
+/** 몸 재질: 툰/예전 재질에 구역 색을 픽셀마다 곱한다 (사람마다 색만 다름 — 지오메트리는 같이 씀) */
+function bodyMaterial(colors: THREE.Color[]): THREE.Material {
+  const m = lambert({ color: 0xffffff });
+  const u = { uSkin: { value: colors[0] }, uTop: { value: colors[1] }, uBottom: { value: colors[2] }, uShoe: { value: colors[3] } };
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float armish;\nvarying vec3 vBindPos;\nvarying float vArm;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBindPos = position; vArm = armish;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSkin, uTop, uBottom, uShoe;\nvarying vec3 vBindPos;\nvarying float vArm;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      {
+        float y = vBindPos.y;
+        bool body = vArm < 0.5;
+        vec3 c = uSkin;
+        if (y < ${SHOE_TOP.toFixed(3)}) c = uShoe;
+        else if (body && y >= ${SHORTS_LOW.toFixed(3)} && y < ${WAIST.toFixed(3)}) c = uBottom;
+        else if (body && y >= ${WAIST.toFixed(3)} && (y < ${STRAP_Y.toFixed(3)} || abs(vBindPos.x) < ${STRAP_X.toFixed(3)})) c = uTop;
+        diffuseColor.rgb *= c;
+      }`);
+  };
+  m.customProgramCacheKey = () => 'jr-newbody';
+  return m;
+}
+
+/** 눈알 색: 그림이 없으니 눈마다 가장 앞(+z) 쪽 끝만 검은 눈동자, 나머지 흰자 (모든 몸이 같이 씀).
+ *  눈 메시는 반쪽 구라 무게 중심이 뒤로 치우친다 → 앞 끝에서 반지름 비율로 자름 */
+const PUPIL_DEPTH = 0.3;
+const eyeCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
+function eyeGeometry(mesh: THREE.SkinnedMesh): THREE.BufferGeometry {
+  const src = mesh.geometry;
+  let g = eyeCache.get(src);
+  if (g) return g;
+  const pos = src.getAttribute('position');
+  const P: THREE.Vector3[] = [];
+  for (let i = 0; i < pos.count; i++) P.push(new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix));
+  const side = (p: THREE.Vector3) => (p.x >= 0 ? 0 : 1);
+  const front = [-Infinity, -Infinity];
+  const lo = [Infinity, Infinity];
+  for (const p of P) { const s = side(p); front[s] = Math.max(front[s]!, p.z); lo[s] = Math.min(lo[s]!, p.z); }
+  const col = new Float32Array(pos.count * 3);
+  const white = new THREE.Color('#f4f1ea');
+  const dark = new THREE.Color('#15110f');
+  P.forEach((p, i) => {
+    const s = side(p);
+    const depth = (front[s]! - lo[s]!) * PUPIL_DEPTH * 0.5;
+    (p.z > front[s]! - depth ? dark : white).toArray(col, i * 3);
+  });
+  g = new THREE.BufferGeometry();
+  for (const k of Object.keys(src.attributes)) g.setAttribute(k, src.getAttribute(k));
+  g.setIndex(src.index);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.boundingSphere = src.boundingSphere;
+  eyeCache.set(src, g);
+  return g;
 }
 
 const _q = new THREE.Quaternion();
@@ -163,20 +212,11 @@ export class SkinnedBody {
       o.frustumCulled = false; // 뼈로 움직여 경계 구가 맞지 않음
       const name = (o.material as THREE.Material).name;
       // 눈·눈썹은 작아서 외곽선을 달면 얼굴이 뭉개진다 (G0 테스트 컷)
-      if (/Eye/i.test(name)) { o.material = lambert({ color: 0x1d1a1a }); o.userData.noHull = true; }
+      if (/Eye/i.test(name)) { o.geometry = eyeGeometry(o); o.material = lambert({ vertexColors: true }); o.userData.noHull = true; }
       else if (/Hair/i.test(name)) { o.material = lambert({ color: colors.hair }); o.userData.noHull = true; }
       else {
-        const reg = regions(o);
-        const col = new Float32Array(reg.length * 3);
-        for (let i = 0; i < reg.length; i++) pal[reg[i]!]!.toArray(col, i * 3);
-        const g = new THREE.BufferGeometry();
-        for (const k of Object.keys(o.geometry.attributes)) g.setAttribute(k, o.geometry.getAttribute(k));
-        g.setIndex(o.geometry.index);
-        g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-        g.boundingSphere = o.geometry.boundingSphere;
-        g.userData.hullKey = o.geometry; // 외곽선 껍데기는 원본 지오메트리 하나로 같이 씀(캐시)
-        o.geometry = g;
-        o.material = lambert({ vertexColors: true });
+        ensureArmish(o);
+        o.material = bodyMaterial(pal);
         o.userData.body = true;
       }
       this.meshes.push(o);

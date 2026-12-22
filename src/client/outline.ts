@@ -96,9 +96,7 @@ export function hullGeometry(src: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 /** 뼈로 움직이는 메시의 껍데기 지오메트리: 위치·뼈 번호·뼈 무게가 같은 꼭짓점을 합쳐 법선 평균 (캐시) */
-export function skinnedHullGeometry(geo: THREE.BufferGeometry): THREE.BufferGeometry {
-  // 같은 원본을 공유하는 몸(색만 다른 복제)은 userData.hullKey 로 같은 껍데기를 쓴다
-  const src = (geo.userData.hullKey as THREE.BufferGeometry | undefined) ?? geo;
+export function skinnedHullGeometry(src: THREE.BufferGeometry): THREE.BufferGeometry {
   let g = smooth.get(src);
   if (g) return g;
   const only = new THREE.BufferGeometry();
