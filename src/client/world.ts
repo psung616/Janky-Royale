@@ -8,12 +8,13 @@ import * as THREE from 'three';
 import { AIM_BIT, FLOP_BIT, type RosterInfo } from '../core/protocol.ts';
 import type { Item } from '../core/match.ts';
 import { groundHeight, raycast, terrainAt, type MapData } from '../core/map.ts';
-import { buildBuildingMeshes } from './buildings.ts';
+import { addBuildings } from './buildings.ts';
+import { ChunkSet, CHUNKS_LOW, CHUNKS_PER_SIDE, splitGrid } from './chunks.ts';
 import { GroundMask, planProps, roadPaths } from './environment.ts';
 import { groundTexture } from './terrain.ts';
 import { Trees } from './trees.ts';
 import { Foliage } from './foliage.ts';
-import { buildProps } from './props.ts';
+import { addProps, addRocksAndCrates, chunkMeshes } from './props.ts';
 import { createRng } from '../core/rng.ts';
 import { DATA, type GameData } from '../core/data.ts';
 import { isTouch } from './platform.ts';
@@ -353,50 +354,33 @@ export class World {
     const tex = groundTexture(map, roads, this.profile.groundRes);
     this.groundMask = new GroundMask(map, roads);
     this.roads = roads;
-    const ground = new THREE.Mesh(groundGeometry(map), lambert({ map: tex }));
-    // 눕히면 텍스처 위쪽(캔버스 y=0)이 월드 -z 쪽이 되어 toPx 와 방향이 맞는다
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    setPostKind(ground.material, 'ground'); // 능선마다 검은 선이 그어지지 않게 (RC-177)
-    this.root.add(ground);
+    const groundMat = lambert({ map: tex });
+    setPostKind(groundMat, 'ground'); // 능선마다 검은 선이 그어지지 않게 (RC-177)
+    // 땅도 칸으로 나눠 화면 밖은 그리지 않는다 (RC-180 — 정점은 한 벌을 같이 써서 이음매 없음)
+    for (const geo of splitGrid(groundGeometry(map), map.heights ? map.heights.n - 1 : 1, this.profile.shadows ? 4 : CHUNKS_LOW)) {
+      const ground = new THREE.Mesh(geo, groundMat);
+      // 눕히면 텍스처 위쪽(캔버스 y=0)이 월드 -z 쪽이 되어 toPx 와 방향이 맞는다
+      ground.rotation.x = -Math.PI / 2;
+      ground.receiveShadow = true;
+      this.root.add(ground);
+    }
   }
 
   private buildObstacles(map: MapData): void {
     const obstacles = map.obstacles;
     const trees = obstacles.filter((o) => o.type === 'tree');
-    const rocks = obstacles.filter((o) => o.type === 'rock');
-    const crates = obstacles.filter((o) => o.type === 'crate');
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const s = new THREE.Vector3();
-    const p = new THREE.Vector3();
-    const up = new THREE.Vector3(0, 1, 0);
-
+    const sides = this.profile.shadows ? CHUNKS_PER_SIDE : CHUNKS_LOW;
     // 나무 4종·칸별 묶음·잎 반투명 (RC-032: trees.ts)
-    this.trees = new Trees(trees as Extract<(typeof trees)[number], { shape: 'circle' }>[], map.half);
+    this.trees = new Trees(trees as Extract<(typeof trees)[number], { shape: 'circle' }>[], map.half, sides);
     this.root.add(this.trees.root);
 
-    const rock = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(1, 0), lambert({ color: 0x8d8d86 }), rocks.length);
-    rocks.forEach((r, i) => {
-      if (r.shape !== 'circle') return;
-      const rh = r.h - r.y0;
-      m.compose(p.set(r.x, r.y0 + rh * 0.35, r.z), q.setFromAxisAngle(up, r.style * 1.3), s.set(r.r, rh * 0.7, r.r));
-      rock.setMatrixAt(i, m);
-    });
-    rock.castShadow = rock.receiveShadow = true;
-
-    const crate = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), lambert({ color: 0xa0743f }), crates.length);
-    crates.forEach((c, i) => {
-      if (c.shape !== 'box') return;
-      m.compose(p.set(c.x, (c.y0 + c.h) / 2, c.z), q.identity(), s.set(c.hw * 2, c.h - c.y0, c.hd * 2));
-      crate.setMatrixAt(i, m);
-    });
-    crate.castShadow = crate.receiveShadow = true;
-    this.root.add(rock, crate);
-
-    this.root.add(...buildBuildingMeshes(map));
-    // 판정 없는 장식: 소품(섬 전체 한 번)·풀숲·덤불(카메라 주변) — RC-032
-    this.root.add(...buildProps(planProps(map, this.roads, this.profile.props), (x, z) => terrainAt(map, x, z)));
+    // 건물·바위·상자·장식 소품: 칸마다 한 메시 → 화면 밖·그림자 범위 밖 칸은 그리지 않는다 (RC-180: chunks.ts)
+    const set = new ChunkSet(map.half, sides);
+    addBuildings(map, set);
+    addRocksAndCrates(obstacles, set);
+    addProps(planProps(map, this.roads, this.profile.props), set, (x, z) => terrainAt(map, x, z));
+    this.root.add(...chunkMeshes(set));
+    // 풀숲·덤불(카메라 주변) — RC-032
     this.foliage = new Foliage(map.seed, this.groundMask!, this.profile.foliage);
     this.root.add(this.foliage.root);
   }
