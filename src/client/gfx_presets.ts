@@ -27,8 +27,11 @@ export interface GfxSettings {
   style: ArtStyle;
   /** 외곽선 (RC-140): auto = 화질에 따라(높음 전체·중간 캐릭터·차·통·무기·낮음 가까운 캐릭터), off = 없음. 툰일 때만 */
   outline: 'auto' | 'off';
-  /** 캐릭터 모델 (G2a — 새 몸 시험): old = 기본 도형 캐릭터(기본), new = 외부 CC0 근육질 몸. 바꾸면 새로고침 */
-  body: 'old' | 'new';
+  /**
+   * 캐릭터 모델: new = 외부 CC0 몸(기본, RC-172), old = 예전 기본 도형 캐릭터. 바꾸면 새로고침.
+   * RC-171 까지의 저장값 `body` 는 읽지 않는다 — 화질만 만져도 'old' 가 같이 저장돼 있어 고른 것인지 알 수 없다
+   */
+  model: 'old' | 'new';
 }
 
 export const GFX_LIMITS = {
@@ -41,7 +44,7 @@ export const GFX_LIMITS = {
 export const PIXEL_RATIO_CAP: Record<GfxPreset, number> = { low: 1, medium: 1.25, high: 1.5 };
 
 export function presetSettings(p: GfxPreset): GfxSettings {
-  const base = { preset: p, renderScale: 1, exposure: 1.05, fps: false, style: 'toon' as ArtStyle, outline: 'auto' as const, body: 'old' as const };
+  const base = { preset: p, renderScale: 1, exposure: 1.05, fps: false, style: 'toon' as ArtStyle, outline: 'auto' as const, model: 'new' as const };
   if (p === 'low') return { ...base, shadows: 'off', viewDistance: 350, ao: false };
   if (p === 'medium') return { ...base, shadows: 'on', viewDistance: 500, ao: false };
   // 주변광 차폐는 프리셋에서 뺐다 (RC-077 성능 점검: 내장 그래픽에서 57 → 23fps). 개별 옵션으로만 켠다
@@ -78,7 +81,7 @@ export function parseGfx(raw: string | null, legacy: string | null, touch: boole
     fps: typeof o.fps === 'boolean' ? o.fps : d.fps,
     style: o.style === 'classic' ? 'classic' : 'toon',
     outline: o.outline === 'off' ? 'off' : 'auto',
-    body: o.body === 'new' ? 'new' : 'old',
+    model: o.model === 'old' ? 'old' : 'new',
   };
 }
 

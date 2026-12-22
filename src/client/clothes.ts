@@ -605,6 +605,15 @@ function brighten(c: THREE.Color, min: number): THREE.Color {
   return h.l < min ? c.setHSL(h.h, Math.min(h.s, 0.5), min, THREE.SRGBColorSpace) : c;
 }
 
+/** 1인칭 팔용 (RC-172): 예전 도형 팔에 새 옷의 소매 색·장갑을 입힌 스킨 — 내 화면의 소매가 남이 보는 옷과 같은 색이 되게 */
+export function armSkin(def: SkinDef): SkinDef {
+  const look: Look = LOOKS[lookKey(def)];
+  const top = look.colors.top ?? def.topColor;
+  // 전술복 소매는 강조색 자리(outfit.ts buildForearm)
+  const accent = def.top === 'tactical' ? top : look.colors.accent;
+  return { ...def, topColor: top, accent: accent ?? def.accent, gloves: look.gloves === true };
+}
+
 /** 옷 입은 몸의 재질: 색 번호 → 이 사람의 색 */
 export function clothedMaterial(def: SkinDef, colors: { skin: string; top: string; bottom: string }): THREE.Material {
   const look = LOOKS[lookKey(def)].colors;

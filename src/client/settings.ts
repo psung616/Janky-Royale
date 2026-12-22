@@ -112,7 +112,7 @@ if (new URLSearchParams(location.search).has('fps')) gfx.fps = true;
 // 성능 측정 모드 (RC-077): ?bench=high|medium|low 면 그 화질로 (저장하지 않음), FPS 표시 켬
 {
   const b = new URLSearchParams(location.search).get('bench');
-  if (b === 'low' || b === 'medium' || b === 'high') gfx = { ...presetSettings(b), exposure: gfx.exposure, fps: true, style: gfx.style, outline: gfx.outline, body: gfx.body };
+  if (b === 'low' || b === 'medium' || b === 'high') gfx = { ...presetSettings(b), exposure: gfx.exposure, fps: true, style: gfx.style, outline: gfx.outline, model: gfx.model };
   else if (b !== null) gfx.fps = true;
   // 원인 찾기용 개별 옵션 (예: ?bench=high&ao=0&shadows=on&rs=0.8) — 바꾸면 화질 이름은 custom
   const q = new URLSearchParams(location.search);
@@ -134,8 +134,9 @@ if (new URLSearchParams(location.search).has('fps')) gfx.fps = true;
 /** 페이지를 열 때의 그림 스타일 — 재질은 만들 때 정해지므로 바꾸면 새로고침 (RC-139) */
 const styleAtStart: ArtStyle = gfx.style;
 setToonStyle(styleAtStart === 'toon');
-// 캐릭터 모델 (G2a): 주소 `?newbody` 는 이번 페이지만 새 몸 (저장 안 함). 사람 모델은 만들 때 정해지므로 바꾸면 새로고침
-const bodyAtStart: 'old' | 'new' = new URLSearchParams(location.search).has('newbody') ? 'new' : gfx.body;
+// 캐릭터 모델 (RC-172 부터 새 몸이 기본): 주소 `?newbody`·`?oldbody` 는 이번 페이지만 (저장 안 함). 사람 모델은 만들 때 정해지므로 바꾸면 새로고침
+const bodyQuery = new URLSearchParams(location.search);
+const bodyAtStart: 'old' | 'new' = bodyQuery.has('oldbody') ? 'old' : bodyQuery.has('newbody') ? 'new' : gfx.model;
 setNewBody(bodyAtStart === 'new');
 export { toonStyle };
 const gfxListeners = new Set<(s: GfxSettings) => void>();
@@ -152,7 +153,7 @@ export function setGfx(patch: Partial<GfxSettings>): void {
 }
 
 export function setGfxPreset(p: GfxPreset): void {
-  setGfx({ ...presetSettings(p), exposure: gfx.exposure, fps: gfx.fps, style: gfx.style, outline: gfx.outline, body: gfx.body });
+  setGfx({ ...presetSettings(p), exposure: gfx.exposure, fps: gfx.fps, style: gfx.style, outline: gfx.outline, model: gfx.model });
 }
 
 /** 화질이 바뀌면 부른다. 돌려주는 함수로 해제 */
@@ -176,7 +177,7 @@ export function gfxControlsHtml(): string {
     </div>
     <div class="gfx-row sens"><span>그림 스타일</span><div class="gfx-opts" role="group" aria-label="그림 스타일"><button type="button" class="gfx-opt gfx-st" data-st="toon">툰</button><button type="button" class="gfx-opt gfx-st" data-st="classic">예전</button></div>${helpTip('툰: 또렷한 명암·진한 색(기본).\n예전: 실사풍 그림(반사·부드러운 명암).\n바꾸면 새로고침 후 적용돼요.')}</div>
     <p class="gfx-st-note gfx-note" hidden>그림 스타일은 새로고침 후 적용돼요</p>
-    <div class="gfx-row sens"><span>캐릭터 모델</span><div class="gfx-opts" role="group" aria-label="캐릭터 모델"><button type="button" class="gfx-opt gfx-bd" data-bd="old">예전</button><button type="button" class="gfx-opt gfx-bd" data-bd="new">새 몸(시험)</button></div>${helpTip('예전: 지금 기본 캐릭터.\n새 몸(시험): 근육질 몸 모델 — 아직 시험 중이라 휴대폰에선 무거울 수 있어요.\n내 화면에서만 바뀌고(판정은 같음), 새로고침 후 적용돼요.')}</div>
+    <div class="gfx-row sens"><span>캐릭터 모델</span><div class="gfx-opts" role="group" aria-label="캐릭터 모델"><button type="button" class="gfx-opt gfx-bd" data-bd="new">새 몸</button><button type="button" class="gfx-opt gfx-bd" data-bd="old">예전</button></div>${helpTip('새 몸: 얼굴·손가락·옷이 있는 캐릭터(기본).\n예전: 단순한 도형 캐릭터 — 새 몸에 문제가 있을 때 고르세요.\n내 화면에서만 바뀌고(판정은 같음), 새로고침 후 적용돼요.')}</div>
     <p class="gfx-bd-note gfx-note" hidden>캐릭터 모델은 새로고침 후 적용돼요</p>
     <details class="gfx-more">
       <summary>화질 자세히</summary>
@@ -210,8 +211,8 @@ export function bindGfxControls(root: HTMLElement): void {
     for (const b of box.querySelectorAll<HTMLButtonElement>('[data-sh]')) b.classList.toggle('on', b.dataset.sh === gfx.shadows);
     for (const b of box.querySelectorAll<HTMLButtonElement>('[data-st]')) b.classList.toggle('on', b.dataset.st === gfx.style);
     q<HTMLElement>('.gfx-st-note').hidden = gfx.style === styleAtStart;
-    for (const b of box.querySelectorAll<HTMLButtonElement>('[data-bd]')) b.classList.toggle('on', b.dataset.bd === gfx.body);
-    q<HTMLElement>('.gfx-bd-note').hidden = gfx.body === bodyAtStart;
+    for (const b of box.querySelectorAll<HTMLButtonElement>('[data-bd]')) b.classList.toggle('on', b.dataset.bd === gfx.model);
+    q<HTMLElement>('.gfx-bd-note').hidden = gfx.model === bodyAtStart;
     q<HTMLElement>('.gfx-custom').hidden = gfx.preset !== 'custom';
     scale.value = String(gfx.renderScale);
     q<HTMLOutputElement>('#gfx-scale-out').textContent = `${Math.round(gfx.renderScale * 100)}%`;
@@ -228,7 +229,7 @@ export function bindGfxControls(root: HTMLElement): void {
   for (const b of box.querySelectorAll<HTMLButtonElement>('[data-gfx]')) b.addEventListener('click', () => (setGfxPreset(b.dataset.gfx as GfxPreset), show()));
   for (const b of box.querySelectorAll<HTMLButtonElement>('[data-sh]')) b.addEventListener('click', () => (setGfx({ shadows: b.dataset.sh as ShadowMode }), show()));
   for (const b of box.querySelectorAll<HTMLButtonElement>('[data-st]')) b.addEventListener('click', () => (setGfx({ style: b.dataset.st as ArtStyle }), show()));
-  for (const b of box.querySelectorAll<HTMLButtonElement>('[data-bd]')) b.addEventListener('click', () => (setGfx({ body: b.dataset.bd === 'new' ? 'new' : 'old' }), show()));
+  for (const b of box.querySelectorAll<HTMLButtonElement>('[data-bd]')) b.addEventListener('click', () => (setGfx({ model: b.dataset.bd === 'new' ? 'new' : 'old' }), show()));
   scale.addEventListener('input', () => (setGfx({ renderScale: Number(scale.value) }), show()));
   view.addEventListener('input', () => (setGfx({ viewDistance: Number(view.value) }), show()));
   exp.addEventListener('input', () => (setGfx({ exposure: Number(exp.value) }), show()));

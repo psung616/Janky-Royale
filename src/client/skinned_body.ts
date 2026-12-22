@@ -1,5 +1,5 @@
 /**
- * 새 몸 (G1 — 시험 중, 개발 주소 `?newbody` 일 때만): 외부 로우폴리 근육질 몸(.glb, Quaternius CC0 — `public/models/credits.md`)을
+ * 새 몸 (RC-172 부터 모두의 기본 — 모델을 못 받으면 예전 도형 몸): 외부 로우폴리 근육질 몸(.glb, Quaternius CC0 — `public/models/credits.md`)을
  * 지금 캐릭터의 관절(Humanoid 의 골반·몸통·머리·팔·다리 그룹)에 맞춰 움직인다. 자세·IK·흐물은 Humanoid 가 그대로 계산하고,
  * 여기서는 그 결과를 뼈로 옮기기만 한다(리타깃) — 판정(hitbox.ts)·서버와 무관.
  *
@@ -14,7 +14,7 @@ import { clothedGeometry, clothedMaterial } from './clothes.ts';
 import { Hands, handShapes, type HandState } from './hands.ts';
 import { faceIndex, FACES, headGeometry, headMaterial, type FaceLook } from './faces.ts';
 
-/** 새 몸을 쓰는가 — 화질 탭 '캐릭터 모델'(기본 예전) 또는 주소 `?newbody`. settings.ts 가 페이지를 열 때 정한다(G2a) */
+/** 새 몸을 쓰는가 — 화질 탭 '캐릭터 모델'(기본 새 몸) 또는 주소 `?newbody`·`?oldbody`. settings.ts 가 페이지를 열 때 정한다(G2a) */
 let newBody = false;
 export function setNewBody(on: boolean): void {
   newBody = on;

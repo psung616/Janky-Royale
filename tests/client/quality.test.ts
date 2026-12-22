@@ -21,6 +21,13 @@ describe('화질 프리셋', () => {
     expect(s.shadows).toBe('on');
   });
 
+  it('캐릭터 모델: 새 몸이 기본 — 예전에 저절로 저장된 body old 는 무시하고, 새로 고른 예전은 지킨다 (RC-172)', () => {
+    for (const p of ['low', 'medium', 'high'] as const) expect(presetSettings(p).model).toBe('new');
+    expect(parseGfx(null, 'low', true).model).toBe('new');
+    expect(parseGfx(JSON.stringify({ preset: 'high', body: 'old' }), null, false).model).toBe('new');
+    expect(parseGfx(JSON.stringify({ preset: 'high', model: 'old' }), null, false).model).toBe('old');
+  });
+
   it('기기 화소 배율 상한: 높음도 1.5 를 넘지 않고, 렌더 배율을 곱한다', () => {
     expect(qualityProfile(presetSettings('high'), false, 3).pixelRatio).toBe(1.5);
     expect(qualityProfile(presetSettings('medium'), false, 3).pixelRatio).toBe(1.25);

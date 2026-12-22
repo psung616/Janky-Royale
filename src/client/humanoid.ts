@@ -13,6 +13,7 @@ import { applySurfaces, buildBareHead, buildOutfit, fabricTexture, OLD_SKULL, ty
 import { lambert, standard } from './toon.ts';
 import { helmetGeometry } from './helmet_models.ts';
 import { addHull, addHulls, hullGeometry, showHulls } from './outline.ts';
+import { armSkin } from './clothes.ts';
 import { newBodyOn, SkinnedBody, withBody } from './skinned_body.ts';
 
 const ATTACK_TIME = 0.32;
@@ -258,7 +259,8 @@ export class Humanoid {
   /** outfit: 상점 스킨. 없으면 기본 스킨. 스킨의 null 색은 판마다 정해지는 색(상의 = 플레이어 색) */
   /** 팔 모양(스킨대로, 가까운 판, 형태 캐시 공유) — 1인칭 팔이 그대로 쓴다 */
   get armParts(): Partial<Record<'armL' | 'armR' | 'elbowL' | 'elbowR', THREE.BufferGeometry>> {
-    const p = buildOutfit(this.def, this.colors, 0).parts;
+    const def = newBodyOn() ? armSkin(this.def) : this.def;
+    const p = buildOutfit(def, { ...this.colors, top: def.topColor ?? this.colors.top }, 0).parts;
     return { armL: p.armL, armR: p.armR, elbowL: p.elbowL, elbowR: p.elbowR };
   }
   /** 참가 번호 — 살색·머리색·얼굴을 정한다 */
@@ -352,12 +354,12 @@ export class Humanoid {
 
     this.hips.add(this.torso);
     this.root.add(this.hips);
-    // 새 몸 시험(G1, `?newbody`): 모델이 오면 관절 메시를 숨기고 뼈 몸을 단다. 남녀는 스킨을 따른다(G3a — 상점에서 본 그대로)
+    // 새 몸(기본, RC-172): 모델이 오면 관절 메시를 숨기고 뼈 몸을 단다. 남녀는 스킨을 따른다(G3a — 상점에서 본 그대로)
     if (newBodyOn()) withBody(def.body, (t) => this.attachNewBody(t));
     // 외곽선 껍데기는 처음 켤 때 만든다 (끈 화질·예전 그림·상점 미리보기는 계산하지 않음 — RC-140 검증)
   }
 
-  /** 새 몸 (G1 시험) — 있으면 관절 메시 대신 보인다 */
+  /** 새 몸 — 있으면 관절 메시 대신 보인다 */
   private newBody: SkinnedBody | null = null;
   private attachNewBody(t: Parameters<Parameters<typeof withBody>[1]>[0]): void {
     if (this.newBody) return;

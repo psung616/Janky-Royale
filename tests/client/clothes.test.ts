@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { DATA, type SkinDef } from '../../src/core/data.ts';
-import { lookKey, PAL, split } from '../../src/client/clothes.ts';
+import { armSkin, lookKey, PAL, split } from '../../src/client/clothes.ts';
 import { Humanoid } from '../../src/client/humanoid.ts';
 import { bodiesReady, preloadBodies, setNewBody } from '../../src/client/skinned_body.ts';
 
@@ -74,6 +74,18 @@ describe('새 몸의 옷', () => {
     let other: THREE.BufferGeometry | undefined;
     b.root.traverse((o) => { if (o instanceof THREE.SkinnedMesh && o.userData.body) other = o.geometry; });
     expect(other).toBe(a.geometry);
+  });
+
+  it('1인칭 팔은 새 옷의 소매 색·장갑을 따른다 (RC-172)', () => {
+    expect(armSkin(SKINS.hoodie!)).toMatchObject({ topColor: '#5a6270', gloves: false });
+    expect(armSkin(SKINS.soldier!)).toMatchObject({ topColor: '#7c8a57', accent: '#7c8a57', gloves: true });
+    // 봇 티셔츠처럼 색이 판마다 정해지는 옷은 그대로 둔다
+    expect(armSkin({ ...SKINS.basic!, topColor: null }).topColor).toBeNull();
+    const arm = new Humanoid(0, 1, SKINS.hoodie!).armParts.elbowL!.getAttribute('color');
+    const want = new THREE.Color('#5a6270');
+    let hit = false;
+    for (let i = 0; i < arm.count; i++) hit ||= Math.abs(arm.getX(i) - want.r) + Math.abs(arm.getY(i) - want.g) + Math.abs(arm.getZ(i) - want.b) < 0.01;
+    expect(hit).toBe(true);
   });
 
   it('자르기: 큰 삼각형 한가운데의 가는 줄도 남고 넓이는 그대로', () => {
