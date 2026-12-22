@@ -18,7 +18,7 @@ import { aimModeMods, AIM_ADS, stepBody, type Body } from '../core/movement.ts';
 import { seatPos, stepVehicle, type VehicleBody, type VehicleKindConfig } from '../core/vehicle.ts';
 import type { RenderVehicle } from './vehicles.ts';
 import { poseDims, posturesOn, resolvePose } from '../core/posture.ts';
-import { bodyCapsules, hitboxConfig, rayBody, type Capsule } from '../core/hitbox.ts';
+import { bodyCapsules, hitboxConfig, rayBody, torsoAimY, type Capsule } from '../core/hitbox.ts';
 import { cleanRoomCode, FLOP_BIT, LIFE_CODES, MAX_PITCH, PLAYER_FIELDS, PROTOCOL_VERSION, VEH_FIELDS, vehicleKinds, type JoinIntent, type LobbyInfo, type LobbyPlayer, type ResultRow, type RosterInfo, type SelfState, type ServerMsg, type Snapshot } from '../core/protocol.ts';
 import { GAME_SUBTITLE, GAME_TITLE } from '../branding.ts';
 import { Input } from './input.ts';
@@ -1684,7 +1684,7 @@ function applyAimAssist(g: GameState, w: World, dt: number): number {
   aimCands.length = 0;
   for (const p of lastInterp.values()) {
     if (p.id === g.you || p.life !== 2) continue;
-    aimCands.push({ id: p.id, x: p.x, y: p.alt + poseDims(pl, p.pose).height * 0.6, z: p.z });
+    aimCands.push({ id: p.id, x: p.x, y: p.alt + torsoAimY(p.pose, poseDims(pl, p.pose).height * 0.6), z: p.z });
   }
   if (aimCands.length === 0) return 1;
   const cam = w.camera.position;

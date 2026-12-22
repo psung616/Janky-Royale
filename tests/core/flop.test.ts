@@ -105,7 +105,7 @@ describe('스스로 쓰러지기 (RC-146 2a)', () => {
     act(m, foe, 'flop');
     shootAt(m, me, 1.2);
     expect(foe.hp).toBe(100);
-    shootAt(m, me, 0.25);
+    shootAt(m, me, 0.15); // 옆으로 누운 배 높이 (RC-162 새 몸 판정은 낮음)
     expect(foe.hp).toBeLessThan(100);
   });
 

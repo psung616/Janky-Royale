@@ -62,7 +62,7 @@ const WOB_JOINTS = WOB_SPEC.length;
 /**
  * 몸 비율 (RC-151 캐릭터 C4, 사용자 결정 '키는 그대로, 몸통 짧게·팔다리 길게'): 관절 메시의 세로 배율.
  * 옷 모양(outfit.ts)은 예전 비율 그대로 만들고 여기서 늘리고 줄인다 — 머리 높이(1.69)·발(0)은 그대로.
- * 판정(hitbox.ts STAND_BODY·ARMS_DOWN 등)도 이 비율에 맞춤
+ * 판정(hitbox.ts)은 RC-162 부터 새 몸 기준 — 이 비율이 아니라 새 몸 뼈 위치에 맞춤
  */
 export const PROP = { leg: 1.15, upperArm: 1.3, forearm: 1.2, torso: 0.74 } as const;
 /** 예전(다리 0.9m) 엉덩이 높이 h → 새 다리 길이의 높이 (엉덩이 관절 0.04 아래가 다리 시작) */
@@ -259,7 +259,7 @@ export class Humanoid {
     this.legR.position.set(-built.legX, -0.04, 0);
     this.kneeL.position.y = this.kneeR.position.y = -0.46 * PROP.leg;
     this.torso.position.y = 0.06;
-    // 대두(RC-144)가 목·어깨에 파묻히지 않게 2cm 올림 — 판정 hitbox.ts HEAD_C 도 같이
+    // 대두(RC-144)가 목·어깨에 파묻히지 않게 2cm 올림 — 새 몸 머리 자리도 여기서 정해지므로 바꾸면 hitbox.ts 도 같이
     this.head.position.y = HEAD_Y;
     this.head.scale.setScalar(built.headScale);
     this.armL.position.set(built.armX, SHOULDER_Y, 0);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DATA, validateData } from '../../src/core/data.ts';
-import { bodyCapsules, hitboxConfig, PART_ARM, PART_HEAD, PART_LEG, PART_TORSO, rayBody, rayCapsule, validateHitbox, type Capsule } from '../../src/core/hitbox.ts';
+import { bodyCapsules, hitboxConfig, PART_ARM, PART_HEAD, PART_LEG, PART_TORSO, rayBody, rayCapsule, torsoAimY, validateHitbox, type Capsule } from '../../src/core/hitbox.ts';
 import { createMatch, drainEvents, stepMatch, type Match } from '../../src/core/match.ts';
 
 const dt = 1 / DATA.match.tickRate;
@@ -49,7 +49,7 @@ describe('부위 (서 있을 때, 정면)', () => {
     expect(partAt(0.5, { x: 0.1 })).toBe(PART_LEG);
     expect(partAt(0.5, { x: 0 })).toBeNull(); // 두 다리 사이
     expect(partAt(1.95)).toBeNull();
-    // 대두(RC-144): 머리 구 중심 1.68·반지름 0.165 — 정수리 쪽 1.82 도 머리
+    // 새 몸(RC-162): 머리 구 중심 1.695·반지름 0.15 — 정수리 쪽 1.82 도 머리
     expect(partAt(1.82)).toBe(PART_HEAD);
   });
   it('총 든 팔은 몸 앞에 있어 가슴 높이를 정면에서 쏘면 팔이 먼저 맞을 수 있다 — 옆(몸통 바깥)은 빗나감', () => {
@@ -59,11 +59,11 @@ describe('부위 (서 있을 때, 정면)', () => {
   it('맨손이면 팔이 옆에 내려가 있다 (옆구리 바깥 높이 1.1)', () => {
     expect(partAt(1.1, { held: 'other', x: 0.25 })).toBe(PART_ARM);
   });
-  it('봇이 겨누는 가슴(자세 눈높이 × 0.8)은 서기·앉기는 몸통, 엎드려 나를 보면 머리가 먼저', () => {
-    expect(partAt(cfg.eyeHeight * 0.8, { held: 'other' })).toBe(PART_TORSO);
-    expect(partAt(cfg.postures!.crouch.eyeHeight * 0.8, { pose: 1, held: 'other' })).toBe(PART_TORSO);
-    expect(partAt(cfg.postures!.prone.eyeHeight * 0.8, { pose: 2, held: 'other' })).toBe(PART_HEAD);
-    expect(partAt(cfg.postures!.prone.eyeHeight * 0.8, { pose: 2, held: 'other', yaw: Math.PI / 2 })).toBe(PART_TORSO); // 옆을 보고 엎드림
+  it('봇·조준 보조가 겨누는 높이(torsoAimY)는 서기·앉기는 몸통, 엎드린 몸은 어느 쪽을 보든 맞는다 (허공을 겨누지 않게)', () => {
+    const P = cfg.postures!;
+    expect(partAt(torsoAimY(0, cfg.eyeHeight * 0.8), { held: 'other' })).toBe(PART_TORSO);
+    expect(partAt(torsoAimY(1, P.crouch.eyeHeight * 0.8), { pose: 1, held: 'other' })).toBe(PART_TORSO);
+    for (const y of [P.prone.eyeHeight * 0.8, P.prone.height * 0.6]) for (const yaw of [0, Math.PI / 2, Math.PI]) expect(partAt(torsoAimY(2, y), { pose: 2, held: 'other', yaw })).not.toBeNull();
   });
 });
 

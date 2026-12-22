@@ -12,6 +12,7 @@ import { botValueOf, effectsOf } from './gear.ts';
 import { buildingAt, hasLineOfSight, terrainAt, type MapData } from './map.ts';
 import type { InvSlot, Item, Match, Player } from './match.ts';
 import { poseDims, posturesOn, POSE_CROUCH, POSE_PRONE, POSE_STAND, type Pose } from './posture.ts';
+import { torsoAimY } from './hitbox.ts';
 import { aliveCount, botInv, currentWeapon, gearOn, heldMelee, isProtected, nearestItem, usableHeal, vehKind } from './match.ts';
 
 export interface BotBrain {
@@ -838,7 +839,7 @@ export function thinkBot(m: Match, p: Player, dt: number): void {
     const ez = (bt ? bt.z : enemy.z) - p.z;
     inp.yaw = Math.atan2(ex, ez) + err;
     // 위아래 조준: 상대 가슴 높이 (통이면 통 가운데)
-    const ty = bt ? bt.y : enemy.alt + poseDims(pc, enemy.pose).eye * 0.8;
+    const ty = bt ? bt.y : enemy.alt + torsoAimY(enemy.pose, poseDims(pc, enemy.pose).eye * 0.8);
     inp.pitch = Math.atan2(ty - (p.alt + poseDims(pc, p.pose).eye), Math.hypot(ex, ez)) + err * 0.5;
     const inRange = Math.hypot(ex, ez) < def.range * 0.9;
     if (inRange && !b.holdFire && b.seenFor >= reaction) inp.fire = def.auto ? true : !p.prevFire;

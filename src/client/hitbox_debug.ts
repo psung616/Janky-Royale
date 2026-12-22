@@ -7,7 +7,7 @@ import { bodyCapsules, type Capsule, type HeldShape, type HitboxConfig } from '.
 
 const COLORS = [0xffa53a, 0x4cd964, 0x4aa3ff, 0xc77dff];
 const MAX_PEOPLE = 24;
-const MAX_CAPS = 10;
+const MAX_CAPS = 12;
 const DRAW_DIST2 = 60 * 60;
 
 export class HitboxDebug {

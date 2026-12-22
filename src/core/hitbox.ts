@@ -2,8 +2,8 @@
  * 피격 부위 (RC-056, gear_design.md §2): 머리(구) · 몸통 · 팔 2 · 다리 2 (캡슐).
  * 서버 판정(match.ts fire)·화면 조준점 보정(main.ts crosshairAim)·디버그 표시(`?hitbox`)가 이 파일 하나를 같이 쓴다.
  *
- * 뼈대 위치는 화면 캐릭터(src/client/humanoid.ts — 골반 0.95m, 다리 약 0.92m, 키 1.8m)의 '대표 자세'에 맞춘 모양 값이다.
- * 동작 프레임(걸음·주먹)까지 따라가지 않는다. 굵기(반지름)와 부위 배율은 밸런스 값이라 data/match.json player.hitbox.
+ * 뼈대 위치는 화면의 새 몸(src/client/skinned_body.ts, RC-162)이 게임 자세를 취했을 때의 '대표 자세' 모양 값이다.
+ * 조준 상하 각은 상체·고개·팔이 화면과 같은 비율로 따라간다. 동작 프레임(걸음·주먹)까지는 따라가지 않는다. 굵기(반지름)와 부위 배율은 밸런스 값이라 data/match.json player.hitbox.
  * 좌표: 발 위치 기준, lx = 캐릭터 모델의 x 축(humanoid 와 같은 축 — 총 든 손이 −x) · 위(ly) · 앞(lz). 앞 = (sin yaw, cos yaw).
  */
 import type { MatchConfig } from './data.ts';
@@ -43,59 +43,117 @@ export interface Capsule {
 }
 
 type V3 = readonly [number, number, number];
+/** 조준 상하 각을 어떻게 따라가나: f 안 따라감(다리·골반) · t 상체 기울기(어깨·가슴) · h 고개 · 숫자 = 어깨를 중심으로 조준 각 × 그 값 (팔꿈치·손) */
+type Turn = 'f' | 't' | 'h' | number;
 interface Seg {
   a: V3;
   b: V3;
   part: Part;
-  /** 조준 상하 각을 따라 어깨 높이(PITCH_PIVOT)를 중심으로 도는가 (총 든 팔) */
-  aim?: boolean;
+  /** 반지름 배율 */
+  k: number;
+  ta: Turn;
+  tb: Turn;
 }
 
 // ---- 대표 자세 (모양 값) ----
-// 대두(RC-144 캐릭터 C2): 화면 머리를 2cm 올리고 1.2배로 키운 만큼 중심도 올림 — 화면 머리통 중심 약 1.70 에 맞춤(예전엔 화면보다 약 6cm 낮았음, 검증 측정) (반지름은 data match.player.hitbox.headRadius 0.165)
-const HEAD_C: V3 = [0, 1.68, 0.02];
-// 비율(RC-151 캐릭터 C4 — humanoid.ts PROP): 키·머리 그대로, 다리 ×1.15(골반 0.95 → 1.09)·몸통 ×0.74·팔 ×1.25.
-// 몸통 캡슐이 짧아지고(0.44 → 0.32m) 다리가 길어짐, 어깨 +2cm
-const STAND_BODY: Seg[] = [
-  { a: [0, 1.12, 0], b: [0, 1.44, 0], part: PART_TORSO },
-  { a: [0.1, 1.04, 0], b: [0.12, 0.08, 0], part: PART_LEG },
-  { a: [-0.1, 1.04, 0], b: [-0.12, 0.08, 0], part: PART_LEG },
-];
-/** 총을 겨눈 팔: 어깨 → 손 (오른손이 손잡이, 왼손이 총열 — humanoid 겨눈 자세) */
-const ARMS_GUN: Seg[] = [
-  { a: [-0.19, 1.42, 0], b: [-0.07, 1.35, 0.42], part: PART_ARM, aim: true },
-  { a: [0.19, 1.42, 0], b: [-0.02, 1.38, 0.56], part: PART_ARM, aim: true },
-];
-/** 내린 팔 (근접·맨손 평소 자세) */
-const ARMS_DOWN: Seg[] = [
-  { a: [-0.21, 1.44, 0], b: [-0.25, 0.73, 0.04], part: PART_ARM },
-  { a: [0.21, 1.44, 0], b: [0.25, 0.73, 0.04], part: PART_ARM },
-];
-/** 조준 각에 따라 도는 중심 높이 (어깨) */
-const PITCH_PIVOT = 1.42;
-/** 앉기: 골반이 0.46m(예전 0.4 × 다리 1.15) 내려가고 왼발을 딛고 오른 무릎을 꿇는다 (humanoid applyStance 멈춘 자세) */
-const CROUCH_DROP = 0.46;
-const CROUCH_LEGS: Seg[] = [
-  { a: [0.1, 0.63, 0], b: [0.1, 0.54, 0.52], part: PART_LEG },
-  { a: [0.1, 0.54, 0.52], b: [0.1, 0.04, 0.575], part: PART_LEG },
-  { a: [-0.1, 0.63, 0], b: [-0.1, 0.1, 0.06], part: PART_LEG },
-  { a: [-0.1, 0.1, 0.06], b: [-0.1, 0.12, -0.46], part: PART_LEG },
-];
-/** 엎드리기: 몸이 앞뒤로 눕는다 — 발 −0.85m · 머리 +0.6m (world.ts PRONE_BACK 와 같은 배치), 팔꿈치로 상체를 든다 */
-const PRONE_HEAD: V3 = [0, 0.38, 0.64];
-const PRONE_BODY: Seg[] = [
-  { a: [0, 0.2, -0.06], b: [0, 0.3, 0.38], part: PART_TORSO },
-  { a: [0.12, 0.13, -0.14], b: [0.18, 0.1, -0.85], part: PART_LEG },
-  { a: [-0.12, 0.13, -0.14], b: [-0.18, 0.1, -0.85], part: PART_LEG },
-];
-const PRONE_ARMS_GUN: Seg[] = [
-  { a: [-0.18, 0.3, 0.4], b: [-0.08, 0.22, 0.88], part: PART_ARM },
-  { a: [0.18, 0.3, 0.4], b: [0, 0.2, 1.02], part: PART_ARM },
-];
-const PRONE_ARMS_DOWN: Seg[] = [
-  { a: [-0.18, 0.3, 0.4], b: [-0.25, 0.08, 0.92], part: PART_ARM },
-  { a: [0.18, 0.3, 0.4], b: [0.25, 0.08, 0.92], part: PART_ARM },
-];
+// 새 몸(RC-162 G3b, 사용자 선택 '모든 자세를 새 몸에 딱 맞추기'): Quaternius 남·여 모델을 게임 자세로 세워 잰 뼈 위치의 **남녀 평균**.
+// 스킨·남녀에 따라 맞기 쉬운 정도가 달라지지 않게 모양은 하나만 쓴다. 팔꿈치·무릎에서 나누고, 몸통은 가슴(좌우로 누운 캡슐)·배(세운 캡슐) 둘.
+// k = 부위 반지름(match.player.hitbox)에 곱하는 그 마디의 굵기
+const THIGH = 1.15;
+const CALF = 0.8;
+const UPPER_ARM = 1.15;
+const FOREARM = 0.9;
+type Raw = [a: V3, b: V3, part: Part, k?: number, ta?: Turn, tb?: Turn];
+const seg = ([a, b, part, k, ta, tb]: Raw): Seg => ({ a, b, part, k: k ?? 1, ta: ta ?? 'f', tb: tb ?? ta ?? 'f' });
+/** 좌우 대칭 마디 둘 */
+const both = (a: V3, b: V3, part: Part, k?: number, ta?: Turn, tb?: Turn): Raw[] => [[a, b, part, k, ta, tb], [[-a[0], a[1], a[2]], [-b[0], b[1], b[2]], part, k, ta, tb]];
+/** 팔 하나: 어깨 → 팔꿈치 → 손끝 (ke·kh = 팔꿈치·손이 조준 각을 따르는 정도) */
+const arm = (s: V3, e: V3, h: V3, ke: number, kh: number): Raw[] => [[s, e, PART_ARM, UPPER_ARM, 't', ke], [e, h, PART_ARM, FOREARM, ke, kh]];
+const mirror = (v: V3): V3 => [-v[0], v[1], v[2]];
+
+type YZ = readonly [number, number];
+interface PoseShape {
+  body: Seg[];
+  /** 총을 겨눈 팔 (오른손 −x 가 손잡이, 왼손이 총열) */
+  gun: Seg[];
+  /** 내린 팔 (근접·맨손) */
+  down: Seg[];
+  /** 도는 중심 [높이, 앞]: 허리(상체 기울기) · 목(고개) · 어깨(팔) */
+  hip: YZ;
+  neck: YZ;
+  shoulder: YZ;
+  /** 상체가 조준 각을 따르는 정도, 조준 각 범위 — humanoid.ts applyAim(0.4, ±1.2) · 엎드리기(0.3, −0.5~0.6)와 같은 값. 고개는 언제나 조준 각 그대로 */
+  lean: number;
+  range: readonly [number, number];
+}
+
+const S_SH: V3 = [0.18, 1.435, -0.018];
+const S_EL: V3 = [0.216, 1.198, 0.027];
+const S_HD: V3 = [0.255, 0.89, 0.09];
+const STAND: PoseShape = {
+  body: ([
+    [[0, 1.695, 0.045], [0, 1.695, 0.045], PART_HEAD, 1, 'h'],
+    [[-0.06, 1.385, 0.03], [0.06, 1.385, 0.03], PART_TORSO, 1, 't'],
+    [[0, 1.04, 0.02], [0, 1.3, 0.03], PART_TORSO, 1, 'f', 't'],
+    ...both([0.113, 0.9, 0], [0.113, 0.54, 0], PART_LEG, THIGH),
+    ...both([0.113, 0.54, 0], [0.113, 0.07, 0.02], PART_LEG, CALF),
+  ] as Raw[]).map(seg),
+  gun: [...arm(S_SH, [0.067, 1.397, 0.196], [-0.04, 1.365, 0.47], 0.63, 0.63), ...arm(mirror(S_SH), [-0.092, 1.217, 0.046], [-0.1, 1.31, 0.34], 0.8, 0.48)].map(seg),
+  down: [...arm(S_SH, S_EL, S_HD, 0.43, 0.45), ...arm(mirror(S_SH), mirror(S_EL), mirror(S_HD), 0.43, 0.45)].map(seg),
+  hip: [1.063, 0.033],
+  neck: [1.503, 0.001],
+  shoulder: [1.437, -0.018],
+  lean: 0.4,
+  range: [-1.2, 1.2],
+};
+/** 앉기: 왼발을 딛고 오른 무릎을 꿇음, 상체가 조금 앞으로 (humanoid applyStance 멈춘 자세) */
+const C_SH: V3 = [0.18, 1.042, 0.05];
+const C_EL: V3 = [0.213, 0.798, 0.045];
+const C_HD: V3 = [0.245, 0.5, 0.052];
+const CROUCH: PoseShape = {
+  body: ([
+    [[0, 1.295, 0.135], [0, 1.295, 0.135], PART_HEAD, 1, 'h'],
+    [[-0.06, 0.995, 0.08], [0.06, 0.995, 0.08], PART_TORSO, 1, 't'],
+    [[0, 0.64, 0.02], [0, 0.93, 0.06], PART_TORSO, 1, 'f', 't'],
+    [[0.113, 0.56, 0], [0.113, 0.488, 0.414], PART_LEG, THIGH],
+    [[0.113, 0.488, 0.414], [0.113, 0.06, 0.375], PART_LEG, CALF],
+    [[-0.113, 0.55, 0], [-0.113, 0.15, 0.083], PART_LEG, THIGH],
+    [[-0.113, 0.15, 0.083], [-0.113, 0.2, -0.4], PART_LEG, CALF],
+  ] as Raw[]).map(seg),
+  gun: [...arm(C_SH, [0.07, 0.94, 0.243], [-0.04, 0.835, 0.49], 0.63, 0.63), ...arm(mirror(C_SH), [-0.107, 0.808, 0.057], [-0.1, 0.785, 0.35], 0.8, 0.48)].map(seg),
+  down: [...arm(C_SH, C_EL, C_HD, 0.43, 0.45), ...arm(mirror(C_SH), mirror(C_EL), mirror(C_HD), 0.43, 0.45)].map(seg),
+  hip: [0.665, 0.033],
+  neck: [1.103, 0.08],
+  shoulder: [1.041, 0.05],
+  lean: 0.4,
+  range: [-1.2, 1.2],
+};
+/** 엎드리기: 몸이 앞뒤로 눕고(world.ts PRONE_BACK 와 같은 배치) 고개를 듦 */
+const P_SH: V3 = [0.18, 0.293, 0.53];
+const P_EL: V3 = [0.143, 0.148, 0.728];
+const P_HD: V3 = [0.105, 0.03, 0.98];
+const PRONE: PoseShape = {
+  body: ([
+    [[0, 0.5, 0.65], [0, 0.5, 0.65], PART_HEAD, 1, 'h'],
+    [[-0.06, 0.225, 0.5], [0.06, 0.225, 0.5], PART_TORSO, 1, 't'],
+    [[0, 0.125, 0.13], [0, 0.19, 0.42], PART_TORSO, 1, 'f', 't'],
+    ...both([0.113, 0.128, 0.05], [0.172, 0.128, -0.307], PART_LEG, THIGH),
+    ...both([0.172, 0.128, -0.307], [0.236, 0.11, -0.8], PART_LEG, CALF),
+  ] as Raw[]).map(seg),
+  gun: [...arm(P_SH, [0.057, 0.283, 0.745], [-0.07, 0.26, 1.02], 0.4, 0.4), ...arm(mirror(P_SH), [-0.065, 0.425, 0.7], [-0.12, 0.19, 0.83], 0.05, 0.2)].map(seg),
+  down: [...arm(P_SH, P_EL, P_HD, 0.3, 0.2), ...arm(mirror(P_SH), mirror(P_EL), mirror(P_HD), 0.3, 0.2)].map(seg),
+  hip: [0.097, 0.213],
+  neck: [0.303, 0.602],
+  shoulder: [0.294, 0.534],
+  lean: 0.3,
+  range: [-0.5, 0.6],
+};
+/** 엎드린 몸의 배 높이 (사람 위치 바로 위에서) — 겨눌 때 이보다 높으면 몸 위 허공 */
+const PRONE_BELLY_Y = 0.15;
+/** 몸통을 겨눌 높이 (봇·조준 보조): 엎드리면 배, 아니면 부르는 쪽이 쓰던 높이 */
+export function torsoAimY(pose: number, y: number): number {
+  return pose === POSE_PRONE ? Math.min(y, PRONE_BELLY_Y) : y;
+}
 /** 넓게 거르기: 이 반지름·높이 원기둥에 안 걸리면 캡슐을 볼 필요가 없다 (엎드리면 몸이 앞뒤로 1m 넘게 뻗음) */
 export const BROAD_RADIUS = 1.15;
 export const BROAD_HEIGHT = 1.9;
@@ -103,10 +161,10 @@ export const BROAD_HEIGHT = 1.9;
 export function hitboxConfig(player: MatchConfig['player']): HitboxConfig {
   return player.hitbox ?? DEFAULT_HITBOX;
 }
-const DEFAULT_HITBOX: HitboxConfig = { headRadius: 0.165, torsoRadius: 0.22, armRadius: 0.08, legRadius: 0.1, zones: { head: 1, torso: 0.5, arm: 0.25, leg: 0.25 } };
+const DEFAULT_HITBOX: HitboxConfig = { headRadius: 0.15, torsoRadius: 0.15, armRadius: 0.06, legRadius: 0.085, zones: { head: 1, torso: 0.5, arm: 0.25, leg: 0.25 } };
 
 /**
- * 한 사람의 캡슐 7개(앉으면 다리가 4조각이라 9개)를 out 에 채운다 (배열을 다시 써서 매번 새로 만들지 않음).
+ * 한 사람의 캡슐 11개(머리 1·몸통 2·다리 4·팔 4)를 out 에 채운다 (배열을 다시 써서 매번 새로 만들지 않음).
  */
 export function bodyCapsules(out: Capsule[], x: number, z: number, alt: number, yaw: number, pitch: number, pose: number, held: HeldShape, hb: HitboxConfig): Capsule[] {
   out.length = 0;
@@ -115,47 +173,45 @@ export function bodyCapsules(out: Capsule[], x: number, z: number, alt: number, 
   // 모델의 x 축 (three.js 에서 y 축으로 yaw 만큼 돌린 (1,0,0))
   const rx = fz;
   const rz = -fx;
-  const cp = Math.cos(pitch);
-  const sp = Math.sin(pitch);
   const radius = [hb.headRadius, hb.torsoRadius, hb.armRadius, hb.legRadius];
-  const put = (a: V3, b: V3, part: Part, dy: number, aim: boolean) => {
-    let [alx, aly, alz] = a;
-    let [blx, bly, blz] = b;
-    if (aim) {
-      // 어깨 높이를 중심으로 위아래로 든다 (위 + : 손이 올라감)
-      [aly, alz] = rot(aly, alz, cp, sp);
-      [bly, blz] = rot(bly, blz, cp, sp);
-    }
+  const shape = pose === POSE_PRONE ? PRONE : pose === POSE_CROUCH ? CROUCH : STAND;
+  const look = Math.max(shape.range[0], Math.min(shape.range[1], pitch));
+  const neck = turned(shape.neck, shape.hip, shape.hip, look * shape.lean);
+  const shoulder = turned(shape.shoulder, shape.hip, shape.hip, look * shape.lean);
+  /** 조준 각을 반영한 [높이, 앞] */
+  const at = (p: V3, t: Turn): YZ => {
+    const yz: YZ = [p[1], p[2]];
+    if (t === 'f' || look === 0) return yz;
+    if (t === 't') return turned(yz, shape.hip, shape.hip, look * shape.lean);
+    if (t === 'h') return turned(yz, shape.neck, neck, look);
+    return turned(yz, shape.shoulder, shoulder, look * t);
+  };
+  const put = (s: Seg) => {
+    const [aly, alz] = at(s.a, s.ta);
+    const [bly, blz] = at(s.b, s.tb);
     out.push({
-      ax: x + alx * rx + alz * fx,
-      ay: alt + aly + dy,
-      az: z + alx * rz + alz * fz,
-      bx: x + blx * rx + blz * fx,
-      by: alt + bly + dy,
-      bz: z + blx * rz + blz * fz,
-      r: radius[part]!,
-      part,
+      ax: x + s.a[0] * rx + alz * fx,
+      ay: alt + aly,
+      az: z + s.a[0] * rz + alz * fz,
+      bx: x + s.b[0] * rx + blz * fx,
+      by: alt + bly,
+      bz: z + s.b[0] * rz + blz * fz,
+      r: radius[s.part]! * s.k,
+      part: s.part,
     });
   };
-  if (pose === POSE_PRONE) {
-    put(PRONE_HEAD, PRONE_HEAD, PART_HEAD, 0, false);
-    for (const s of PRONE_BODY) put(s.a, s.b, s.part, 0, false);
-    for (const s of held === 'gun' ? PRONE_ARMS_GUN : PRONE_ARMS_DOWN) put(s.a, s.b, s.part, 0, false);
-    return out;
-  }
-  const drop = pose === POSE_CROUCH ? -CROUCH_DROP : 0;
-  put(HEAD_C, HEAD_C, PART_HEAD, drop, false);
-  put(STAND_BODY[0]!.a, STAND_BODY[0]!.b, PART_TORSO, drop, false);
-  if (pose === POSE_CROUCH) for (const s of CROUCH_LEGS) put(s.a, s.b, s.part, 0, false);
-  else for (const s of STAND_BODY.slice(1)) put(s.a, s.b, s.part, 0, false);
-  for (const s of held === 'gun' ? ARMS_GUN : ARMS_DOWN) put(s.a, s.b, s.part, drop, s.aim === true);
+  for (const s of shape.body) put(s);
+  for (const s of held === 'gun' ? shape.gun : shape.down) put(s);
   return out;
 }
 
-/** (y, z) 를 어깨 높이 중심으로 조준 각만큼 돌림 */
-function rot(y: number, z: number, cp: number, sp: number): [number, number] {
-  const dy = y - PITCH_PIVOT;
-  return [PITCH_PIVOT + dy * cp + z * sp, -dy * sp + z * cp];
+/** p 를 from 중심으로 ang 만큼 돌려(위 + : 앞쪽이 올라감) 중심을 to 로 옮긴다 */
+function turned(p: YZ, from: YZ, to: YZ, ang: number): YZ {
+  const dy = p[0] - from[0];
+  const dz = p[1] - from[1];
+  const c = Math.cos(ang);
+  const s = Math.sin(ang);
+  return [to[0] + dy * c + dz * s, to[1] - dy * s + dz * c];
 }
 
 /** 광선(방향은 단위 벡터) vs 캡슐: 처음 닿는 거리, 안 닿으면 Infinity. 광선 시작점이 안에 있으면 0 */

@@ -61,7 +61,7 @@ const M: Record<string, FieldMeta> = {
   'match.player.healingSpeed': { label: '회복 중 속도', unit: 'm/s' },
   'match.player.jumpSpeed': { label: '점프 힘', unit: 'm/s' },
   'match.player.gravity': { label: '중력', unit: 'm/s²' },
-  'match.player.hitbox': { label: '피격 부위 (머리·몸통·팔·다리)', help: '캡슐 굵기와 부위 배율 — 서버 판정과 화면 조준점이 같이 씀, 바꾸면 재배포 (RC-056)', collapsed: true },
+  'match.player.hitbox': { label: '피격 부위 (머리·몸통·팔·다리)', help: '캡슐 굵기(마디마다 0.8~1.15배가 더 곱해짐)와 부위 배율 — 서버 판정과 화면 조준점이 같이 씀, 바꾸면 재배포 (RC-056)', collapsed: true },
   'match.player.hitbox.headRadius': { label: '머리 반지름', unit: 'm', min: 0.05, max: 0.4, step: 0.01 },
   'match.player.hitbox.torsoRadius': { label: '몸통 반지름', unit: 'm', min: 0.05, max: 0.5, step: 0.01 },
   'match.player.hitbox.armRadius': { label: '팔 반지름', unit: 'm', min: 0.03, max: 0.3, step: 0.01 },

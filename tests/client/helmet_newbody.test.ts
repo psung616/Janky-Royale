@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { DATA } from '../../src/core/data.ts';
+import { bodyCapsules, hitboxConfig, PART_ARM, PART_HEAD, PART_LEG, PART_TORSO, type Part } from '../../src/core/hitbox.ts';
 import { Humanoid } from '../../src/client/humanoid.ts';
 import { bodiesReady, preloadBodies, setNewBody } from '../../src/client/skinned_body.ts';
 
@@ -76,4 +77,39 @@ describe('새 몸 헬멧', () => {
       expect(angle(i.helmet, i.head)).toBeLessThan(1);
       expect(angle(i.headProp, i.head)).toBeLessThan(1);
     });
+});
+
+/** 보이는 몸 = 맞는 범위 (G3b, RC-162): 자세·모델·판정 중 하나만 바꾸면 여기서 걸린다 */
+describe('새 몸과 판정 캡슐', () => {
+  const PART: [RegExp, Part][] = [[/^Head$/, PART_HEAD], [/^(spine_0[23]|pelvis)$/, PART_TORSO], [/^(upperarm|lowerarm|hand)_/, PART_ARM], [/^(thigh|calf|foot)_/, PART_LEG]];
+  for (const [who, s] of [['남', skin], ['여', female]] as const)
+    for (const [pose, held, pitch] of [0, 1, 2].flatMap((ps) => (['gun', 'other'] as const).flatMap((hd) => [-1, -0.5, 0, 0.5, 1].map((pt) => [ps as 0 | 1 | 2, hd, pt] as const))))
+      it(`${who} · ${['서기', '앉기', '엎드리기'][pose]} · ${held === 'gun' ? '총' : '맨손'} · 조준 ${pitch}`, () => {
+        const g = new THREE.Group();
+        const h = new Humanoid(0, 1, s);
+        h.floppy = 0;
+        g.add(h.root);
+        h.setHeld(held === 'gun' ? 'gun' : 'fists', null, held === 'gun' ? '#888888' : null);
+        h.stance = pose;
+        if (pose === 2) { g.rotation.set(Math.PI / 2, 0, 0, 'YXZ'); g.position.set(0, 0.13, -0.85); } // world.ts PRONE_BACK·PRONE_LIFT
+        for (let i = 0; i < 200; i++) h.animate(1 / 60, 0, 'ground', pitch);
+        g.updateMatrixWorld(true);
+        const caps = bodyCapsules([], 0, 0, 0, 0, pitch, pose, held, hitboxConfig(DATA.match.player));
+        const p = new THREE.Vector3();
+        g.traverse((o) => {
+          if (!(o instanceof THREE.Bone)) return;
+          const part = PART.find(([re]) => re.test(o.name))?.[1];
+          if (part === undefined) return;
+          p.setFromMatrixPosition(o.matrixWorld);
+          // 그 부위 캡슐 겉면에서 벗어난 거리
+          let out = Infinity;
+          for (const c of caps) {
+            if (c.part !== part) continue;
+            const a = new THREE.Vector3(c.ax, c.ay, c.az);
+            const q = new THREE.Line3(a, new THREE.Vector3(c.bx, c.by, c.bz)).closestPointToPoint(p, true, new THREE.Vector3());
+            out = Math.min(out, q.distanceTo(p) - c.r);
+          }
+          expect(out, `${o.name} 이 판정 밖 ${out.toFixed(3)}m`).toBeLessThan(0.03);
+        });
+      });
 });

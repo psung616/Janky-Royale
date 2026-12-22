@@ -223,10 +223,10 @@
     "height": 1.8,
     "eyeHeight": 1.55,
     "hitbox": {
-      "headRadius": 0.165,
-      "torsoRadius": 0.22,
-      "armRadius": 0.08,
-      "legRadius": 0.1,
+      "headRadius": 0.15,
+      "torsoRadius": 0.15,
+      "armRadius": 0.06,
+      "legRadius": 0.085,
       "zones": {
         "head": 1,
         "torso": 0.5,

@@ -544,7 +544,7 @@ export function buildOutfit(s: SkinDef, c: OutfitColors, lod: Lod = 1): BuiltOut
     },
     armX: female ? 0.195 : 0.215,
     legX: female ? 0.09 : 0.095,
-    // 약간 대두 (RC-144 C2, 사용자 선택 1.2배 — 피격 판정 머리 구도 0.165m 로 같이 키움)
+    // 약간 대두 (RC-144 C2, 사용자 선택 1.2배 — 예전 몸만. 판정은 RC-162 부터 새 몸 기준)
     headScale: female ? 1.14 : 1.2,
   };
   SEG = 1;
